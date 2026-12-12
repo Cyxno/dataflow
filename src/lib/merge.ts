@@ -305,6 +305,102 @@ export function buildAppend(plan: AppendPlan): AppendResult {
   };
 }
 
+/* ------------------------------------------------------------------ */
+/* Join (left / inner on one key pair) — never multiplies rows         */
+/* ------------------------------------------------------------------ */
+
+export interface JoinPlan {
+  left: MergeSource;
+  right: MergeSource;
+  leftKeyIndex: number;
+  rightKeyIndex: number;
+  mode: 'left' | 'inner';
+  caseSensitive?: boolean;
+}
+
+export interface JoinResult {
+  labels: string[];
+  rows: string[][];
+  matched: number;
+  leftUnmatched: number;
+  /** Distinct right-side keys never matched by any left row. */
+  rightUnmatchedKeys: number;
+  /** Right-side keys occurring more than once (first occurrence wins). */
+  duplicateRightKeys: { key: string; count: number }[];
+}
+
+function joinKey(value: string, caseSensitive: boolean): string {
+  const v = value ?? '';
+  return caseSensitive ? v.trim() : v.trim().toLowerCase();
+}
+
+/**
+ * Builds a left or inner join on a single key pair.
+ *
+ * Safety rules (never silently misleading):
+ *  - Right-side duplicate keys: the FIRST right row wins; every
+ *    duplicated key is reported with its count. Rows are never
+ *    multiplied (no many-to-many explosion).
+ *  - Empty keys never match (left rows with empty keys are unmatched;
+ *    inner join drops them).
+ *  - Colliding right column names are suffixed with the right file
+ *    name so nothing is silently overwritten.
+ *  - Source rows are referenced only where untouched; output rows are
+ *    new arrays (result is a new dataset by design).
+ */
+export function buildJoin(plan: JoinPlan): JoinResult {
+  const caseSensitive = plan.caseSensitive ?? false;
+  const { left, right } = plan;
+
+  const rightIndexByKey = new Map<string, number>();
+  const rightKeyCounts = new Map<string, number>();
+  right.rows.forEach((row, ri) => {
+    const key = joinKey(row[plan.rightKeyIndex] ?? '', caseSensitive);
+    if (key === '') return;
+    rightKeyCounts.set(key, (rightKeyCounts.get(key) ?? 0) + 1);
+    if (!rightIndexByKey.has(key)) rightIndexByKey.set(key, ri);
+  });
+  const duplicateRightKeys = [...rightKeyCounts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([key, count]) => ({ key, count }))
+    .sort((a, b) => b.count - a.count);
+
+  const rightValueIndexes = right.labels
+    .map((_, i) => i)
+    .filter((i) => i !== plan.rightKeyIndex);
+  const leftLabelSet = new Set(left.labels.map((l) => l.toLowerCase()));
+  const rightLabels = rightValueIndexes.map((i) => {
+    const label = right.labels[i]!;
+    return leftLabelSet.has(label.toLowerCase()) ? `${label} (${right.name})` : label;
+  });
+  const labels = normalizeColumnNames([...left.labels, ...rightLabels]);
+
+  const rows: string[][] = [];
+  let matched = 0;
+  let leftUnmatched = 0;
+  const matchedRightKeys = new Set<string>();
+
+  for (const lrow of left.rows) {
+    const key = joinKey(lrow[plan.leftKeyIndex] ?? '', caseSensitive);
+    const hitIdx = key === '' ? undefined : rightIndexByKey.get(key);
+    if (hitIdx === undefined) {
+      leftUnmatched++;
+      if (plan.mode === 'left') {
+        rows.push([...lrow, ...rightValueIndexes.map(() => '')]);
+      }
+      continue;
+    }
+    matched++;
+    matchedRightKeys.add(key);
+    const rrow = right.rows[hitIdx]!;
+    rows.push([...lrow, ...rightValueIndexes.map((i) => rrow[i] ?? '')]);
+  }
+
+  const rightUnmatchedKeys = [...rightIndexByKey.keys()].filter((k) => !matchedRightKeys.has(k)).length;
+
+  return { labels, rows, matched, leftUnmatched, rightUnmatchedKeys, duplicateRightKeys };
+}
+
 /** Counts rows that WOULD be removed for a duplicate mode (preview, no build). */
 export function countDuplicatesRemoved(
   rows: string[][],

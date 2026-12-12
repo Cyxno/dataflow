@@ -525,6 +525,55 @@ test('merge then transform: combined sheet can be transformed + undone', async (
   await expect(page.getByText('alpha', { exact: true })).toBeVisible();
 });
 
+test('join mode: left join with duplicate-key warning, no row multiplication', async ({ page }) => {
+  const customers = path.join(process.cwd(), 'tests/fixtures/join-customers.csv');
+  const orders = path.join(process.cwd(), 'tests/fixtures/join-orders.csv');
+  fs.writeFileSync(customers, ['Id,Name', '1,Ada', '2,Bob', '3,Cid'].join('\n'));
+  fs.writeFileSync(orders, ['CustomerId,Product', '1,Lamp', '1,Mouse', '9,Ghost'].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([customers, orders]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  await expect(page.getByTestId('join-stats')).toContainText('1 of 3 rows matched');
+  await expect(page.getByTestId('join-stats')).toContainText('first match is used');
+  await page.getByTestId('merge-to-options').click();
+  await expect(page.getByTestId('join-summary')).toContainText('never multiplied');
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByText('Lamp', { exact: true })).toBeVisible();
+  await expect(page.getByText('Mouse', { exact: true })).toHaveCount(0);
+});
+
+test('export template: save with hidden column, apply, verify export columns', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  // Hide Price in the editor, then capture that layout as a template.
+  await page.getByTestId('columns-toggle').click();
+  await page.getByRole('button', { name: 'Hide Price' }).click();
+  await page.getByTestId('export-open').click();
+  await page.getByTestId('export-template-name').fill('Finance check');
+  await page.getByTestId('export-template-save').click();
+  await expect(page.getByTestId('template-preview')).toContainText('Sample orders');
+  await expect(page.getByTestId('template-preview')).not.toContainText('Price');
+
+  const [dl] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const outPath = path.join(process.cwd(), 'tests/fixtures/template-export.xlsx');
+  await dl.saveAs(outPath);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(fs.readFileSync(outPath).buffer.slice(0) as ArrayBuffer);
+  const ws = wb.getWorksheet(1)!;
+  const headers = [1, 2, 3, 4, 5, 6, 7].map((c) => String(ws.getRow(1).getCell(c).value ?? ''));
+  expect(headers).toContain('Product');
+  expect(headers).not.toContain('Price');
+  expect(ws.getRow(2).getCell(2).value).toBe('Wireless Mouse');
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();

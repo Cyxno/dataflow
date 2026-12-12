@@ -11,9 +11,11 @@
   } from 'lucide-svelte';
   import {
     buildAppend,
+    buildJoin,
     suggestMapping,
     type AppendResult,
     type DuplicateMode,
+    type JoinResult,
   } from '../lib/merge';
   import { delimiterName } from '../lib/csv';
   import { formatCount } from '../lib/format';
@@ -58,6 +60,14 @@
   }: Props = $props();
 
   let step = $state<1 | 2 | 3>(1);
+  let wizardMode = $state<'append' | 'join'>('append');
+  // Join state
+  let joinLeftId = $state<string | null>(null);
+  let joinRightId = $state<string | null>(null);
+  let joinLeftKey = $state(0);
+  let joinRightKey = $state(0);
+  let joinMode = $state<'left' | 'inner'>('left');
+  let joinCaseSensitive = $state(false);
   let baseId = $state<string | null>(null);
   let outputColumns = $state<string[]>([]);
   let mappings = $state<Record<string, number[]>>({});
@@ -141,7 +151,42 @@
     keyIndexes = next;
   }
 
+  const joinLeft = $derived(included.find((s) => s.id === joinLeftId) ?? included[0] ?? null);
+  const joinRight = $derived(
+    included.find((s) => s.id === joinRightId && s.id !== joinLeft?.id) ??
+      included.find((s) => s.id !== joinLeft?.id) ??
+      null,
+  );
+  const joinResult: JoinResult | null = $derived.by(() => {
+    if (wizardMode !== 'join' || !joinLeft || !joinRight) return null;
+    return buildJoin({
+      left: { id: joinLeft.id, name: joinLeft.name, labels: joinLeft.labels, rows: joinLeft.rows },
+      right: { id: joinRight.id, name: joinRight.name, labels: joinRight.labels, rows: joinRight.rows },
+      leftKeyIndex: Math.min(joinLeftKey, Math.max(0, joinLeft.labels.length - 1)),
+      rightKeyIndex: Math.min(joinRightKey, Math.max(0, joinRight.labels.length - 1)),
+      mode: joinMode,
+      caseSensitive: joinCaseSensitive,
+    });
+  });
+
+  const previewLabels = $derived(wizardMode === 'join' ? (joinResult?.labels ?? []) : (plan?.labels ?? []));
+  const previewRows = $derived(wizardMode === 'join' ? (joinResult?.rows ?? []) : (plan?.rows ?? []));
+
   function commit() {
+    if (wizardMode === 'join') {
+      if (!joinResult || !joinLeft || !joinRight) return;
+      const asAppend: AppendResult = {
+        labels: joinResult.labels,
+        rows: joinResult.rows,
+        inputRows: joinLeft.rows.length,
+        outputRows: joinResult.rows.length,
+        duplicatesRemoved: 0,
+        perSourceRows: [joinLeft.rows.length, joinRight.rows.length],
+        typeWarnings: [],
+      };
+      onCommit({ name: resultName.trim() || 'Joined data', result: asAppend, appendToWorkbook: destination === 'append' && canAppendToWorkbook });
+      return;
+    }
     if (!plan) return;
     onCommit({ name: resultName.trim() || 'Combined data', result: plan, appendToWorkbook: destination === 'append' && canAppendToWorkbook });
   }
@@ -161,6 +206,26 @@
       <ArrowLeft size={16} /> Back
     </button>
     <h1 class="mt-3 text-2xl font-bold tracking-tight text-fg">Combine CSV files</h1>
+    <div class="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label="Combine mode">
+      <button
+        class="rounded-lg border px-4 py-2 text-sm font-medium {wizardMode === 'append' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}"
+        onclick={() => (wizardMode = 'append')}
+        role="radio"
+        aria-checked={wizardMode === 'append'}
+        data-testid="merge-mode-append"
+      >
+        Stack rows together (append)
+      </button>
+      <button
+        class="rounded-lg border px-4 py-2 text-sm font-medium {wizardMode === 'join' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}"
+        onclick={() => (wizardMode = 'join')}
+        role="radio"
+        aria-checked={wizardMode === 'join'}
+        data-testid="merge-mode-join"
+      >
+        Match rows by a key (join)
+      </button>
+    </div>
     <ol class="mt-4 flex flex-wrap gap-2 text-sm" aria-label="Steps">
       {#each [
         [1, 'Files'],
@@ -278,8 +343,106 @@
     {/if}
   {/if}
 
-  {#if step === 2 && base}
-    <div class="mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop">
+  {#if step === 2}
+    {#if wizardMode === 'join'}
+      <div class="mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop">
+        <h3 class="text-sm font-semibold text-fg">Match rows between two files</h3>
+        <p class="mt-1 text-xs text-muted">
+          Rows from the first file are kept. Where the key matches in the second file, its other columns are added.
+          Rows are never multiplied — if the second file has the same key twice, the first match is used and you'll be told.
+        </p>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <label class="text-sm">
+            <span class="mb-1 block font-medium text-fg">First file (kept rows)</span>
+            <select
+              value={joinLeft?.id ?? ''}
+              onchange={(e) => (joinLeftId = (e.currentTarget as HTMLSelectElement).value)}
+              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+              aria-label="Left file"
+              data-testid="join-left-file"
+            >
+              {#each included as s (s.id)}
+                <option value={s.id}>{s.name}.csv</option>
+              {/each}
+            </select>
+          </label>
+          <label class="text-sm">
+            <span class="mb-1 block font-medium text-fg">Second file (adds columns)</span>
+            <select
+              value={joinRight?.id ?? ''}
+              onchange={(e) => (joinRightId = (e.currentTarget as HTMLSelectElement).value)}
+              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+              aria-label="Right file"
+              data-testid="join-right-file"
+            >
+              {#each included.filter((s) => s.id !== joinLeft?.id) as s (s.id)}
+                <option value={s.id}>{s.name}.csv</option>
+              {/each}
+            </select>
+          </label>
+          <label class="text-sm">
+            <span class="mb-1 block font-medium text-fg">Key column in first file</span>
+            <select
+              value={String(joinLeftKey)}
+              onchange={(e) => (joinLeftKey = Number((e.currentTarget as HTMLSelectElement).value))}
+              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+              aria-label="Left key column"
+              data-testid="join-left-key"
+            >
+              {#each joinLeft?.labels ?? [] as label, i (i)}
+                <option value={String(i)}>{label}</option>
+              {/each}
+            </select>
+          </label>
+          <label class="text-sm">
+            <span class="mb-1 block font-medium text-fg">Key column in second file</span>
+            <select
+              value={String(joinRightKey)}
+              onchange={(e) => (joinRightKey = Number((e.currentTarget as HTMLSelectElement).value))}
+              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+              aria-label="Right key column"
+              data-testid="join-right-key"
+            >
+              {#each joinRight?.labels ?? [] as label, i (i)}
+                <option value={String(i)}>{label}</option>
+              {/each}
+            </select>
+          </label>
+        </div>
+        <div class="mt-3 flex flex-wrap items-center gap-4 text-sm">
+          <label class="flex cursor-pointer items-center gap-2 text-fg">
+            <input type="radio" bind:group={joinMode} value="left" class="accent-accent" />
+            Keep all rows from the first file
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-fg">
+            <input type="radio" bind:group={joinMode} value="inner" class="accent-accent" />
+            Only rows that match
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-fg">
+            <input type="checkbox" bind:checked={joinCaseSensitive} class="h-4 w-4 accent-accent" />
+            Match case
+          </label>
+        </div>
+        {#if joinResult}
+          <div class="mt-3 rounded-lg bg-surface2 p-3 text-xs" data-testid="join-stats">
+            <p class="font-medium text-fg">
+              {formatCount(joinResult.matched)} of {formatCount(joinLeft?.rows.length ?? 0)} rows matched
+              ({formatCount(joinResult.leftUnmatched)} unmatched
+              {#if joinMode === 'inner'}— they will be left out{:else}— they stay with empty added columns{/if}).
+            </p>
+            {#if joinResult.duplicateRightKeys.length > 0}
+              <p class="mt-1 flex items-center gap-1.5 text-warning">
+                <AlertTriangle size={12} />
+                {joinResult.duplicateRightKeys.length} key{joinResult.duplicateRightKeys.length === 1 ? '' : 's'} occur
+                more than once in {joinRight?.name}.csv — the first match is used:
+                {joinResult.duplicateRightKeys.slice(0, 3).map((d) => `“${d.key}” ×${d.count}`).join(', ')}
+              </p>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    {:else if base}
+      <div class="mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop">
       <label class="text-sm">
         <span class="mb-1 block font-medium text-fg">Columns come from</span>
         <select
@@ -343,6 +506,8 @@
       <p class="mt-2 text-xs text-muted">Columns missing in a file will be empty for its rows.</p>
     </div>
 
+    {/if}
+
     <div class="mt-6 flex items-center justify-between">
       <button class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => (step = 1)}>Back</button>
       <button class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={() => (step = 3)} data-testid="merge-to-options">
@@ -351,9 +516,10 @@
     </div>
   {/if}
 
-  {#if step === 3 && plan}
+  {#if step === 3 && (plan || joinResult)}
     <div class="mt-6 grid gap-4 lg:grid-cols-2">
       <div class="space-y-4">
+        {#if wizardMode === 'append' && plan}
         <div class="rounded-xl border border-line bg-surface p-4 shadow-pop">
           <h3 class="text-sm font-semibold text-fg">Duplicate rows</h3>
           <div class="mt-2 space-y-1.5 text-sm">
@@ -372,7 +538,7 @@
           </div>
           {#if duplicateMode === 'keys'}
             <div class="mt-2 flex flex-wrap gap-1.5">
-              {#each plan.labels as label, i (i)}
+              {#each previewLabels as label, i (i)}
                 <label class="flex cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg">
                   <input
                     type="checkbox"
@@ -403,7 +569,7 @@
           </label>
         </div>
 
-        {#if plan.typeWarnings.length > 0}
+        {#if plan && plan.typeWarnings.length > 0}
           <div class="rounded-xl border border-warning/40 bg-warningsoft p-4 text-sm text-warning" data-testid="merge-type-warnings">
             <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={15} /> Column types differ between files</p>
             <ul class="mt-1.5 list-inside list-disc space-y-0.5 text-xs">
@@ -412,6 +578,23 @@
               {/each}
             </ul>
           </div>
+        {/if}
+        {:else if joinResult && joinLeft && joinRight}
+        <div class="rounded-xl border border-line bg-surface p-4 shadow-pop" data-testid="join-summary">
+          <h3 class="text-sm font-semibold text-fg">Join summary</h3>
+          <p class="mt-1.5 text-sm text-muted">
+            {formatCount(joinResult.matched)} of {formatCount(joinLeft.rows.length)} rows from {joinLeft.name}.csv matched
+            {joinRight.name}.csv ({formatCount(joinResult.leftUnmatched)} unmatched
+            {#if joinMode === 'inner'}— left out{:else}— kept with empty added columns{/if}).
+            {formatCount(joinResult.rightUnmatchedKeys)} key{joinResult.rightUnmatchedKeys === 1 ? '' : 's'} in {joinRight.name}.csv matched nothing.
+          </p>
+          {#if joinResult.duplicateRightKeys.length > 0}
+            <p class="mt-2 flex items-center gap-1.5 text-xs text-warning">
+              <AlertTriangle size={13} />
+              {joinResult.duplicateRightKeys.length} duplicate key{joinResult.duplicateRightKeys.length === 1 ? '' : 's'} in {joinRight.name}.csv — first match used, rows are never multiplied.
+            </p>
+          {/if}
+        </div>
         {/if}
 
         <div class="rounded-xl border border-line bg-surface p-4 shadow-pop">
@@ -433,8 +616,12 @@
             </div>
           {/if}
           <p class="mt-3 text-xs text-muted">
-            {formatCount(plan.outputRows)} rows · {plan.labels.length} columns from {included.length} files
-            ({plan.perSourceRows.map((n) => formatCount(n)).join(' + ')} rows{plan.duplicatesRemoved > 0 ? `, ${formatCount(plan.duplicatesRemoved)} duplicates removed` : ''}).
+            {#if wizardMode === 'join' && joinResult}
+              {formatCount(joinResult.rows.length)} rows · {joinResult.labels.length} columns (joined)
+            {:else if plan}
+              {formatCount(plan.outputRows)} rows · {plan.labels.length} columns from {included.length} files
+              ({plan.perSourceRows.map((n) => formatCount(n)).join(' + ')} rows{plan.duplicatesRemoved > 0 ? `, ${formatCount(plan.duplicatesRemoved)} duplicates removed` : ''}).
+            {/if}
           </p>
         </div>
       </div>
@@ -444,13 +631,13 @@
           <thead>
             <tr class="bg-surface2">
               <th class="border-b border-line px-3 py-2 text-right text-xs font-medium text-faint">#</th>
-              {#each plan.labels as label, i (i)}
+              {#each previewLabels as label, i (i)}
                 <th class="border-b border-line px-3 py-2 text-left font-semibold whitespace-nowrap text-fg">{label}</th>
               {/each}
             </tr>
           </thead>
           <tbody>
-            {#each plan.rows.slice(0, 8) as row, ri (ri)}
+            {#each previewRows.slice(0, 8) as row, ri (ri)}
               <tr class={ri % 2 === 1 ? 'bg-surface2/60' : ''}>
                 <td class="border-b border-line px-3 py-2 text-right text-xs text-faint">{ri + 1}</td>
                 {#each row as cell, ci (ci)}
@@ -462,8 +649,8 @@
             {/each}
           </tbody>
         </table>
-        {#if plan.rows.length > 8}
-          <p class="px-4 py-2.5 text-xs text-faint">Showing first 8 of {formatCount(plan.rows.length)} rows</p>
+        {#if previewRows.length > 8}
+          <p class="px-4 py-2.5 text-xs text-faint">Showing first 8 of {formatCount(previewRows.length)} rows</p>
         {/if}
       </div>
     </div>
@@ -472,7 +659,7 @@
       <button class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => (step = 2)}>Back</button>
       <button
         class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:opacity-40"
-        disabled={plan.outputRows === 0 || (duplicateMode === 'keys' && keyIndexes.size === 0)}
+        disabled={previewRows.length === 0 || (wizardMode === 'append' && plan !== null && (plan.outputRows === 0 || (duplicateMode === 'keys' && keyIndexes.size === 0)))}
         onclick={commit}
         data-testid="merge-commit"
       >

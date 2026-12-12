@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildAppend,
+  buildJoin,
   countDuplicatesRemoved,
   suggestColumnMatch,
   suggestMapping,
@@ -158,6 +159,73 @@ describe('type inconsistency warnings', () => {
       ],
     });
     expect(result.typeWarnings).toEqual([]);
+  });
+});
+
+describe('joins (left/inner, duplicate-key safe)', () => {
+  const customers = src('customers', ['Id', 'Name'], [
+    ['1', 'Ada'],
+    ['2', 'Bob'],
+    ['3', 'Cid'],
+  ]);
+  const orders = src('orders', ['CustomerId', 'Product'], [
+    ['1', 'Lamp'],
+    ['1', 'Mouse'], // duplicate key on the right
+    ['9', 'Ghost'],
+  ]);
+
+  it('left join: first right match wins, unmatched left kept with empties', () => {
+    const r = buildJoin({
+      left: customers,
+      right: orders,
+      leftKeyIndex: 0,
+      rightKeyIndex: 0,
+      mode: 'left',
+    });
+    expect(r.labels).toEqual(['Id', 'Name', 'Product']);
+    expect(r.rows).toEqual([
+      ['1', 'Ada', 'Lamp'],
+      ['2', 'Bob', ''],
+      ['3', 'Cid', ''],
+    ]);
+    expect(r.matched).toBe(1);
+    expect(r.leftUnmatched).toBe(2);
+    expect(r.rightUnmatchedKeys).toBe(1); // key "9"
+    expect(r.duplicateRightKeys).toEqual([{ key: '1', count: 2 }]);
+    // rows never multiply
+    expect(r.rows.length).toBe(customers.rows.length);
+  });
+
+  it('inner join drops unmatched left rows', () => {
+    const r = buildJoin({ left: customers, right: orders, leftKeyIndex: 0, rightKeyIndex: 0, mode: 'inner' });
+    expect(r.rows).toEqual([['1', 'Ada', 'Lamp']]);
+    expect(r.matched).toBe(1);
+  });
+
+  it('empty keys never match; case-insensitive by default', () => {
+    const left = src('l', ['K', 'V'], [
+      ['', 'empty-left'],
+      ['ABC', 'upper'],
+    ]);
+    const right = src('r', ['K', 'W'], [
+      ['', 'empty-right'],
+      ['abc', 'lower'],
+    ]);
+    const r = buildJoin({ left, right, leftKeyIndex: 0, rightKeyIndex: 0, mode: 'left' });
+    expect(r.rows).toEqual([
+      ['', 'empty-left', ''],
+      ['ABC', 'upper', 'lower'],
+    ]);
+    const cs = buildJoin({ left, right, leftKeyIndex: 0, rightKeyIndex: 0, mode: 'left', caseSensitive: true });
+    expect(cs.rows[1]).toEqual(['ABC', 'upper', '']);
+  });
+
+  it('colliding right column names are suffixed with the right file name', () => {
+    const left = src('leftf', ['Id', 'Name'], [['1', 'Ada']]);
+    const right = src('rightf', ['Id', 'Name'], [['1', 'LampCo']]);
+    const r = buildJoin({ left, right, leftKeyIndex: 0, rightKeyIndex: 0, mode: 'left' });
+    expect(r.labels).toEqual(['Id', 'Name', 'Name (rightf)']);
+    expect(r.rows).toEqual([['1', 'Ada', 'LampCo']]);
   });
 });
 
