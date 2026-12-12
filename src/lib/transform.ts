@@ -423,7 +423,7 @@ export type TransformParamType = 'column' | 'columns' | 'text' | 'number' | 'sel
 
 export interface TransformParamDef {
   key: string;
-  label: string;
+  labelKey: TranslationKey;
   type: TransformParamType;
   options?: { value: string; label: string }[];
   default?: string | number | boolean;
@@ -433,94 +433,94 @@ export interface TransformParamDef {
 export interface TransformCatalogEntry {
   kind: TransformStep['kind'];
   group: 'Text' | 'Columns' | 'Numbers' | 'Dates' | 'Cleaning';
-  label: string;
-  description: string;
+  labelKey: TranslationKey;
+  descriptionKey: TranslationKey;
   params: TransformParamDef[];
 }
 
-const COL = (key = 'columnId'): TransformParamDef => ({ key, label: 'Column', type: 'column' });
+const COL = (key = 'columnId'): TransformParamDef => ({ key, labelKey: 'panel.column', type: 'column' });
 
 export const TRANSFORM_CATALOG: TransformCatalogEntry[] = [
-  { kind: 'upperCase', group: 'Text', label: 'UPPERCASE', description: 'Convert all letters to capitals.', params: [COL()] },
-  { kind: 'lowerCase', group: 'Text', label: 'lowercase', description: 'Convert all letters to small letters.', params: [COL()] },
-  { kind: 'replaceText', group: 'Text', label: 'Replace text', description: 'Find and replace inside one column.', params: [
+  { kind: 'upperCase', group: 'Text', labelKey: 'cat.upperCase.label', descriptionKey: 'cat.upperCase.desc', params: [COL()] },
+  { kind: 'lowerCase', group: 'Text', labelKey: 'cat.lowerCase.label', descriptionKey: 'cat.lowerCase.desc', params: [COL()] },
+  { kind: 'replaceText', group: 'Text', labelKey: 'cat.replaceText.label', descriptionKey: 'cat.replaceText.desc', params: [
     COL(),
-    { key: 'find', label: 'Find', type: 'text' },
-    { key: 'replace', label: 'Replace with', type: 'text' },
-    { key: 'caseSensitive', label: 'Match case', type: 'boolean' },
+    { key: 'find', labelKey: 'panel.find', type: 'text' },
+    { key: 'replace', labelKey: 'find.replacePh', type: 'text' },
+    { key: 'caseSensitive', labelKey: 'find.matchCase', type: 'boolean' },
   ] },
-  { kind: 'stripPrefix', group: 'Text', label: 'Remove prefix', description: 'Cut a fixed start from each value.', params: [
-    COL(), { key: 'text', label: 'Prefix to remove', type: 'text' },
+  { kind: 'stripPrefix', group: 'Text', labelKey: 'cat.stripPrefix.label', descriptionKey: 'cat.stripPrefix.desc', params: [
+    COL(), { key: 'text', labelKey: 'panel.prefixToRemove', type: 'text' },
   ] },
-  { kind: 'stripSuffix', group: 'Text', label: 'Remove suffix', description: 'Cut a fixed ending from each value.', params: [
-    COL(), { key: 'text', label: 'Suffix to remove', type: 'text' },
+  { kind: 'stripSuffix', group: 'Text', labelKey: 'cat.stripSuffix.label', descriptionKey: 'cat.stripSuffix.desc', params: [
+    COL(), { key: 'text', labelKey: 'panel.suffixToRemove', type: 'text' },
   ] },
-  { kind: 'extractBefore', group: 'Text', label: 'Text before…', description: 'Keep only the part before a delimiter.', params: [
-    COL(), { key: 'delimiter', label: 'Delimiter', type: 'text', placeholder: 'e.g. -' },
+  { kind: 'extractBefore', group: 'Text', labelKey: 'cat.extractBefore.label', descriptionKey: 'cat.extractBefore.desc', params: [
+    COL(), { key: 'delimiter', labelKey: 'panel.delimiter', type: 'text', placeholder: 'e.g. -' },
   ] },
-  { kind: 'extractAfter', group: 'Text', label: 'Text after…', description: 'Keep only the part after a delimiter.', params: [
-    COL(), { key: 'delimiter', label: 'Delimiter', type: 'text', placeholder: 'e.g. -' },
+  { kind: 'extractAfter', group: 'Text', labelKey: 'cat.extractAfter.label', descriptionKey: 'cat.extractAfter.desc', params: [
+    COL(), { key: 'delimiter', labelKey: 'panel.delimiter', type: 'text', placeholder: 'e.g. -' },
   ] },
-  { kind: 'splitColumn', group: 'Columns', label: 'Split column', description: 'Split one column into several by a delimiter.', params: [
+  { kind: 'splitColumn', group: 'Columns', labelKey: 'cat.splitColumn.label', descriptionKey: 'cat.splitColumn.desc', params: [
     COL(),
-    { key: 'delimiter', label: 'Delimiter', type: 'text', placeholder: 'e.g. ; or -' },
-    { key: 'into', label: 'Split into (columns)', type: 'number', default: 2 },
+    { key: 'delimiter', labelKey: 'panel.delimiter', type: 'text', placeholder: 'e.g. ; or -' },
+    { key: 'into', labelKey: 'panel.splitInto', type: 'number', default: 2 },
   ] },
-  { kind: 'mergeColumns', group: 'Columns', label: 'Merge columns', description: 'Join several columns into one.', params: [
-    { key: 'columnIds', label: 'Columns to merge', type: 'columns' },
-    { key: 'separator', label: 'Separator between values', type: 'text', default: ' ' },
-    { key: 'newLabel', label: 'New column name', type: 'text', default: 'Combined' },
+  { kind: 'mergeColumns', group: 'Columns', labelKey: 'cat.mergeColumns.label', descriptionKey: 'cat.mergeColumns.desc', params: [
+    { key: 'columnIds', labelKey: 'panel.columnsToMerge', type: 'columns' },
+    { key: 'separator', labelKey: 'panel.separatorBetween', type: 'text', default: ' ' },
+    { key: 'newLabel', labelKey: 'panel.newColumnName', type: 'text', default: 'Combined' },
   ] },
-  { kind: 'renameColumn', group: 'Columns', label: 'Rename column', description: 'Give a column a new name.', params: [
-    COL(), { key: 'label', label: 'New name', type: 'text' },
+  { kind: 'renameColumn', group: 'Columns', labelKey: 'cat.renameColumn.label', descriptionKey: 'cat.renameColumn.desc', params: [
+    COL(), { key: 'label', labelKey: 'panel.newName', type: 'text' },
   ] },
-  { kind: 'moveColumn', group: 'Columns', label: 'Move column', description: 'Change a column’s position.', params: [
-    COL(), { key: 'toIndex', label: 'Position (1 = first)', type: 'number', default: 1 },
+  { kind: 'moveColumn', group: 'Columns', labelKey: 'cat.moveColumn.label', descriptionKey: 'cat.moveColumn.desc', params: [
+    COL(), { key: 'toIndex', labelKey: 'panel.position', type: 'number', default: 1 },
   ] },
-  { kind: 'changeType', group: 'Columns', label: 'Change data type', description: 'Tell SheetSlicer how to interpret this column.', params: [
+  { kind: 'changeType', group: 'Columns', labelKey: 'cat.changeType.label', descriptionKey: 'cat.changeType.desc', params: [
     COL(),
-    { key: 'to', label: 'Type', type: 'select', options: [
+    { key: 'to', labelKey: 'panel.typeParam', type: 'select', options: [
       { value: 'text', label: 'Text' }, { value: 'number', label: 'Number' },
       { value: 'currency', label: 'Currency' }, { value: 'date', label: 'Date' },
       { value: 'boolean', label: 'Yes / No' },
     ] },
   ] },
-  { kind: 'roundNumber', group: 'Numbers', label: 'Round values', description: 'Round to a number of decimal places.', params: [
-    COL(), { key: 'decimals', label: 'Decimal places', type: 'number', default: 0 },
+  { kind: 'roundNumber', group: 'Numbers', labelKey: 'cat.roundNumber.label', descriptionKey: 'cat.roundNumber.desc', params: [
+    COL(), { key: 'decimals', labelKey: 'panel.decimalPlaces', type: 'number', default: 0 },
   ] },
-  { kind: 'setDecimalPrecision', group: 'Numbers', label: 'Set decimal places', description: 'Show exactly this many decimals (12.5 → 12.50).', params: [
-    COL(), { key: 'decimals', label: 'Decimal places', type: 'number', default: 2 },
+  { kind: 'setDecimalPrecision', group: 'Numbers', labelKey: 'cat.setDecimalPrecision.label', descriptionKey: 'cat.setDecimalPrecision.desc', params: [
+    COL(), { key: 'decimals', labelKey: 'panel.decimalPlaces', type: 'number', default: 2 },
   ] },
-  { kind: 'removeThousands', group: 'Numbers', label: 'Remove thousands separators', description: '1.234,56 and 1,234.56 both become 1234.56.', params: [COL()] },
-  { kind: 'convertDecimalSeparator', group: 'Numbers', label: 'Convert decimal separator', description: 'Swap . and , as the decimal separator.', params: [
+  { kind: 'removeThousands', group: 'Numbers', labelKey: 'cat.removeThousands.label', descriptionKey: 'cat.removeThousands.desc', params: [COL()] },
+  { kind: 'convertDecimalSeparator', group: 'Numbers', labelKey: 'cat.convertDecimalSeparator.label', descriptionKey: 'cat.convertDecimalSeparator.desc', params: [
     COL(),
-    { key: 'to', label: 'Use this separator', type: 'select', options: [
+    { key: 'to', labelKey: 'panel.separatorUse', type: 'select', options: [
       { value: ',', label: 'Comma (,)' }, { value: '.', label: 'Dot (.)' },
     ] },
   ] },
-  { kind: 'convertPercent', group: 'Numbers', label: 'Percent ↔ fraction', description: '0.25 becomes 25% (or the reverse).', params: [
+  { kind: 'convertPercent', group: 'Numbers', labelKey: 'cat.convertPercent.label', descriptionKey: 'cat.convertPercent.desc', params: [
     COL(),
-    { key: 'mode', label: 'Convert', type: 'select', options: [
+    { key: 'mode', labelKey: 'panel.convertParam', type: 'select', options: [
       { value: 'toPercent', label: 'Fraction → percent' },
       { value: 'toFraction', label: 'Percent → fraction' },
     ] },
   ] },
-  { kind: 'dateReformat', group: 'Dates', label: 'Reformat dates', description: 'Show dates in another format (tokens: yyyy MM dd HH mm ss).', params: [
-    COL(), { key: 'format', label: 'Format', type: 'text', placeholder: 'dd/mm/yyyy' },
+  { kind: 'dateReformat', group: 'Dates', labelKey: 'cat.dateReformat.label', descriptionKey: 'cat.dateReformat.desc', params: [
+    COL(), { key: 'format', labelKey: 'panel.formatParam', type: 'text', placeholder: 'dd/mm/yyyy' },
   ] },
-  { kind: 'normalizeDates', group: 'Dates', label: 'Normalize dates', description: 'Rewrite any recognizable date as yyyy-mm-dd.', params: [COL()] },
-  { kind: 'extractDatePart', group: 'Dates', label: 'Extract year/month/day', description: 'Pull one part out of a date column.', params: [
+  { kind: 'normalizeDates', group: 'Dates', labelKey: 'cat.normalizeDates.label', descriptionKey: 'cat.normalizeDates.desc', params: [COL()] },
+  { kind: 'extractDatePart', group: 'Dates', labelKey: 'cat.extractDatePart.label', descriptionKey: 'cat.extractDatePart.desc', params: [
     COL(),
-    { key: 'part', label: 'Part', type: 'select', options: [
+    { key: 'part', labelKey: 'panel.partParam', type: 'select', options: [
       { value: 'year', label: 'Year' }, { value: 'month', label: 'Month' }, { value: 'day', label: 'Day' },
     ] },
   ] },
-  { kind: 'trimWhitespace', group: 'Cleaning', label: 'Trim whitespace', description: 'Remove spaces at the start and end of every cell.', params: [] },
-  { kind: 'normalizeWhitespace', group: 'Cleaning', label: 'Normalize whitespace', description: 'Collapse repeated spaces inside cells, and trim.', params: [] },
-  { kind: 'removeEmptyRows', group: 'Cleaning', label: 'Remove empty rows', description: 'Delete rows that are completely empty.', params: [] },
-  { kind: 'removeDuplicates', group: 'Cleaning', label: 'Remove duplicate rows', description: 'Delete rows that occur more than once.', params: [] },
-  { kind: 'removeEmptyColumns', group: 'Cleaning', label: 'Remove empty columns', description: 'Delete columns that are completely empty.', params: [] },
-  { kind: 'normalizeColumnNames', group: 'Cleaning', label: 'Normalize column names', description: 'Tidy column names and number duplicates.', params: [] },
+  { kind: 'trimWhitespace', group: 'Cleaning', labelKey: 'cat.trimWhitespace.label', descriptionKey: 'cat.trimWhitespace.desc', params: [] },
+  { kind: 'normalizeWhitespace', group: 'Cleaning', labelKey: 'cat.normalizeWhitespace.label', descriptionKey: 'cat.normalizeWhitespace.desc', params: [] },
+  { kind: 'removeEmptyRows', group: 'Cleaning', labelKey: 'cat.removeEmptyRows.label', descriptionKey: 'cat.removeEmptyRows.desc', params: [] },
+  { kind: 'removeDuplicates', group: 'Cleaning', labelKey: 'cat.removeDuplicates.label', descriptionKey: 'cat.removeDuplicates.desc', params: [] },
+  { kind: 'removeEmptyColumns', group: 'Cleaning', labelKey: 'cat.removeEmptyColumns.label', descriptionKey: 'cat.removeEmptyColumns.desc', params: [] },
+  { kind: 'normalizeColumnNames', group: 'Cleaning', labelKey: 'cat.normalizeColumnNames.label', descriptionKey: 'cat.normalizeColumnNames.desc', params: [] },
 ];
 
 /* ------------------------------------------------------------------ */
