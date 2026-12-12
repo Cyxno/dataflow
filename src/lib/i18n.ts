@@ -98,6 +98,10 @@ export function translate(
   const value: TranslationValue | undefined = dicts.get(locale)?.[key] ?? en[key];
   if (value === undefined) return key;
   const template =
-    typeof value === 'string' ? value : params?.count === 1 ? value.one : value.other;
+    typeof value === 'string'
+      ? value
+      : params?.count === 1 || params?.count === '1'
+        ? value.one
+        : value.other;
   return interpolate(template, params);
 }

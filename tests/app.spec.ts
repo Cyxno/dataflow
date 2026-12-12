@@ -5,6 +5,18 @@ import ExcelJS from 'exceljs';
 
 const fixture = path.join(process.cwd(), 'tests/fixtures/people.csv');
 
+// Pin UI to English for the existing suite (i18n Phase A): language-specific
+// tests below override this explicitly.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('sheetslicer-locale', 'en');
+    } catch {
+      /* ignore */
+    }
+  });
+});
+
 test('home shows upload zone and privacy statement', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Drag & drop your CSV or Excel file here')).toBeVisible();
@@ -572,6 +584,35 @@ test('export template: save with hidden column, apply, verify export columns', a
   expect(headers).toContain('Product');
   expect(headers).not.toContain('Price');
   expect(ws.getRow(2).getCell(2).value).toBe('Wireless Mouse');
+});
+
+test('language: manual nl override shows Dutch UI', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sheetslicer-locale', 'nl'));
+  await page.goto('/');
+  await expect(page.getByText('Van ruwe data naar strakke spreadsheets').first()).toBeVisible();
+  await expect(page.getByTestId('language-select')).toHaveValue('nl');
+});
+
+test('language: browser detection de-DE when no override stored', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['de-DE'] });
+    Object.defineProperty(navigator, 'language', { get: () => 'de-DE' });
+    try {
+      localStorage.removeItem('sheetslicer-locale');
+    } catch {
+      /* ignore */
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByText('Von Rohdaten zu fertigen Tabellen').first()).toBeVisible();
+});
+
+test('language: header selector switches to fr and persists the choice', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('language-select').selectOption('fr');
+  await expect(page.getByText('Des données brutes aux tableurs soignés').first()).toBeVisible();
+  const stored = await page.evaluate(() => localStorage.getItem('sheetslicer-locale'));
+  expect(stored).toBe('fr');
 });
 
 test('theme toggle switches to dark mode', async ({ page }) => {

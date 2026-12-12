@@ -709,7 +709,7 @@
     <div class="min-w-0">
       <p class="max-w-44 truncate text-sm font-semibold text-fg sm:max-w-64" title={dataset.name}>{dataset.name}</p>
       <p class="text-xs text-faint">
-        {t('editor.rowsOf', { shown: fc(viewRows.length), total: dataset.rows.length, count: dataset.rows.length })}
+        {t('editor.rowsOf', { shown: fc(viewRows.length), total: fc(dataset.rows.length), count: dataset.rows.length })}
       </p>
     </div>
 
