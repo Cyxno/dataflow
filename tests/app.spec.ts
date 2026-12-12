@@ -615,6 +615,102 @@ test('language: header selector switches to fr and persists the choice', async (
   expect(stored).toBe('fr');
 });
 
+test('redo: edit → undo → redo, new edit clears redo', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Zed Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Zed Mouse', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Wireless Mouse', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(page.getByText('Zed Mouse', { exact: true })).toBeVisible();
+  // undo again, then a NEW edit must clear redo
+  await page.keyboard.press('Control+Z');
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Other Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('redo-button')).toBeDisabled();
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(page.getByText('Zed Mouse', { exact: true })).toHaveCount(0);
+});
+
+test('shortcuts: Ctrl+F focuses search, Ctrl+S opens export, Escape closes top overlay, ? opens help', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.keyboard.press('Control+F');
+  await expect(page.getByTestId('global-search')).toBeFocused();
+  await page.keyboard.press('Control+S');
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('export-filename')).toHaveCount(0);
+  // move focus out of the search field so '?' is not typing-guarded
+  await page.getByTestId('data-table').click();
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('shortcuts-dialog')).toBeVisible();
+  await expect(page.getByTestId('shortcuts-dialog')).toContainText('Undo');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('shortcuts-dialog')).toHaveCount(0);
+});
+
+test('shortcuts do not intercept typing in inputs', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Typed Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Typed Mouse', { exact: true })).toBeVisible();
+  // focus search, type something, Ctrl+Z must NOT undo the data edit
+  await page.getByTestId('global-search').click();
+  await page.keyboard.type('wire');
+  await page.keyboard.press('Control+Z');
+  await page.getByTestId('global-search').fill('');
+  await expect(page.getByText('Typed Mouse', { exact: true })).toBeVisible();
+});
+
+async function dropFiles(page: import('@playwright/test').Page, specs: { name: string; content: string; type: string }[]) {
+  await page.evaluate((items) => {
+    const dt = new DataTransfer();
+    for (const s of items) dt.items.add(new File([s.content], s.name, { type: s.type }));
+    const el = document.querySelector('[data-testid="data-table"]')!;
+    const fire = (type: string) =>
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    fire('dragenter');
+    fire('dragover');
+    fire('drop');
+  }, specs);
+}
+
+test('drag and drop: single CSV appends a sheet via preview', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await dropFiles(page, [{ name: 'extra.csv', content: 'A,B\n1,2', type: 'text/csv' }]);
+  await expect(page.getByText('Check your file')).toBeVisible();
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+});
+
+test('drag and drop: multiple CSVs open the merge wizard; invalid files rejected', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await dropFiles(page, [
+    { name: 'one.png', content: 'not-an-image', type: 'image/png' },
+  ]);
+  await expect(page.getByText(/only CSV and Excel/)).toBeVisible();
+  await dropFiles(page, [
+    { name: 'a.csv', content: 'Id,Val\n1,x', type: 'text/csv' },
+    { name: 'b.csv', content: 'Val,Id\ny,2', type: 'text/csv' },
+  ]);
+  await expect(page.getByText('Combine CSV files')).toBeVisible();
+  await expect(page.getByText('a.csv')).toBeVisible();
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();

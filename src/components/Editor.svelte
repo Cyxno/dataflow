@@ -327,10 +327,23 @@
         if (closeTopOverlay()) e.preventDefault();
         return;
       }
-      if (isTypingContext(e)) return;
       const mod = e.ctrlKey || e.metaKey;
-      if (!mod) return;
       const key = e.key.toLowerCase();
+      // Find/export are safe to trigger from inside a text field (they don't edit text).
+      if (mod && key === 'f') {
+        e.preventDefault();
+        searchInput?.focus();
+        searchInput?.select();
+        return;
+      }
+      if (mod && key === 's') {
+        e.preventDefault();
+        exportOpen = true;
+        return;
+      }
+      // Undo/redo must never hijack native text-field undo while typing.
+      if (isTypingContext(e)) return;
+      if (!mod) return;
       if (key === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -338,13 +351,6 @@
       } else if (key === 'y') {
         e.preventDefault();
         redo();
-      } else if (key === 'f') {
-        e.preventDefault();
-        searchInput?.focus();
-        searchInput?.select();
-      } else if (key === 's') {
-        e.preventDefault();
-        exportOpen = true;
       }
     };
     window.addEventListener('keydown', handler);
