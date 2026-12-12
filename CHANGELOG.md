@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Advanced duplicate detection** (0.4.0 Fase 1): find duplicate rows
+  on one or more key columns with exact, case-insensitive,
+  whitespace-normalized or normalized-text (NFKC + accents) comparison;
+  preview groups, keep first/last or choose a survivor per group,
+  optionally fill missing values from duplicates, then remove as a
+  single undoable step. Frozen columns now also survive a workbook
+  reload (0.4.0 D8 fix).
+
 ## [0.2.0] — 2026-12-12
 
 Export Engine 2.0, XLSX import and productivity features.

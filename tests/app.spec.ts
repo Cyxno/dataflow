@@ -64,6 +64,37 @@ test('clean up removes duplicate rows after confirmation', async ({ page }) => {
   await expect(page.getByText('3 of 3 rows')).toBeVisible();
 });
 
+test('duplicate finder previews groups and removes as one undo step (0.4.0 Fase 1)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('dup-open').click();
+  await expect(page.getByTestId('dup-dialog')).toBeVisible();
+  await expect(page.getByTestId('dup-summary')).toContainText('1 duplicate group');
+  await expect(page.getByTestId('dup-summary')).toContainText('1 row will be removed');
+  await expect(page.getByTestId('dup-group-0')).toBeVisible();
+  // Default survivor is the first Ada row (dataset row 1 → index 0).
+  await expect(page.getByTestId('dup-survivor-0-0')).toBeChecked();
+  // Choose the second Ada row (index 2) as survivor instead.
+  await page.getByTestId('dup-survivor-0-2').check();
+  await page.getByTestId('dup-apply').click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  // Exactly one undo step restores the removed row.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('duplicate finder cancel leaves data untouched (0.4.0 Fase 1)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('dup-open').click();
+  await expect(page.getByTestId('dup-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dup-dialog')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
 test('column panel can hide a column', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);

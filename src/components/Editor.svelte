@@ -107,6 +107,7 @@
   import FindReplace from './FindReplace.svelte';
   import ProfilesDialog from './ProfilesDialog.svelte';
   import TransformPanel from './TransformPanel.svelte';
+  import DuplicateFinder from './DuplicateFinder.svelte';
   import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
@@ -153,6 +154,7 @@
   let showFindReplace = $state(false);
   let showTransform = $state(false);
   let transformPreset = $state<TransformStep[] | null>(null);
+  let showDuplicates = $state(false);
 
   /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
   let qualityOpen = $state(false);
@@ -435,6 +437,7 @@
     if (profilesOpen) { profilesOpen = false; return true; }
     if (exportOpen && !exporting) { exportOpen = false; return true; }
     if (showTransform) { showTransform = false; transformPreset = null; return true; }
+    if (showDuplicates) { showDuplicates = false; return true; }
     if (qualityOpen) { qualityOpen = false; return true; }
     if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
@@ -845,6 +848,20 @@
     };
   }
 
+  /**
+   * Duplicate Finder apply (0.4.0 Fase 1): the dialog already previewed
+   * the exact result; applying it is precisely one undo step. Columns
+   * are unchanged, so filters/sorts stay valid; the row highlight is
+   * cleared because row indexes shift after removal.
+   */
+  function applyDuplicateRemoval(next: Dataset, removedCount: number) {
+    pushHistory();
+    setDataset(next);
+    highlight = null;
+    showDuplicates = false;
+    notify(t('dup.toastRemoved', { count: fc(removedCount) }));
+  }
+
   function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
     requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
@@ -1130,6 +1147,15 @@
       data-testid="transform-toggle"
     >
       <SlidersHorizontal size={15} /> <span class="hidden sm:inline">{t('editor.transform')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+      onclick={() => (showDuplicates = true)}
+      title={t('dup.openTitle')}
+      data-testid="dup-open"
+    >
+      <Copy size={15} /> <span class="hidden sm:inline">{t('dup.openButton')}</span>
     </button>
 
     <button
@@ -1597,6 +1623,14 @@
         onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
         onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
         onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
+      />
+    {/if}
+
+    {#if showDuplicates}
+      <DuplicateFinder
+        {dataset}
+        onClose={() => (showDuplicates = false)}
+        onApply={applyDuplicateRemoval}
       />
     {/if}
 
