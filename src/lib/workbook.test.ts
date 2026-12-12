@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addWorksheet,
+  appendDatasetsToWorkbook,
   createSheetViewState,
   createWorksheet,
   moveWorksheet,
@@ -11,6 +12,7 @@ import {
   uniqueSheetName,
   workbookCellCount,
   workbookFromDataset,
+  worksheetsFromDatasets,
   activeSheet,
 } from './workbook.js';
 import { uid, type Dataset } from './types.js';
@@ -101,6 +103,40 @@ describe('workbook identity', () => {
     let wb = workbookFromDataset('wb', ds('a', [['1'], ['2'], ['3']]));
     wb = addWorksheet(wb, createWorksheet('B', ds('b', [['1'], ['2']]), wb.sheets));
     expect(workbookCellCount(wb)).toBe(5); // 1 column each
+  });
+});
+
+describe('building sheets from parsed datasets (import-all / add-sheet)', () => {
+  it('sanitizes invalid names and dedupes duplicates', () => {
+    const sheets = worksheetsFromDatasets([
+      { name: 'Bad: Name?', dataset: ds() },
+      { name: 'Bad Name', dataset: ds() },
+      { name: '', dataset: ds() },
+    ]);
+    expect(sheets.map((s) => s.name)).toEqual(['Bad Name', 'Bad Name (2)', 'Sheet']);
+    expect(new Set(sheets.map((s) => s.id)).size).toBe(3);
+  });
+
+  it('appendDatasetsToWorkbook adds sanitized sheets and activates the first added', () => {
+    const wb0 = workbookFromDataset('book', ds());
+    const firstName = wb0.sheets[0]!.name;
+    const wb1 = appendDatasetsToWorkbook(wb0, [
+      { name: firstName, dataset: ds() },
+      { name: 'Extra [x]', dataset: ds() },
+    ]);
+    expect(wb1.sheets).toHaveLength(3);
+    expect(wb1.sheets[1]!.name).toBe(`${firstName} (2)`);
+    expect(wb1.sheets[2]!.name).toBe('Extra x');
+    expect(wb1.activeSheetId).toBe(wb1.sheets[1]!.id);
+    // original workbook untouched
+    expect(wb0.sheets).toHaveLength(1);
+  });
+
+  it('handles an empty dataset (empty worksheet) without crashing', () => {
+    const empty: Dataset = { id: uid(), name: 'empty', columns: [], rows: [] };
+    const sheets = worksheetsFromDatasets([{ name: 'Leeg', dataset: empty }]);
+    expect(sheets[0]!.dataset.columns).toEqual([]);
+    expect(sheets[0]!.dataset.rows).toEqual([]);
   });
 });
 

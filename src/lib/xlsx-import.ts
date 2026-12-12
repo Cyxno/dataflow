@@ -348,3 +348,60 @@ export function parseXlsxSheet(data: Uint8Array, target: string): ParsedSheet {
   const { files } = openWorkbook(data);
   return parseSheetFromFiles(files, target);
 }
+
+/** Total-cell threshold above which import-all shows a memory warning. */
+export const LARGE_WORKBOOK_CELLS = 1_000_000;
+
+export interface ParsedWorkbookSheet {
+  name: string;
+  target: string;
+  parsed: ParsedSheet;
+}
+
+export interface SheetImportError {
+  name: string;
+  target: string;
+  message: string;
+}
+
+export interface ParsedWorkbook {
+  sheets: ParsedWorkbookSheet[];
+  errors: SheetImportError[];
+  totalCells: number;
+}
+
+/**
+ * Parses every worksheet of a workbook sequentially (Phase B import-all).
+ * The zip is opened once; sheets parse one at a time from the retained
+ * bytes, yielding to the event loop between sheets so progress UIs can
+ * paint and stay responsive. A sheet that fails to parse is recorded in
+ * `errors` and does not abort the remaining sheets.
+ */
+export async function parseXlsxWorkbook(
+  data: Uint8Array,
+  opts: { onProgress?: (done: number, total: number, currentName: string) => void } = {},
+): Promise<ParsedWorkbook> {
+  const { files, sheets } = openWorkbook(data);
+  const out: ParsedWorkbookSheet[] = [];
+  const errors: SheetImportError[] = [];
+  let totalCells = 0;
+  for (let i = 0; i < sheets.length; i++) {
+    const sheet = sheets[i]!;
+    opts.onProgress?.(i, sheets.length, sheet.name);
+    try {
+      const parsed = parseSheetFromFiles(files, sheet.target);
+      out.push({ name: sheet.name, target: sheet.target, parsed });
+      const width = parsed.rows[0]?.length ?? 0;
+      totalCells += parsed.rows.length * Math.max(1, width);
+    } catch (err) {
+      errors.push({
+        name: sheet.name,
+        target: sheet.target,
+        message: err instanceof Error ? err.message : 'This worksheet could not be read.',
+      });
+    }
+    if (i < sheets.length - 1) await new Promise<void>((r) => setTimeout(r, 0));
+  }
+  opts.onProgress?.(sheets.length, sheets.length, '');
+  return { sheets: out, errors, totalCells };
+}

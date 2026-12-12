@@ -160,6 +160,52 @@ export function workbookRowCount(workbook: Workbook): number {
   return workbook.sheets.reduce((sum, s) => sum + s.dataset.rows.length, 0);
 }
 
+/**
+ * Builds worksheets from parsed datasets, sanitizing and de-duplicating
+ * names against each other (invalid/duplicate Excel names from imports
+ * become valid unique sheet names). Datasets are referenced, not copied.
+ */
+export function worksheetsFromDatasets(entries: { name: string; dataset: Dataset }[]): Worksheet[] {
+  const sheets: Worksheet[] = [];
+  for (const entry of entries) {
+    sheets.push({
+      id: uid(),
+      name: uniqueSheetName(entry.name, sheets),
+      dataset: entry.dataset,
+    });
+  }
+  return sheets;
+}
+
+/**
+ * Appends worksheets built from datasets to an existing workbook
+ * (e.g. “add sheet from file”), activating the first appended sheet.
+ * Names are sanitized against the workbook's existing sheets.
+ */
+export function appendDatasetsToWorkbook(
+  workbook: Workbook,
+  entries: { name: string; dataset: Dataset }[],
+): Workbook {
+  const added: Worksheet[] = [];
+  const taken = [...workbook.sheets];
+  for (const entry of entries) {
+    const sheet: Worksheet = {
+      id: uid(),
+      name: uniqueSheetName(entry.name, taken),
+      dataset: entry.dataset,
+    };
+    taken.push(sheet);
+    added.push(sheet);
+  }
+  if (added.length === 0) return workbook;
+  return {
+    ...workbook,
+    sheets: [...workbook.sheets, ...added],
+    activeSheetId: added[0]!.id,
+    updatedAt: Date.now(),
+  };
+}
+
 export function createSheetViewState(): SheetViewState {
   return { search: '', filters: [], sorts: [], history: [], scrollRowIndex: 0 };
 }

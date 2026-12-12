@@ -5,10 +5,13 @@
   import ImportPreview from './components/ImportPreview.svelte';
   import XlsxPreview from './components/XlsxPreview.svelte';
   import Editor from './components/Editor.svelte';
+  import SheetTabs from './components/SheetTabs.svelte';
+  import Dialog from './components/Dialog.svelte';
   import { parseCsvText, splitHeader } from './lib/csv';
   import {
     listXlsxSheets,
     parseXlsxSheet,
+    parseXlsxWorkbook,
     XlsxImportError,
     type XlsxSheetInfo,
   } from './lib/xlsx-import';
@@ -18,10 +21,16 @@
   import { uid } from './lib/types';
   import {
     activeSheet,
+    appendDatasetsToWorkbook,
     createSheetViewState,
+    createWorkbook,
+    moveWorksheet,
+    removeWorksheet,
+    renameWorksheet,
     replaceSheetDataset,
     workbookCellCount,
     workbookFromDataset,
+    worksheetsFromDatasets,
   } from './lib/workbook';
   import {
     deleteWorkbook,
@@ -60,6 +69,11 @@
   let theme = $state<'light' | 'dark'>(
     (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'light',
   );
+  /** When true, the next import appends sheets to the current workbook instead of replacing it. */
+  let importAppend = $state(false);
+  let pendingDeleteSheetId = $state<string | null>(null);
+  let appendCsvInput = $state<HTMLInputElement | null>(null);
+  let appendXlsxInput = $state<HTMLInputElement | null>(null);
   let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedLarge = false;
@@ -125,7 +139,8 @@
     return { id: uid(), name, columns, rows };
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, opts: { append?: boolean } = {}) {
+    importAppend = !!opts.append && workbook !== null;
     const isXlsx = /\.(xlsx|xlsm)$/i.test(file.name);
     const isLegacyXls = /\.xls$/i.test(file.name) && !isXlsx;
     const isCsv =
@@ -167,9 +182,54 @@
     sheetName?: string,
   ) {
     const ds = buildDataset(payload.labels, payload.dataRows, name);
+    if (importAppend && workbook) {
+      const wb = appendDatasetsToWorkbook(workbook, [{ name: sheetName ?? name, dataset: ds }]);
+      importAppend = false;
+      openWorkbook(wb);
+      void persistWorkbook();
+      notify(`Added sheet — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+      return;
+    }
     openWorkbook(workbookFromDataset(name, ds, sheetName));
     void persistWorkbook();
     notify(`Opened ${name} — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+  }
+
+  function openAllFromXlsxPreview(payload: {
+    sheets: { sheetName: string; labels: string[]; dataRows: string[][] }[];
+    failedSheets: string[];
+  }) {
+    if (!pendingXlsx || payload.sheets.length === 0) return;
+    const entries = payload.sheets.map((s) => ({
+      name: s.sheetName,
+      dataset: buildDataset(s.labels, s.dataRows, pendingXlsx!.name),
+    }));
+    const failedNote =
+      payload.failedSheets.length > 0
+        ? ` (${payload.failedSheets.length} worksheet${payload.failedSheets.length === 1 ? '' : 's'} could not be read and ${payload.failedSheets.length === 1 ? 'was' : 'were'} skipped.)`
+        : '';
+    if (importAppend && workbook) {
+      const wb = appendDatasetsToWorkbook(workbook, entries);
+      importAppend = false;
+      openWorkbook(wb);
+      void persistWorkbook();
+      notify(`Added ${entries.length} worksheet${entries.length === 1 ? '' : 's'} to ${workbook.name}.${failedNote}`);
+      return;
+    }
+    const wb = createWorkbook(pendingXlsx.name, worksheetsFromDatasets(entries));
+    openWorkbook(wb);
+    void persistWorkbook();
+    notify(
+      `Opened ${pendingXlsx.name} — ${entries.length} worksheet${entries.length === 1 ? '' : 's'}.${failedNote}`,
+    );
+  }
+
+  async function loadAllXlsxSheets(
+    onProgress: (done: number, total: number, currentName: string) => void,
+  ) {
+    if (!pendingXlsx) throw new Error('No workbook loaded.');
+    await new Promise<void>((r) => setTimeout(r, 0));
+    return parseXlsxWorkbook(pendingXlsx.data, { onProgress });
   }
 
   function openFromPreview(payload: { labels: string[]; dataRows: string[][] }) {
@@ -220,7 +280,67 @@
     workbook = null;
     pendingFile = null;
     pendingXlsx = null;
+    importAppend = false;
     void refreshRecents();
+  }
+
+  /* ---------------- worksheet management ---------------- */
+  function selectSheet(id: string) {
+    if (!workbook || workbook.activeSheetId === id) return;
+    ensureViewState(id);
+    workbook = { ...workbook, activeSheetId: id, updatedAt: Date.now() };
+    void persistWorkbook();
+  }
+
+  function renameSheet(id: string, name: string) {
+    if (!workbook) return;
+    workbook = renameWorksheet(workbook, id, name);
+    void persistWorkbook();
+  }
+
+  function moveSheet(id: string, toIndex: number) {
+    if (!workbook) return;
+    workbook = moveWorksheet(workbook, id, toIndex);
+    void persistWorkbook();
+  }
+
+  function confirmDeleteSheet() {
+    if (!workbook || !pendingDeleteSheetId) return;
+    const id = pendingDeleteSheetId;
+    const sheet = workbook.sheets.find((s) => s.id === id);
+    workbook = removeWorksheet(workbook, id);
+    delete viewStates[id];
+    pendingDeleteSheetId = null;
+    void persistWorkbook();
+    notify(`Deleted worksheet “${sheet?.name ?? ''}”.`, 'info');
+  }
+
+  function addBlankSheet() {
+    if (!workbook) return;
+    const ds: Dataset = {
+      id: uid(),
+      name: 'Sheet',
+      columns: [{ id: uid(), label: 'Column 1', type: 'text', visible: true, width: 180 }],
+      rows: [],
+    };
+    const wb = appendDatasetsToWorkbook(workbook, [{ name: 'Sheet', dataset: ds }]);
+    openWorkbook(wb);
+    void persistWorkbook();
+    notify('Blank worksheet added. Use “+ Sheet” → From CSV/Excel to fill it, or open a file from Home.', 'info');
+  }
+
+  function pickAppendFile(kind: 'csv' | 'xlsx') {
+    importAppend = workbook !== null;
+    if (kind === 'csv') appendCsvInput?.click();
+    else appendXlsxInput?.click();
+  }
+
+  function appendFilePicked(e: Event, kind: 'csv' | 'xlsx') {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void handleFile(file, { append: true });
+    void kind;
   }
 </script>
 
@@ -274,21 +394,72 @@
           fileName={pendingXlsx.name}
           sheets={pendingXlsx.sheets}
           loadSheet={loadXlsxSheet}
-          onOpen={openFromXlsxPreview}
+          loadAllSheets={loadAllXlsxSheets}
+          onOpenSingle={openFromXlsxPreview}
+          onOpenAll={openAllFromXlsxPreview}
           onBack={backHome}
         />
       </div>
     {:else if view === 'editor' && workbook && currentSheet && currentViewState}
-      <Editor
-        dataset={currentSheet.dataset}
-        viewState={currentViewState}
-        onDatasetChange={(ds) => {
-          if (workbook && currentSheet) workbook = replaceSheetDataset(workbook, currentSheet.id, ds);
-        }}
-        onClose={backHome}
-        onDidChange={persistWorkbook}
-        {notify}
-      />
+      <div class="flex h-full flex-col">
+        <SheetTabs
+          sheets={workbook.sheets}
+          activeId={workbook.activeSheetId}
+          onSelect={selectSheet}
+          onRename={renameSheet}
+          onDelete={(id) => (pendingDeleteSheetId = id)}
+          onMove={moveSheet}
+          onAddBlank={addBlankSheet}
+          onAddFromCsv={() => pickAppendFile('csv')}
+          onAddFromExcel={() => pickAppendFile('xlsx')}
+        />
+        <div class="min-h-0 flex-1">
+          {#key currentSheet.id}
+            <Editor
+              dataset={currentSheet.dataset}
+              viewState={currentViewState}
+              onDatasetChange={(ds) => {
+                const wb = workbook;
+                const sheet = currentSheet;
+                if (wb && sheet) workbook = replaceSheetDataset(wb, sheet.id, ds);
+              }}
+              onClose={backHome}
+              onDidChange={persistWorkbook}
+              {notify}
+            />
+          {/key}
+        </div>
+        <input
+          bind:this={appendCsvInput}
+          type="file"
+          accept=".csv,.txt,text/csv,text/plain"
+          class="hidden"
+          onchange={(e) => appendFilePicked(e, 'csv')}
+          data-testid="append-csv-input"
+        />
+        <input
+          bind:this={appendXlsxInput}
+          type="file"
+          accept=".xlsx,.xlsm"
+          class="hidden"
+          onchange={(e) => appendFilePicked(e, 'xlsx')}
+          data-testid="append-xlsx-input"
+        />
+      </div>
+
+      <Dialog
+        open={pendingDeleteSheetId !== null}
+        title="Delete worksheet"
+        confirmLabel="Delete worksheet"
+        danger={true}
+        onConfirm={confirmDeleteSheet}
+        onCancel={() => (pendingDeleteSheetId = null)}
+      >
+        <p>
+          Worksheet “{workbook.sheets.find((s) => s.id === pendingDeleteSheetId)?.name ?? ''}” and all its data will
+          be removed from this workbook. This cannot be undone.
+        </p>
+      </Dialog>
     {/if}
   </main>
 </div>

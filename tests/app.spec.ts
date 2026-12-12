@@ -15,7 +15,7 @@ test('sample data opens directly in the editor', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Try the sample data/ }).click();
   await expect(page.getByTestId('data-table')).toBeVisible();
-  await expect(page.getByText('Sample orders')).toBeVisible();
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Sample orders' })).toBeVisible();
   await expect(page.getByText('shown')).toBeVisible();
 });
 
@@ -113,7 +113,7 @@ test('double-click cell editing focuses the input and commits on Enter', async (
   await expect(page.getByText('Zed', { exact: true })).toBeVisible();
 });
 
-test('XLSX import: sheet selection, formula warning, editor opens', async ({ page }) => {
+async function makeTwoSheetFixture(suffix: string): Promise<string> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Mensen');
   ws.addRow(['Naam', 'Leeftijd']);
@@ -122,12 +122,17 @@ test('XLSX import: sheet selection, formula warning, editor opens', async ({ pag
   c.value = { formula: 'SUM(1+1)', result: 2 };
   const ws2 = wb.addWorksheet('Tweede');
   ws2.addRow(['Alleen dit blad']);
-  const fixture = path.join(process.cwd(), 'tests/fixtures/sample.xlsx');
+  const fixture = path.join(process.cwd(), 'tests/fixtures/sample-' + suffix + '.xlsx');
   await wb.xlsx.writeFile(fixture);
+  return fixture;
+}
 
+test('XLSX import single-sheet mode: selection, formula warning, editor opens', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('single');
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
   await expect(page.getByText('Check your Excel file')).toBeVisible();
+  await page.getByTestId('import-mode-single').click();
   await expect(page.getByText(/formula/i)).toBeVisible();
   await page.getByTestId('sheet-select').selectOption({ label: 'Tweede' });
   await expect(page.getByText('Alleen dit blad')).toBeVisible();
@@ -135,6 +140,114 @@ test('XLSX import: sheet selection, formula warning, editor opens', async ({ pag
   await page.getByTestId('open-editor-xlsx').click();
   await expect(page.getByTestId('data-table')).toBeVisible();
   await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+  // single-sheet import → exactly one tab
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(1);
+});
+
+test('XLSX import-all: tabs appear and per-sheet state is isolated', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('all');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await expect(page.getByText('Check your Excel file')).toBeVisible();
+  await page.getByTestId('xlsx-read-all').click();
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('Mensen');
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('Tweede');
+  await page.getByTestId('open-workbook-all').click();
+
+  // two tabs; Mensen active by default
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+
+  // search on Mensen
+  await page.getByTestId('global-search').fill('bob');
+  await expect(page.getByText('1 of 2 rows')).toBeVisible();
+  // edit a cell on Mensen (creates undo history on this sheet only)
+  await page.getByTestId('global-search').fill('');
+  await page.getByText('Ada', { exact: true }).dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Zed');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Zed', { exact: true })).toBeVisible();
+
+  // switch to Tweede: independent (empty) search, no undo available
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Tweede' }).click();
+  await expect(page.getByText('Alleen dit blad')).toBeVisible();
+  await expect(page.getByTestId('global-search')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+  // back to Mensen: search/edit/undo all retained, undo is isolated to this sheet
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Mensen' }).click();
+  await expect(page.getByText('Zed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+});
+
+test('sheet tabs: rename, add blank, delete with confirmation, reorder', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('tabs');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+
+  // rename Mensen → Personen (double-click tab)
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Mensen' }).dblclick();
+  await page.getByTestId('sheet-rename-input').fill('Personen');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Personen' })).toBeVisible();
+
+  // add blank sheet → becomes active, 3 tabs
+  await page.getByTestId('sheet-add').click();
+  await page.getByTestId('sheet-add-blank').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(3);
+  const newTab = page.getByTestId('sheet-tab').last();
+  await expect(newTab).toContainText('Sheet');
+
+  // delete the blank sheet (active) → confirmation → another sheet activates
+  await newTab.hover();
+  await page.getByTestId('sheet-delete').last().click();
+  await page.getByRole('button', { name: 'Delete worksheet', exact: true }).click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Personen' })).toBeVisible();
+
+  // reorder: drag Tweede before Personen via synthetic HTML5 DnD
+  const order = await page.getByTestId('sheet-tab').allInnerTexts();
+  expect(order[0]).toContain('Personen');
+  await page.evaluate(() => {
+    const tabs = document.querySelectorAll('[data-testid="sheet-tab"]');
+    const target = tabs[1]!.closest('div[draggable="true"]') as HTMLElement;
+    const source = tabs[0]!.closest('div[draggable="true"]') as HTMLElement;
+    const fire = (el: HTMLElement, type: string) => {
+      const ev = new DragEvent(type, { bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+    };
+    fire(source, 'dragstart');
+    fire(target, 'dragover');
+    fire(target, 'drop');
+    fire(source, 'dragend');
+  });
+  const after = await page.getByTestId('sheet-tab').allInnerTexts();
+  expect(after[0]).toContain('Tweede');
+});
+
+test('import-all handles an empty worksheet', async ({ page }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('Leeg');
+  const ws = wb.addWorksheet('Data');
+  ws.addRow(['A']);
+  ws.addRow(['1']);
+  const fixture = path.join(process.cwd(), 'tests/fixtures/empty-sheet.xlsx');
+  await wb.xlsx.writeFile(fixture);
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('empty');
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Leeg' }).click();
+  await expect(page.getByText(/no data rows/i)).toBeVisible();
 });
 
 test('find & replace replaces all matches', async ({ page }) => {

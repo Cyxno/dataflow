@@ -1,0 +1,143 @@
+<script lang="ts">
+  import { ChevronDown, FileSpreadsheet, FileText, Plus, SquarePen, Table2, X } from 'lucide-svelte';
+
+  interface SheetTabInfo {
+    id: string;
+    name: string;
+  }
+
+  interface Props {
+    sheets: SheetTabInfo[];
+    activeId: string;
+    onSelect: (id: string) => void;
+    onRename: (id: string, name: string) => void;
+    onDelete: (id: string) => void;
+    onMove: (id: string, toIndex: number) => void;
+    onAddBlank: () => void;
+    onAddFromCsv: () => void;
+    onAddFromExcel: () => void;
+  }
+  let { sheets, activeId, onSelect, onRename, onDelete, onMove, onAddBlank, onAddFromCsv, onAddFromExcel }: Props = $props();
+
+  let renamingId = $state<string | null>(null);
+  let renameValue = $state('');
+  let dragId = $state<string | null>(null);
+  let addOpen = $state(false);
+
+  function focusAndSelect(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
+
+  function commitRename(id: string) {
+    const name = renameValue.trim();
+    renamingId = null;
+    if (name) onRename(id, name);
+  }
+
+</script>
+
+<div class="flex shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5" role="tablist" aria-label="Worksheets">
+  {#each sheets as sheet, i (sheet.id)}
+    {@const active = sheet.id === activeId}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="group relative flex shrink-0 items-center gap-1 rounded-t-lg border border-b-0 px-3 py-1.5 text-sm {active
+        ? 'border-line bg-surface2 font-semibold text-fg shadow-[inset_0_2px_0_0_var(--accent)]'
+        : 'border-transparent text-muted hover:bg-surface2 hover:text-fg'}"
+      draggable={renamingId !== sheet.id}
+      ondragstart={() => (dragId = sheet.id)}
+      ondragend={() => (dragId = null)}
+      ondragover={(e) => e.preventDefault()}
+      ondrop={(e) => {
+        e.preventDefault();
+        if (dragId && dragId !== sheet.id) onMove(dragId, i);
+        dragId = null;
+      }}
+      title="Drag to reorder · double-click to rename"
+    >
+      {#if renamingId === sheet.id}
+        <input
+          class="w-36 rounded border border-accent bg-surface px-1.5 py-0.5 text-sm font-medium text-fg outline-none"
+          use:focusAndSelect
+          bind:value={renameValue}
+          onblur={() => commitRename(sheet.id)}
+          onkeydown={(e) => {
+            if (e.key === 'Enter') commitRename(sheet.id);
+            if (e.key === 'Escape') renamingId = null;
+          }}
+          aria-label="Worksheet name"
+          data-testid="sheet-rename-input"
+        />
+      {:else}
+        <button
+          role="tab"
+          aria-selected={active}
+          class="flex max-w-44 items-center gap-1.5 truncate"
+          onclick={() => onSelect(sheet.id)}
+          ondblclick={() => {
+            renamingId = sheet.id;
+            renameValue = sheet.name;
+          }}
+          data-testid="sheet-tab"
+          data-sheet-id={sheet.id}
+        >
+          <Table2 size={13} class="shrink-0 {active ? 'text-accent' : 'text-faint'}" />
+          <span class="truncate">{sheet.name}</span>
+        </button>
+        <span class="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <button
+            class="rounded p-0.5 text-faint hover:bg-surface3 hover:text-fg"
+            onclick={() => {
+              renamingId = sheet.id;
+              renameValue = sheet.name;
+            }}
+            aria-label={`Rename worksheet ${sheet.name}`}
+            title="Rename"
+          >
+            <SquarePen size={12} />
+          </button>
+          {#if sheets.length > 1}
+            <button
+              class="rounded p-0.5 text-faint hover:bg-dangersoft hover:text-danger"
+              onclick={() => onDelete(sheet.id)}
+              aria-label={`Delete worksheet ${sheet.name}`}
+              title="Delete worksheet"
+              data-testid="sheet-delete"
+            >
+              <X size={13} />
+            </button>
+          {/if}
+        </span>
+      {/if}
+    </div>
+  {/each}
+
+  <div class="relative shrink-0 pb-1">
+    <button
+      class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
+      onclick={() => (addOpen = !addOpen)}
+      data-testid="sheet-add"
+      aria-haspopup="menu"
+      aria-expanded={addOpen}
+    >
+      <Plus size={15} /> Sheet <ChevronDown size={13} />
+    </button>
+    {#if addOpen}
+      <div class="fixed inset-0 z-30" role="presentation" onclick={() => (addOpen = false)}></div>
+      <div class="absolute top-full left-0 z-40 mt-1 w-56 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
+        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddBlank(); }} data-testid="sheet-add-blank">
+          <SquarePen size={15} class="text-faint" /> Blank sheet
+        </button>
+        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromCsv(); }} data-testid="sheet-add-csv">
+          <FileText size={15} class="text-faint" /> From CSV file…
+        </button>
+        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromExcel(); }} data-testid="sheet-add-xlsx">
+          <FileSpreadsheet size={15} class="text-faint" /> From Excel file…
+        </button>
+      </div>
+    {/if}
+  </div>
+  <span class="ml-auto hidden shrink-0 pb-1.5 text-[11px] text-faint lg:inline">Drag tabs to reorder · double-click to rename</span>
+</div>
+
