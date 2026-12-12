@@ -397,6 +397,27 @@ export function applyTransform(dataset: Dataset, step: TransformStep, locale: Lo
 }
 
 /**
+ * Empties one column's values (the column itself is kept) — used by the
+ * column context menu (Phase D). One logical operation: affected is the
+ * number of cells that had content. Copy-on-change rows only.
+ */
+export function clearColumnValues(dataset: Dataset, columnId: string, locale: Locale = 'en'): TransformResult {
+  const idx = colIndex(dataset, columnId);
+  if (idx < 0) {
+    return err(dataset, translate(locale, 'transform.missingColumn'));
+  }
+  let affected = 0;
+  const rows = dataset.rows.map((row) => {
+    if ((row[idx] ?? '') === '') return row;
+    affected++;
+    const copy = [...row];
+    copy[idx] = '';
+    return copy;
+  });
+  return { dataset: { ...dataset, rows }, affected };
+}
+
+/**
  * Applies steps in order. Steps that error are skipped and reported;
  * later steps still run on the result of the successful ones.
  */

@@ -17,6 +17,7 @@ import {
   workbookCellCount,
   workbookFromDataset,
   worksheetsFromDatasets,
+  uniqueCopyLabel,
   activeSheet,
 } from './workbook.js';
 import { uid, type Dataset } from './types.js';
@@ -208,6 +209,15 @@ describe('undo/redo snapshot stacks (Phase B)', () => {
   it('undo/redo on empty stacks are no-ops', () => {
     expect(undoSnapshotStep([], [], 'cur').restored).toBeNull();
     expect(redoSnapshotStep([], [], 'cur').restored).toBeNull();
+  });
+});
+
+describe('uniqueCopyLabel', () => {
+  it('suffixes copy, copy 2, ... case-insensitively', () => {
+    expect(uniqueCopyLabel(['Name'], 'Name')).toBe('Name copy');
+    expect(uniqueCopyLabel(['Name', 'Name copy'], 'Name')).toBe('Name copy 2');
+    expect(uniqueCopyLabel(['name COPY'], 'Name')).toBe('Name copy 2');
+    expect(uniqueCopyLabel(['Name', 'Name copy', 'Name copy 2', 'Name copy 3'], 'Name')).toBe('Name copy 4');
   });
 });
 

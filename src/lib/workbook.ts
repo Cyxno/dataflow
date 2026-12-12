@@ -206,6 +206,20 @@ export function appendDatasetsToWorkbook(
   };
 }
 
+/**
+ * Unique label for a duplicated column: "Name copy", "Name copy 2", …
+ * (case-insensitive against existing labels).
+ */
+export function uniqueCopyLabel(existingLabels: string[], baseLabel: string): string {
+  const taken = new Set(existingLabels.map((l) => l.toLowerCase()));
+  const first = `${baseLabel} copy`;
+  if (!taken.has(first.toLowerCase())) return first;
+  for (let n = 2; ; n++) {
+    const candidate = `${baseLabel} copy ${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
+
 export function createSheetViewState(): SheetViewState {
   return { search: '', filters: [], sorts: [], history: [], redoStack: [], scrollRowIndex: 0 };
 }
