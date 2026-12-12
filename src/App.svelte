@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { getLocale, getLocaleTag, setLocale, t } from './lib/i18n.svelte';
+  import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
   import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info } from 'lucide-svelte';
   import Home from './components/Home.svelte';
   import ImportPreview from './components/ImportPreview.svelte';
@@ -17,6 +19,7 @@
     type XlsxSheetInfo,
   } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
+  import { formatCount } from './lib/format';
   import { SAMPLE_CSV } from './lib/sample';
   import type { Column, Dataset, SheetViewState, Workbook } from './lib/types';
   import { uid } from './lib/types';
@@ -113,10 +116,7 @@
     const saved = await saveWorkbook(workbook);
     if (!saved && cells > PERSIST_CELL_CAP && !warnedLarge) {
       warnedLarge = true;
-      notify(
-        'This file is large, so it will not be kept in “Recently opened” after you close it. Export it to keep a copy.',
-        'info',
-      );
+      notify(t('app.toastLargeNotPersisted'), 'info');
     }
     if (saved) void refreshRecents();
   }
@@ -162,15 +162,15 @@
       !isLegacyXls &&
       (/\.csv$/i.test(file.name) || /\.txt$/i.test(file.name) || file.type.includes('csv') || file.type === 'text/plain');
     if (isLegacyXls) {
-      notify('That is the old .xls Excel format, which SheetSlicer cannot open. In Excel, choose “Save as” → Excel Workbook (.xlsx), then try again.', 'error');
+      notify(t('app.toastOldXls'), 'error');
       return;
     }
     if (!isCsv && !isXlsx) {
-      notify(`“${file.name}” is not a CSV or Excel file. Please choose a .csv or .xlsx file.`, 'error');
+      notify(t('app.toastNotCsvXlsx', { name: file.name }), 'error');
       return;
     }
     if (file.size > 100 * 1024 * 1024) {
-      notify('That file is larger than 100 MB. SheetSlicer is built for everyday spreadsheets — try splitting the file first.', 'error');
+      notify(t('app.toastTooBig'), 'error');
       return;
     }
     try {
@@ -186,7 +186,7 @@
       }
     } catch (err) {
       if (err instanceof XlsxImportError) notify(err.message, 'error');
-      else notify('This file could not be read. It may be corrupted or in an unsupported encoding.', 'error');
+      else notify(t('app.toastUnreadable'), 'error');
     }
   }
 
@@ -201,12 +201,12 @@
       importAppend = false;
       openWorkbook(wb);
       void persistWorkbook();
-      notify(`Added sheet — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+      notify(t('app.toastAddedSheet', { count: formatCount(ds.rows.length, getLocaleTag()) }));
       return;
     }
     openWorkbook(workbookFromDataset(name, ds, sheetName));
     void persistWorkbook();
-    notify(`Opened ${name} — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+    notify(t('app.toastOpened', { name, count: formatCount(ds.rows.length, getLocaleTag()) }));
   }
 
   function openAllFromXlsxPreview(payload: {
@@ -220,21 +220,28 @@
     }));
     const failedNote =
       payload.failedSheets.length > 0
-        ? ` (${payload.failedSheets.length} worksheet${payload.failedSheets.length === 1 ? '' : 's'} could not be read and ${payload.failedSheets.length === 1 ? 'was' : 'were'} skipped.)`
+        ? t('app.toastFailedSheets', { count: formatCount(payload.failedSheets.length, getLocaleTag()) })
         : '';
     if (importAppend && workbook) {
       const wb = appendDatasetsToWorkbook(workbook, entries);
       importAppend = false;
       openWorkbook(wb);
       void persistWorkbook();
-      notify(`Added ${entries.length} worksheet${entries.length === 1 ? '' : 's'} to ${workbook.name}.${failedNote}`);
+      notify(
+        t('app.toastAddedWorksheets', {
+          count: formatCount(entries.length, getLocaleTag()),
+          name: workbook.name,
+          failed: failedNote,
+        }),
+      );
       return;
     }
     const wb = createWorkbook(pendingXlsx.name, worksheetsFromDatasets(entries));
     openWorkbook(wb);
     void persistWorkbook();
     notify(
-      `Opened ${pendingXlsx.name} — ${entries.length} worksheet${entries.length === 1 ? '' : 's'}.${failedNote}`,
+      t('app.toastOpenedWorkbook', { name: pendingXlsx.name, count: formatCount(entries.length, getLocaleTag()) }) +
+        failedNote,
     );
   }
 
@@ -269,13 +276,13 @@
     const ds = buildDataset(labels, dataRows, 'Sample orders');
     openWorkbook(workbookFromDataset('Sample orders', ds));
     void persistWorkbook();
-    notify('Sample data loaded — try sorting by Price or removing the duplicate row.');
+    notify(t('app.toastSampleLoaded'));
   }
 
   async function openRecent(id: string) {
     const wb = await loadWorkbook(id);
     if (!wb) {
-      notify('That file is no longer available on this device.', 'error');
+      notify(t('app.toastUnavailable'), 'error');
       void refreshRecents();
       return;
     }
@@ -285,7 +292,7 @@
   async function removeRecent(id: string) {
     await deleteWorkbook(id);
     void refreshRecents();
-    notify('Removed from recently opened on this device.', 'info');
+    notify(t('app.toastRemovedRecent'), 'info');
   }
 
   function backHome() {
@@ -326,7 +333,7 @@
     delete viewStates[id];
     pendingDeleteSheetId = null;
     void persistWorkbook();
-    notify(`Deleted worksheet “${sheet?.name ?? ''}”.`, 'info');
+    notify(t('app.toastDeletedSheet', { name: sheet?.name ?? '' }), 'info');
   }
 
   function addBlankSheet() {
@@ -340,7 +347,7 @@
     const wb = appendDatasetsToWorkbook(workbook, [{ name: 'Sheet', dataset: ds }]);
     openWorkbook(wb);
     void persistWorkbook();
-    notify('Blank worksheet added. Use “+ Sheet” → From CSV/Excel to fill it, or open a file from Home.', 'info');
+    notify(t('app.toastBlankAdded'), 'info');
   }
 
   /* ---------------- CSV combine (Phase D) ---------------- */
@@ -366,7 +373,7 @@
     );
     const skipped = files.length - csvFiles.length;
     if (skipped > 0) {
-      notify(`${skipped} file${skipped === 1 ? '' : 's'} skipped — combining works with CSV files.`, 'info');
+      notify(t('app.toastSkippedFiles', { count: formatCount(skipped, getLocaleTag()) }), 'info');
     }
     if (csvFiles.length === 0) return;
     if (csvFiles.length === 1 && mergeSources.length === 0 && !workbook) {
@@ -380,7 +387,7 @@
         const baseName = file.name.replace(/\.(csv|txt)$/i, '');
         mergeSources = [...mergeSources, parseMergeSource(uid(), baseName, text)];
       } catch {
-        notify(`“${file.name}” could not be read and was skipped.`, 'error');
+        notify(t('app.toastFileSkipped', { name: file.name }), 'error');
       }
       // Yield between files so large multi-file sets don't freeze the UI.
       await new Promise<void>((r) => setTimeout(r, 0));
@@ -404,22 +411,33 @@
     const ds = buildDataset(payload.result.labels, payload.result.rows, payload.name);
     const dupNote =
       payload.result.duplicatesRemoved > 0
-        ? ` Removed ${payload.result.duplicatesRemoved.toLocaleString()} duplicate rows.`
+        ? t('app.toastDupRemoved', { count: formatCount(payload.result.duplicatesRemoved, getLocaleTag()) })
         : '';
     const warnNote =
       payload.result.typeWarnings.length > 0
-        ? ` ${payload.result.typeWarnings.length} column type warning${payload.result.typeWarnings.length === 1 ? '' : 's'} (values kept as-is).`
+        ? t('app.toastTypeWarnings', { count: formatCount(payload.result.typeWarnings.length, getLocaleTag()) })
         : '';
     mergeSources = [];
     if (payload.appendToWorkbook && workbook) {
       const wb = appendDatasetsToWorkbook(workbook, [{ name: payload.name, dataset: ds }]);
       openWorkbook(wb);
       void persistWorkbook();
-      notify(`Combined sheet added — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+      notify(
+        t('app.toastCombinedAdded', {
+          count: formatCount(payload.result.outputRows, getLocaleTag()),
+          extra: dupNote + warnNote,
+        }),
+      );
     } else {
       openWorkbook(workbookFromDataset(payload.name, ds, payload.name));
       void persistWorkbook();
-      notify(`Created ${payload.name} — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+      notify(
+        t('app.toastCreated', {
+          name: payload.name,
+          count: formatCount(payload.result.outputRows, getLocaleTag()),
+          extra: dupNote + warnNote,
+        }),
+      );
     }
   }
 
@@ -440,7 +458,7 @@
 
 <div class="flex h-full flex-col">
   <header class="flex items-center gap-2.5 border-b border-line bg-surface px-4 py-2.5">
-    <button class="flex items-center gap-2.5" onclick={backHome} aria-label="SheetSlicer home">
+    <button class="flex items-center gap-2.5" onclick={backHome} aria-label={t('app.home')}>
       <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accentfg">
         <Table2 size={18} strokeWidth={1.9} />
       </span>
@@ -448,14 +466,26 @@
         Sheet<span class="text-accent">Slicer</span>
       </span>
     </button>
-    <span class="ml-1 hidden text-sm text-faint sm:inline">From raw data to polished spreadsheets</span>
+    <span class="ml-1 hidden text-sm text-faint sm:inline">{t('app.tagline')}</span>
     <div class="ml-auto flex items-center gap-2">
-      <span class="hidden items-center text-xs text-faint md:inline-flex">Your files stay on your device</span>
+      <span class="hidden items-center text-xs text-faint md:inline-flex">{t('app.filesStay')}</span>
+      <select
+        value={getLocale()}
+        onchange={(e) => setLocale((e.currentTarget as HTMLSelectElement).value as Locale)}
+        class="rounded-lg border border-line bg-surface px-1.5 py-1.5 text-xs text-muted hover:text-fg"
+        aria-label={t('app.language')}
+        title={t('app.language')}
+        data-testid="language-select"
+      >
+        {#each SUPPORTED_LOCALES as loc (loc)}
+          <option value={loc}>{LOCALE_NAMES[loc]}</option>
+        {/each}
+      </select>
       <button
         class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
         onclick={toggleTheme}
-        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        aria-label={theme === 'dark' ? t('app.themeLight') : t('app.themeDark')}
+        title={theme === 'dark' ? t('app.lightMode') : t('app.darkMode')}
       >
         {#if theme === 'dark'}<Sun size={16} />{:else}<Moon size={16} />{/if}
       </button>

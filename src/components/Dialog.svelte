@@ -1,5 +1,6 @@
 <script lang="ts">
   import { X } from 'lucide-svelte';
+  import { t } from '../lib/i18n.svelte';
   import type { Snippet } from 'svelte';
 
   interface Props {
@@ -12,7 +13,7 @@
     onCancel: () => void;
     children?: Snippet;
   }
-  let { open, title, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, onConfirm, onCancel, children }: Props = $props();
+  let { open, title, confirmLabel, cancelLabel, danger = false, onConfirm, onCancel, children }: Props = $props();
 </script>
 
 {#if open}
@@ -30,7 +31,7 @@
     >
       <div class="flex items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">{title}</h2>
-        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onCancel} aria-label="Close">
+        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onCancel} aria-label={t('common.close')}>
           <X size={17} />
         </button>
       </div>
@@ -42,13 +43,13 @@
           class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2"
           onclick={onCancel}
         >
-          {cancelLabel}
+          {cancelLabel ?? t('common.cancel')}
         </button>
         <button
           class="rounded-lg px-4 py-2 text-sm font-medium text-white {danger ? 'bg-danger' : 'bg-accent'} hover:opacity-90"
           onclick={onConfirm}
         >
-          {confirmLabel}
+          {confirmLabel ?? t('dialog.confirm')}
         </button>
       </div>
     </div>
