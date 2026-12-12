@@ -63,7 +63,7 @@
   } from '../lib/profiles';
   import { buildCsvString } from '../lib/csv';
   import {
-    buildXlsxBlob,
+    buildXlsxWorkbookBlob,
     cancelXlsxExport,
     downloadBlob,
     ExportCancelledError,
@@ -79,12 +79,16 @@
     dataset: Dataset;
     /** Per-sheet view state owned by the parent (survives sheet switches). */
     viewState: SheetViewState;
+    /** All worksheets in the workbook (for multi-sheet export). */
+    workbookSheets: { id: string; name: string; dataset: Dataset }[];
+    activeSheetId: string;
     onDatasetChange: (ds: Dataset) => void;
     onClose: () => void;
     onDidChange: () => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, onDatasetChange, onClose, onDidChange, notify }: Props = $props();
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onClose, onDidChange, notify }: Props =
+    $props();
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
   function setDataset(ds: Dataset) {
@@ -585,13 +589,49 @@
     return { columns: dataset.columns, rows: dataset.rows };
   }
 
+  /** Builds the worksheet payloads for an XLSX export per the dialog's scope choices. */
+  function sheetsForExport(config: ExportConfig): { name: string; columns: Column[]; rows: string[][] }[] {
+    const selected =
+      config.sheetScope === 'workbook'
+        ? workbookSheets
+        : config.sheetScope === 'active'
+          ? workbookSheets.filter((s) => s.id === activeSheetId)
+          : workbookSheets.filter((s) => config.selectedSheetIds.includes(s.id));
+    return selected.map((sheet) => {
+      const isActive = sheet.id === activeSheetId;
+      if (config.mode === 'view' && isActive) {
+        const sel = exportSelection('view');
+        return {
+          name: config.sheetScope === 'active' ? config.excel.sheetName : sheet.name,
+          columns: sel.columns,
+          rows: sel.rows,
+        };
+      }
+      if (config.mode === 'view') {
+        // Other sheets: visible columns, all rows (their filters live in their own view state).
+        const cols = sheet.dataset.columns
+          .map((col, idx) => ({ col, idx }))
+          .filter((v) => v.col.visible);
+        return {
+          name: sheet.name,
+          columns: cols.map((v) => v.col),
+          rows: sheet.dataset.rows.map((r) => cols.map((v) => r[v.idx] ?? '')),
+        };
+      }
+      return { name: sheet.name, columns: sheet.dataset.columns, rows: sheet.dataset.rows };
+    });
+  }
+
   async function handleExport(config: ExportConfig) {
     exporting = true;
     exportProgress = null;
     try {
       const sel = exportSelection(config.mode);
+      let exportedRows = sel.rows.length;
       if (config.format === 'xlsx') {
-        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel, (p) => (exportProgress = p));
+        const sheets = sheetsForExport(config);
+        exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
+        const blob = await buildXlsxWorkbookBlob(sheets, config.excel, (p) => (exportProgress = p));
         downloadBlob(blob, config.fileName);
       } else {
         const text = buildCsvString(sel.columns, sel.rows, { delimiter: config.csvDelimiter });
@@ -599,7 +639,7 @@
         downloadBlob(blob, config.fileName);
       }
       exportOpen = false;
-      notify(`Exported ${config.fileName} (${formatCount(sel.rows.length)} rows).`);
+      notify(`Exported ${config.fileName} (${formatCount(exportedRows)} rows).`);
     } catch (err) {
       if (err instanceof ExportCancelledError) {
         notify('Export cancelled — nothing was downloaded.', 'info');
@@ -1109,6 +1149,13 @@
   totalRows={dataset.rows.length}
   viewColumns={visibleCols.length}
   totalColumns={dataset.columns.length}
+  sheets={workbookSheets.map((s) => ({
+    id: s.id,
+    name: s.name,
+    rows: s.dataset.rows.length,
+    columns: s.dataset.columns.length,
+  }))}
+  {activeSheetId}
   exporting={exporting}
   progress={exportProgress}
   onClose={() => (exportOpen = false)}

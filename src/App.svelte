@@ -418,6 +418,8 @@
             <Editor
               dataset={currentSheet.dataset}
               viewState={currentViewState}
+              workbookSheets={workbook.sheets}
+              activeSheetId={workbook.activeSheetId}
               onDatasetChange={(ds) => {
                 const wb = workbook;
                 const sheet = currentSheet;

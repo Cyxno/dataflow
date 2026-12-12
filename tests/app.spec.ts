@@ -183,6 +183,66 @@ test('XLSX import-all: tabs appear and per-sheet state is isolated', async ({ pa
   await expect(page.getByText('Ada', { exact: true })).toBeVisible();
 });
 
+test('multi-sheet export: entire workbook, selected sheets, active only', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('export');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+
+  // 1) Entire workbook (default scope for multi-sheet)
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('scope-workbook')).toBeVisible();
+  const [dlAll] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const allPath = path.join(process.cwd(), 'tests/fixtures/export-all.xlsx');
+  await dlAll.saveAs(allPath);
+  {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(fs.readFileSync(allPath));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Mensen', 'Tweede']);
+    expect(wb.getWorksheet('Mensen')!.rowCount).toBe(3);
+    expect(wb.getWorksheet('Mensen')!.autoFilter).toBeTruthy();
+    expect(wb.getWorksheet('Tweede')!.rowCount).toBe(2);
+  }
+
+  // 2) Selected worksheets: uncheck Tweede
+  await page.getByTestId('export-open').click();
+  await page.getByTestId('scope-selected').click();
+  await page.getByTestId('sheet-picker').getByText('Tweede').click();
+  const [dlSel] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const selPath = path.join(process.cwd(), 'tests/fixtures/export-selected.xlsx');
+  await dlSel.saveAs(selPath);
+  {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(fs.readFileSync(selPath));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Mensen']);
+  }
+
+  // 3) Active worksheet only, with custom worksheet name
+  await page.getByTestId('export-open').click();
+  await page.getByTestId('scope-active').click();
+  await page.locator('input[maxlength="31"]').fill('CustomName');
+  const [dlAct] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const actPath = path.join(process.cwd(), 'tests/fixtures/export-active.xlsx');
+  await dlAct.saveAs(actPath);
+  {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(fs.readFileSync(actPath));
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['CustomName']);
+    expect(wb.getWorksheet('CustomName')!.getRow(2).getCell(1).value).toBe('Ada');
+  }
+});
+
 test('sheet tabs: rename, add blank, delete with confirmation, reorder', async ({ page }) => {
   const fixture = await makeTwoSheetFixture('tabs');
   await page.goto('/');

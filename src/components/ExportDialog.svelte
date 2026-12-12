@@ -2,7 +2,7 @@
   import { AlertTriangle, Download, FileSpreadsheet, FileText, X } from 'lucide-svelte';
   import {
     DEFAULT_EXCEL_OPTIONS,
-    exportSize,
+    exportSizeForSheets,
     type ExcelExportOptions,
     type XlsxProgress,
   } from '../lib/excel';
@@ -14,6 +14,16 @@
     fileName: string;
     excel: ExcelExportOptions;
     csvDelimiter: string;
+    /** Which worksheets to include (XLSX only; CSV always exports the active sheet). */
+    sheetScope: 'workbook' | 'active' | 'selected';
+    selectedSheetIds: string[];
+  }
+
+  export interface ExportSheetInfo {
+    id: string;
+    name: string;
+    rows: number;
+    columns: number;
   }
 
   interface Props {
@@ -23,6 +33,8 @@
     totalRows: number;
     viewColumns: number;
     totalColumns: number;
+    sheets: ExportSheetInfo[];
+    activeSheetId: string;
     exporting?: boolean;
     progress?: XlsxProgress | null;
     onClose: () => void;
@@ -36,6 +48,8 @@
     totalRows,
     viewColumns,
     totalColumns,
+    sheets,
+    activeSheetId,
     exporting = false,
     progress = null,
     onClose,
@@ -45,27 +59,69 @@
 
   let format = $state<'xlsx' | 'csv'>('xlsx');
   let mode = $state<'view' | 'all'>('view');
+  let sheetScope = $state<'workbook' | 'active' | 'selected'>('active');
+  let selectedIds = $state<Set<string>>(new Set());
   let baseName = $state(defaultName.replace(/\.[^.]+$/, ''));
   let excel = $state<ExcelExportOptions>({ ...DEFAULT_EXCEL_OPTIONS });
   let csvDelimiter = $state(',');
 
-  // Reset the suggested file name each time the dialog opens.
+  // Reset defaults each time the dialog opens.
   let wasOpen = false;
   $effect(() => {
-    if (open && !wasOpen) baseName = defaultName.replace(/\.[^.]+$/, '');
+    if (open && !wasOpen) {
+      baseName = defaultName.replace(/\.[^.]+$/, '');
+      sheetScope = sheets.length > 1 ? 'workbook' : 'active';
+      selectedIds = new Set(sheets.map((s) => s.id));
+    }
     wasOpen = open;
   });
 
   const ext = $derived(format === 'xlsx' ? '.xlsx' : '.csv');
   const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
-  const colCount = $derived(mode === 'view' ? viewColumns : totalColumns);
-  const size = $derived(format === 'xlsx' ? exportSize(rowCount, colCount) : 'normal');
+  const selectedSheets = $derived(
+    sheetScope === 'workbook'
+      ? sheets
+      : sheetScope === 'active'
+        ? sheets.filter((s) => s.id === activeSheetId)
+        : sheets.filter((s) => selectedIds.has(s.id)),
+  );
+  const size = $derived(
+    format === 'xlsx'
+      ? exportSizeForSheets(
+          selectedSheets.map((s) => ({
+            rows: mode === 'view' && s.id === activeSheetId ? viewRows : s.rows,
+            columns: mode === 'view' && s.id === activeSheetId ? viewColumns : s.columns,
+          })),
+        )
+      : 'normal',
+  );
+  const exportRowTotal = $derived(
+    selectedSheets.reduce(
+      (sum, s) => sum + (mode === 'view' && s.id === activeSheetId ? viewRows : s.rows),
+      0,
+    ),
+  );
+
+  function toggleSheet(id: string, checked: boolean) {
+    const next = new Set(selectedIds);
+    if (checked) next.add(id);
+    else next.delete(id);
+    selectedIds = next;
+  }
   const progressPct = $derived(
     progress && progress.totalRows > 0 ? Math.min(100, Math.round((progress.rowsDone / progress.totalRows) * 100)) : 0,
   );
 
   function submit() {
-    onExport({ format, mode, fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`, excel: { ...excel }, csvDelimiter });
+    onExport({
+      format,
+      mode,
+      fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`,
+      excel: { ...excel },
+      csvDelimiter,
+      sheetScope,
+      selectedSheetIds: [...selectedIds],
+    });
   }
 </script>
 
@@ -75,8 +131,8 @@
     role="presentation"
     onclick={(e) => { if (e.target === e.currentTarget && !exporting) onClose(); }}
   >
-    <div class="w-full max-w-lg rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export">
-      <div class="flex items-center justify-between px-5 pt-4 pb-1">
+    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export">
+      <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">Export your spreadsheet</h2>
         {#if !exporting}
           <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close">
@@ -85,7 +141,7 @@
         {/if}
       </div>
 
-      <div class="space-y-5 px-5 py-3 text-sm">
+      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3 text-sm">
         <!-- Format -->
         <fieldset>
           <legend class="mb-2 font-medium text-fg">File format</legend>
@@ -120,6 +176,50 @@
           </div>
         </fieldset>
 
+        <!-- Worksheets (XLSX multi-sheet) -->
+        {#if format === 'xlsx' && sheets.length > 1}
+          <fieldset>
+            <legend class="mb-2 font-medium text-fg">Which worksheets?</legend>
+            <div class="space-y-1.5">
+              <label class="flex cursor-pointer items-center gap-2 text-fg">
+                <input type="radio" bind:group={sheetScope} value="workbook" class="accent-accent" data-testid="scope-workbook" />
+                Entire workbook
+                <span class="text-xs text-muted">({sheets.length} worksheets)</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg">
+                <input type="radio" bind:group={sheetScope} value="active" class="accent-accent" data-testid="scope-active" />
+                Active worksheet only
+                <span class="text-xs text-muted">(“{sheets.find((s) => s.id === activeSheetId)?.name}”)</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg">
+                <input type="radio" bind:group={sheetScope} value="selected" class="accent-accent" data-testid="scope-selected" />
+                Selected worksheets…
+              </label>
+            </div>
+            {#if sheetScope === 'selected'}
+              <div class="mt-2 max-h-40 space-y-0.5 overflow-y-auto rounded-lg border border-line bg-surface p-2" data-testid="sheet-picker">
+                {#each sheets as s (s.id)}
+                  <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-fg hover:bg-surface2">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(s.id)}
+                      onchange={(e) => toggleSheet(s.id, (e.currentTarget as HTMLInputElement).checked)}
+                      class="h-4 w-4 accent-accent"
+                    />
+                    <span class="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+                    <span class="shrink-0 text-xs text-muted">{formatCount(s.rows)} rows · {s.columns} cols</span>
+                  </label>
+                {/each}
+              </div>
+            {/if}
+            <p class="mt-1.5 text-xs text-muted">
+              “Current view” rows apply to the active worksheet; other worksheets export all their rows.
+            </p>
+          </fieldset>
+        {:else if format === 'csv' && sheets.length > 1}
+          <p class="text-xs text-muted">CSV exports the active worksheet only. Use Excel (.xlsx) to export the whole workbook.</p>
+        {/if}
+
         {#if size !== 'normal'}
           <div
             class="flex gap-2 rounded-lg border px-3 py-2.5 text-xs {size === 'huge'
@@ -131,10 +231,10 @@
             <AlertTriangle size={15} class="mt-0.5 shrink-0" />
             <p>
               {#if size === 'huge'}
-                This is a very large export ({formatCount(rowCount)} rows). It may use a lot of memory and take a
+                This is a very large export ({formatCount(exportRowTotal)} rows). It may use a lot of memory and take a
                 while — consider exporting the current view instead.
               {:else}
-                This is a large export ({formatCount(rowCount)} rows). Generation runs in the background, but it
+                This is a large export ({formatCount(exportRowTotal)} rows). Generation runs in the background, but it
                 may still take a moment.
               {/if}
             </p>
@@ -147,7 +247,12 @@
               <div class="h-full bg-accent transition-[width] duration-200" style="width: {progressPct}%"></div>
             </div>
             <p class="mt-1.5 text-xs text-muted">
-              Building your file… {progress ? `${formatCount(progress.rowsDone)} / ${formatCount(progress.totalRows)} rows` : 'starting…'}
+              {#if progress && progress.sheetName}
+                Sheet {(progress.sheetIndex ?? 0) + 1} of {progress.totalSheets ?? 1} — “{progress.sheetName}”:
+                {formatCount(progress.rowsDone)} / {formatCount(progress.totalRows)} rows
+              {:else}
+                Building your file… {progress ? `${formatCount(progress.rowsDone)} / ${formatCount(progress.totalRows)} rows` : 'starting…'}
+              {/if}
             </p>
           </div>
         {/if}
@@ -163,10 +268,14 @@
 
         {#if format === 'xlsx'}
           <div class="space-y-3 rounded-lg bg-surface2 p-3">
-            <label class="block">
-              <span class="mb-1 block text-xs font-medium text-muted">Worksheet name</span>
-              <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" />
-            </label>
+            {#if sheets.length <= 1 || sheetScope === 'active'}
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">Worksheet name</span>
+                <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" />
+              </label>
+            {:else}
+              <p class="text-xs text-muted">Worksheets keep their tab names in this export.</p>
+            {/if}
             <div class="grid grid-cols-2 gap-2">
               <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.styledHeaders} class="h-4 w-4 accent-accent" /> Styled header row</label>
               <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.bandedRows} class="h-4 w-4 accent-accent" /> Alternating row colours</label>
@@ -187,8 +296,8 @@
         {/if}
       </div>
 
-      <div class="flex items-center justify-between px-5 py-4">
-        <span class="text-xs text-muted">{formatCount(rowCount)} rows will be exported</span>
+      <div class="flex shrink-0 items-center justify-between px-5 py-4">
+        <span class="text-xs text-muted">{formatCount(format === 'xlsx' ? exportRowTotal : rowCount)} rows will be exported</span>
         <div class="flex gap-2">
           {#if exporting}
             <button class="rounded-lg border border-danger/50 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => onCancelExport?.()} data-testid="export-cancel">
@@ -196,7 +305,12 @@
             </button>
           {:else}
             <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>Cancel</button>
-            <button class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={submit} data-testid="export-confirm">
+            <button
+              class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              onclick={submit}
+              disabled={format === 'xlsx' && sheetScope === 'selected' && selectedIds.size === 0}
+              data-testid="export-confirm"
+            >
               <Download size={16} /> Export
             </button>
           {/if}
