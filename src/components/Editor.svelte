@@ -44,7 +44,13 @@
     trimWhitespace,
   } from '../lib/data-engine';
   import { buildCsvString } from '../lib/csv';
-  import { buildXlsxBlob, downloadBlob } from '../lib/excel';
+  import {
+    buildXlsxBlob,
+    cancelXlsxExport,
+    downloadBlob,
+    ExportCancelledError,
+    type XlsxProgress,
+  } from '../lib/excel';
   import { formatCell, formatCount } from '../lib/format';
   import Dialog from './Dialog.svelte';
   import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
@@ -69,6 +75,7 @@
   let cleanOpen = $state(false);
   let exportOpen = $state(false);
   let exporting = $state(false);
+  let exportProgress = $state<XlsxProgress | null>(null);
 
   let editing = $state<{ row: number; col: number; value: string } | null>(null);
   let renamingId = $state<string | null>(null);
@@ -442,10 +449,11 @@
 
   async function handleExport(config: ExportConfig) {
     exporting = true;
+    exportProgress = null;
     try {
       const sel = exportSelection(config.mode);
       if (config.format === 'xlsx') {
-        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel);
+        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel, (p) => (exportProgress = p));
         downloadBlob(blob, config.fileName);
       } else {
         const text = buildCsvString(sel.columns, sel.rows, { delimiter: config.csvDelimiter });
@@ -455,10 +463,15 @@
       exportOpen = false;
       notify(`Exported ${config.fileName} (${formatCount(sel.rows.length)} rows).`);
     } catch (err) {
-      console.error(err);
-      notify('Export failed. Please try again — your data has not changed.', 'error');
+      if (err instanceof ExportCancelledError) {
+        notify('Export cancelled — nothing was downloaded.', 'info');
+      } else {
+        console.error(err);
+        notify('Export failed. Please try again — your data has not changed.', 'error');
+      }
     } finally {
       exporting = false;
+      exportProgress = null;
     }
   }
 
@@ -879,6 +892,11 @@
   defaultName={dataset.name}
   viewRows={viewRows.length}
   totalRows={dataset.rows.length}
+  viewColumns={visibleCols.length}
+  totalColumns={dataset.columns.length}
+  exporting={exporting}
+  progress={exportProgress}
   onClose={() => (exportOpen = false)}
   onExport={handleExport}
+  onCancelExport={() => cancelXlsxExport()}
 />

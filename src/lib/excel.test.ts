@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { buildXlsxBuffer } from './excel.js';
+import { buildXlsxBuffer, exportSize } from './excel.js';
+import { generateXlsx } from './xlsx-writer.js';
 import type { Column } from './types.js';
 
 const columns: Column[] = [
@@ -40,6 +41,42 @@ describe('ExcelJS export', () => {
     expect(ws.getRow(1).getCell(1).font?.bold).toBe(true);
     expect(ws.views[0]?.state).toBe('frozen');
     expect(ws.autoFilter).toBeTruthy();
+  });
+
+  it('exports 100,000 rows correctly and reports progress', async () => {
+    const bigRows: string[][] = [];
+    for (let i = 1; i <= 100_000; i++) {
+      bigRows.push([`Item ${i % 500}`, String((i % 1000) + 0.5), '2026-02-14', i % 2 === 0 ? 'true' : 'false']);
+    }
+    const progress: { rowsDone: number; totalRows: number }[] = [];
+    const t0 = performance.now();
+    const bytes = await generateXlsx(columns, bigRows, {
+      sheetName: 'Big',
+      styledHeaders: true,
+      bandedRows: true,
+      freezeHeader: true,
+      autoFilter: true,
+      autoWidths: false,
+    }, { onProgress: (p) => progress.push({ ...p }) });
+    const elapsed = performance.now() - t0;
+    expect(progress.length).toBeGreaterThan(1);
+    expect(progress[progress.length - 1]).toEqual({ rowsDone: 100_000, totalRows: 100_000 });
+    expect(elapsed).toBeLessThan(15_000);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+    const ws = wb.getWorksheet(1)!;
+    expect(ws.rowCount).toBe(100_001);
+    expect(ws.autoFilter).toBeTruthy();
+    expect(ws.views[0]?.state).toBe('frozen');
+    console.log(`[engine2 100k] ${elapsed.toFixed(0)}ms bytes=${bytes.byteLength}`);
+  }, 120_000);
+
+  it('classifies export sizes for memory warnings', () => {
+    expect(exportSize(10, 5)).toBe('normal');
+    expect(exportSize(100_000, 4)).toBe('large');
+    expect(exportSize(99_999, 6)).toBe('large'); // 600k cells
+    expect(exportSize(250_000, 4)).toBe('huge');
+    expect(exportSize(100_000, 21)).toBe('huge'); // 2.1M cells
   });
 
   it('respects filtered row subsets (current view exports)', async () => {

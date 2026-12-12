@@ -1,6 +1,11 @@
 <script lang="ts">
-  import { Download, FileSpreadsheet, FileText, X } from 'lucide-svelte';
-  import { DEFAULT_EXCEL_OPTIONS, type ExcelExportOptions } from '../lib/excel';
+  import { AlertTriangle, Download, FileSpreadsheet, FileText, X } from 'lucide-svelte';
+  import {
+    DEFAULT_EXCEL_OPTIONS,
+    exportSize,
+    type ExcelExportOptions,
+    type XlsxProgress,
+  } from '../lib/excel';
   import { formatCount } from '../lib/format';
 
   export interface ExportConfig {
@@ -16,10 +21,27 @@
     defaultName: string;
     viewRows: number;
     totalRows: number;
+    viewColumns: number;
+    totalColumns: number;
+    exporting?: boolean;
+    progress?: XlsxProgress | null;
     onClose: () => void;
     onExport: (config: ExportConfig) => void;
+    onCancelExport?: () => void;
   }
-  let { open, defaultName, viewRows, totalRows, onClose, onExport }: Props = $props();
+  let {
+    open,
+    defaultName,
+    viewRows,
+    totalRows,
+    viewColumns,
+    totalColumns,
+    exporting = false,
+    progress = null,
+    onClose,
+    onExport,
+    onCancelExport,
+  }: Props = $props();
 
   let format = $state<'xlsx' | 'csv'>('xlsx');
   let mode = $state<'view' | 'all'>('view');
@@ -36,6 +58,11 @@
 
   const ext = $derived(format === 'xlsx' ? '.xlsx' : '.csv');
   const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
+  const colCount = $derived(mode === 'view' ? viewColumns : totalColumns);
+  const size = $derived(format === 'xlsx' ? exportSize(rowCount, colCount) : 'normal');
+  const progressPct = $derived(
+    progress && progress.totalRows > 0 ? Math.min(100, Math.round((progress.rowsDone / progress.totalRows) * 100)) : 0,
+  );
 
   function submit() {
     onExport({ format, mode, fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`, excel: { ...excel }, csvDelimiter });
@@ -46,14 +73,16 @@
   <div
     class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
     role="presentation"
-    onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    onclick={(e) => { if (e.target === e.currentTarget && !exporting) onClose(); }}
   >
     <div class="w-full max-w-lg rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export">
       <div class="flex items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">Export your spreadsheet</h2>
-        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close">
-          <X size={17} />
-        </button>
+        {#if !exporting}
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close">
+            <X size={17} />
+          </button>
+        {/if}
       </div>
 
       <div class="space-y-5 px-5 py-3 text-sm">
@@ -90,6 +119,38 @@
             </label>
           </div>
         </fieldset>
+
+        {#if size !== 'normal'}
+          <div
+            class="flex gap-2 rounded-lg border px-3 py-2.5 text-xs {size === 'huge'
+              ? 'border-danger/40 bg-dangersoft text-danger'
+              : 'border-warning/40 bg-warningsoft text-warning'}"
+            role="status"
+            data-testid="export-size-warning"
+          >
+            <AlertTriangle size={15} class="mt-0.5 shrink-0" />
+            <p>
+              {#if size === 'huge'}
+                This is a very large export ({formatCount(rowCount)} rows). It may use a lot of memory and take a
+                while — consider exporting the current view instead.
+              {:else}
+                This is a large export ({formatCount(rowCount)} rows). Generation runs in the background, but it
+                may still take a moment.
+              {/if}
+            </p>
+          </div>
+        {/if}
+
+        {#if exporting}
+          <div data-testid="export-progress">
+            <div class="h-2 overflow-hidden rounded-full bg-surface3">
+              <div class="h-full bg-accent transition-[width] duration-200" style="width: {progressPct}%"></div>
+            </div>
+            <p class="mt-1.5 text-xs text-muted">
+              Building your file… {progress ? `${formatCount(progress.rowsDone)} / ${formatCount(progress.totalRows)} rows` : 'starting…'}
+            </p>
+          </div>
+        {/if}
 
         <!-- File name -->
         <label class="block">
@@ -129,10 +190,16 @@
       <div class="flex items-center justify-between px-5 py-4">
         <span class="text-xs text-muted">{formatCount(rowCount)} rows will be exported</span>
         <div class="flex gap-2">
-          <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>Cancel</button>
-          <button class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={submit} data-testid="export-confirm">
-            <Download size={16} /> Export
-          </button>
+          {#if exporting}
+            <button class="rounded-lg border border-danger/50 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => onCancelExport?.()} data-testid="export-cancel">
+              Cancel export
+            </button>
+          {:else}
+            <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>Cancel</button>
+            <button class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={submit} data-testid="export-confirm">
+              <Download size={16} /> Export
+            </button>
+          {/if}
         </div>
       </div>
     </div>
