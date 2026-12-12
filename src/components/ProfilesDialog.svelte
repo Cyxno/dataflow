@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Copy, Play, SlidersHorizontal, Trash2, X } from 'lucide-svelte';
+  import { t } from '../lib/i18n.svelte';
   import { describeTransform } from '../lib/transform';
   import type { CleaningProfile } from '../lib/profiles';
 
@@ -38,16 +39,15 @@
   >
     <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Cleaning profiles">
       <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
-        <h2 class="text-base font-semibold text-fg">Cleaning profiles</h2>
-        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close">
+        <h2 class="text-base font-semibold text-fg">{t('profiles.title')}</h2>
+        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
           <X size={17} />
         </button>
       </div>
 
       <div class="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-3 text-sm">
         <p class="text-muted">
-          A profile saves an ordered sequence of transformations so you can re-run your usual tidy-up in one click.
-          Applying always shows a preview first, and you can undo afterwards.
+          {t('profiles.intro')}
         </p>
 
         {#if profiles.length > 0}
@@ -65,13 +65,13 @@
                         if (e.key === 'Enter') commitRename(p.id);
                         if (e.key === 'Escape') editingId = null;
                       }}
-                      aria-label="Profile name"
+                      aria-label={t('profiles.renameAria')}
                     />
                   {:else}
                     <button
                       class="min-w-0 flex-1 truncate text-left font-medium text-fg hover:text-accent"
                       onclick={() => { editingId = p.id; editName = p.name; }}
-                      title="Click to rename"
+                      title={t('panel.renameClick')}
                     >
                       {p.name}
                     </button>
@@ -80,12 +80,12 @@
                     class="inline-flex shrink-0 items-center gap-1 rounded-lg bg-accent px-2.5 py-1.5 text-xs font-medium text-accentfg hover:opacity-90"
                     onclick={() => onApply(p)}
                   >
-                    <Play size={12} /> Apply
+                    <Play size={12} /> {t('profiles.applyBtn')}
                   </button>
-                  <button class="shrink-0 rounded-md p-1.5 text-faint hover:bg-surface3 hover:text-fg" onclick={() => onDuplicate(p.id)} aria-label={`Duplicate profile ${p.name}`} title="Duplicate">
+                  <button class="shrink-0 rounded-md p-1.5 text-faint hover:bg-surface3 hover:text-fg" onclick={() => onDuplicate(p.id)} aria-label={t('panel.duplicateAria', { name: p.name })} title={t('profiles.duplicateTitle')}>
                     <Copy size={14} />
                   </button>
-                  <button class="shrink-0 rounded-md p-1.5 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => onDelete(p.id)} aria-label={`Delete profile ${p.name}`} title="Delete">
+                  <button class="shrink-0 rounded-md p-1.5 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => onDelete(p.id)} aria-label={t('panel.deleteAria', { name: p.name })} title={t('profiles.deleteTitle')}>
                     <Trash2 size={14} />
                   </button>
                 </div>
@@ -97,19 +97,19 @@
           </div>
         {:else}
           <p class="rounded-lg border border-dashed border-line px-4 py-6 text-center text-muted">
-            No saved profiles yet.
+            {t('profiles.empty')}
           </p>
         {/if}
       </div>
 
       <div class="flex shrink-0 items-center justify-between border-t border-line px-5 py-4">
-        <span class="text-xs text-muted">Profiles are stored only in this browser.</span>
+        <span class="text-xs text-muted">{t('profiles.localNote')}</span>
         <button
           class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg hover:opacity-90"
           onclick={onOpenBuilder}
           data-testid="profiles-open-builder"
         >
-          <SlidersHorizontal size={15} /> Open Transform panel
+          <SlidersHorizontal size={15} /> {t('profiles.openBuilder')}
         </button>
       </div>
     </div>
