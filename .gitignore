@@ -8,3 +8,5 @@ tests/fixtures/big.csv
 .DS_Store
 *.log
 qa-shot.mjs
+tests/fixtures/big250k.csv
+tests/fixtures/sample.xlsx

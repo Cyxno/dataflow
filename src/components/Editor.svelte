@@ -16,6 +16,7 @@
     Hash,
     LayoutGrid,
     Plus,
+    Replace,
     Search,
     ToggleLeft,
     Trash2,
@@ -37,17 +38,40 @@
   import {
     applyView,
     computeStats,
-    findInconsistentValue,
+    findCells,
     normalizeColumnNames,
+    parseBoolean,
+    parseDate,
+    parseNumber,
     removeDuplicateRows,
     removeEmptyRows,
+    replaceInCell,
     trimWhitespace,
+    type CellRef,
   } from '../lib/data-engine';
+  import { addPreset, createPreset, loadPresets, removePreset, type FilterPreset } from '../lib/presets';
+  import {
+    addProfile,
+    CLEAN_OP_LABELS,
+    createProfile,
+    loadProfiles,
+    removeProfile,
+    type CleanOpKind,
+    type CleaningProfile,
+  } from '../lib/profiles';
   import { buildCsvString } from '../lib/csv';
-  import { buildXlsxBlob, downloadBlob } from '../lib/excel';
+  import {
+    buildXlsxBlob,
+    cancelXlsxExport,
+    downloadBlob,
+    ExportCancelledError,
+    type XlsxProgress,
+  } from '../lib/excel';
   import { formatCell, formatCount } from '../lib/format';
   import Dialog from './Dialog.svelte';
   import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
+  import FindReplace from './FindReplace.svelte';
+  import ProfilesDialog from './ProfilesDialog.svelte';
 
   interface Props {
     dataset: Dataset;
@@ -66,9 +90,17 @@
   let sorts = $state<SortSpec[]>([]);
   let showFilters = $state(false);
   let showColumns = $state(false);
+  let showFindReplace = $state(false);
+  let highlight = $state<CellRef | null>(null);
+  let presets = $state<FilterPreset[]>(loadPresets());
+  let presetName = $state('');
+  let selectedPresetId = $state('');
+  let profiles = $state<CleaningProfile[]>(loadProfiles());
+  let profilesOpen = $state(false);
   let cleanOpen = $state(false);
   let exportOpen = $state(false);
   let exporting = $state(false);
+  let exportProgress = $state<XlsxProgress | null>(null);
 
   let editing = $state<{ row: number; col: number; value: string } | null>(null);
   let renamingId = $state<string | null>(null);
@@ -117,7 +149,13 @@
       for (let ri = 0; ri < dataset.rows.length; ri++) {
         const v = dataset.rows[ri]?.[ci] ?? '';
         if (v.trim() === '') continue;
-        if (findInconsistentValue(col, [dataset.rows[ri]!], ci) !== null) set.add(`${ri}:${ci}`);
+        const ok =
+          col.type === 'number' || col.type === 'currency'
+            ? parseNumber(v) !== null
+            : col.type === 'date'
+              ? parseDate(v) !== null
+              : parseBoolean(v) !== null;
+        if (!ok) set.add(`${ri}:${ci}`);
       }
     });
     return set;
@@ -361,71 +399,148 @@
     for (const r of dataset.rows) for (const c of r) if (c !== c.trim()) n++;
     return n;
   }
-  function requestClean(kind: 'emptyRows' | 'duplicates' | 'trim' | 'names' | 'emptyCols') {
+  function opChangeText(kind: CleanOpKind): string {
+    switch (kind) {
+      case 'emptyRows':
+        return `${formatCount(stats.emptyRows)} completely empty ${stats.emptyRows === 1 ? 'row' : 'rows'} will be removed`;
+      case 'duplicates':
+        return `${formatCount(stats.duplicateRows)} duplicate ${stats.duplicateRows === 1 ? 'row is' : 'rows are'} removed (the first occurrence is kept)`;
+      case 'trim': {
+        const n = untrimmedCount();
+        return `${formatCount(n)} cells have leading or trailing spaces; they will be trimmed`;
+      }
+      case 'names':
+        return 'column names will be tidied up (extra spaces removed, blanks filled in, duplicates numbered like "Name (2)")';
+      case 'emptyCols':
+        return `${stats.emptyColumns.length} completely empty ${stats.emptyColumns.length === 1 ? 'column' : 'columns'} (${stats.emptyColumns.join(', ')}) will be removed`;
+    }
+  }
+
+  function applyCleanOps(ops: CleanOpKind[]): { columns: Column[]; rows: string[][] } {
+    let cols = dataset.columns;
+    let rows = dataset.rows;
+    for (const op of ops) {
+      if (op === 'emptyRows') rows = removeEmptyRows(rows);
+      else if (op === 'duplicates') rows = removeDuplicateRows(rows);
+      else if (op === 'trim') rows = trimWhitespace(rows);
+      else if (op === 'names') {
+        const labels = normalizeColumnNames(cols.map((c) => c.label));
+        cols = cols.map((c, i) => ({ ...c, label: labels[i] ?? c.label }));
+      } else if (op === 'emptyCols') {
+        const keepIdx = cols
+          .map((c, i) => (rows.every((r) => (r[i] ?? '').trim() === '') ? -1 : i))
+          .filter((i) => i >= 0);
+        cols = keepIdx.map((i) => cols[i]!);
+        rows = rows.map((r) => keepIdx.map((i) => r[i] ?? ''));
+      }
+    }
+    return { columns: cols, rows };
+  }
+
+  function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
     cleanOpen = false;
-    const specs = {
-      emptyRows: {
-        title: 'Remove empty rows',
-        message: `${formatCount(stats.emptyRows)} completely empty ${stats.emptyRows === 1 ? 'row' : 'rows'} will be removed. You can undo this afterwards.`,
-        confirmLabel: 'Remove empty rows',
-        run: () => removeEmptyRows(dataset.rows),
-      },
-      duplicates: {
-        title: 'Remove duplicate rows',
-        message: `${formatCount(stats.duplicateRows)} duplicate ${stats.duplicateRows === 1 ? 'row' : 'rows'} will be removed. The first occurrence of each row is kept. You can undo this afterwards.`,
-        confirmLabel: 'Remove duplicates',
-        run: () => removeDuplicateRows(dataset.rows),
-      },
-      trim: {
-        title: 'Trim whitespace',
-        message: `${formatCount(untrimmedCount())} cells have leading or trailing spaces. They will be trimmed. You can undo this afterwards.`,
-        confirmLabel: 'Trim whitespace',
-        run: () => trimWhitespace(dataset.rows),
-      },
-      names: {
-        title: 'Normalize column names',
-        message: 'Column names will be tidied up: extra spaces removed, blanks filled in, and duplicates given numbers (e.g. “Name (2)”).',
-        confirmLabel: 'Normalize names',
-        run: () => dataset.rows,
-      },
-      emptyCols: {
-        title: 'Remove empty columns',
-        message: `${stats.emptyColumns.length} completely empty ${stats.emptyColumns.length === 1 ? 'column' : 'columns'} (${stats.emptyColumns.join(', ')}) will be removed. You can undo this afterwards.`,
-        confirmLabel: 'Remove empty columns',
-        run: () => dataset.rows,
-      },
-    } as const;
-    const spec = specs[kind];
+    const steps = ops.map((op, i) => `${i + 1}. ${CLEAN_OP_LABELS[op]} — ${opChangeText(op)}. `).join(' ');
     confirm = {
-      title: spec.title,
-      message: spec.message,
-      confirmLabel: spec.confirmLabel,
+      title,
+      message: `This will: ${steps}You can undo this afterwards (Ctrl+Z).`,
+      confirmLabel,
       action: () => {
         pushHistory();
-        if (kind === 'names') {
-          const labels = normalizeColumnNames(dataset.columns.map((c) => c.label));
-          dataset = {
-            ...dataset,
-            columns: dataset.columns.map((c, i) => ({ ...c, label: labels[i] ?? c.label })),
-          };
-        } else if (kind === 'emptyCols') {
-          const keepIdx = dataset.columns
-            .map((c, i) => (emptyColumnIds.has(c.id) ? -1 : i))
-            .filter((i) => i >= 0);
-          dataset = {
-            ...dataset,
-            columns: keepIdx.map((i) => dataset.columns[i]!),
-            rows: dataset.rows.map((r) => keepIdx.map((i) => r[i] ?? '')),
-          };
-          filters = [];
-          sorts = [];
-        } else {
-          dataset = { ...dataset, rows: spec.run() };
-        }
-        // Re-detect types changed by cleaning doesn't hurt; keep user overrides.
-        notify(`${spec.title} done. Use Undo (Ctrl+Z) to revert.`);
+        const next = applyCleanOps(ops);
+        dataset = { ...dataset, columns: next.columns, rows: next.rows };
+        const ids = new Set(next.columns.map((c) => c.id));
+        filters = filters.filter((f) => ids.has(f.columnId));
+        sorts = sorts.filter((s) => ids.has(s.columnId));
+        if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
+        notify(`${title} done. Use Undo (Ctrl+Z) to revert.`);
       },
     };
+  }
+
+  function requestClean(kind: CleanOpKind) {
+    const titles: Record<CleanOpKind, { title: string; confirmLabel: string }> = {
+      emptyRows: { title: 'Remove empty rows', confirmLabel: 'Remove empty rows' },
+      duplicates: { title: 'Remove duplicate rows', confirmLabel: 'Remove duplicates' },
+      trim: { title: 'Trim whitespace', confirmLabel: 'Trim whitespace' },
+      names: { title: 'Normalize column names', confirmLabel: 'Normalize names' },
+      emptyCols: { title: 'Remove empty columns', confirmLabel: 'Remove empty columns' },
+    };
+    const t = titles[kind];
+    requestCleanOps([kind], t.title, t.confirmLabel);
+  }
+
+  /* ---------------- find & replace ---------------- */
+  function navigateToCell(ref: CellRef) {
+    const viewIdx = viewRows.indexOf(ref.row);
+    if (viewIdx < 0) {
+      notify('That match is hidden by your current search or filters. Clear them to jump to it.', 'info');
+      return;
+    }
+    highlight = { ...ref };
+    get(virtualizer).scrollToIndex(viewIdx, { align: 'center' });
+  }
+
+  function replaceOneCell(ref: CellRef, find: string, replace: string, caseSensitive: boolean) {
+    const current = dataset.rows[ref.row]?.[ref.col] ?? '';
+    const next = replaceInCell(current, find, replace, caseSensitive);
+    if (next === current) return;
+    pushHistory();
+    const rows = dataset.rows.slice();
+    const r = [...(rows[ref.row] ?? [])];
+    r[ref.col] = next;
+    rows[ref.row] = r;
+    dataset = { ...dataset, rows };
+  }
+
+  function replaceAllCells(
+    find: string,
+    replace: string,
+    columnIndex: number | undefined,
+    caseSensitive: boolean,
+  ): number {
+    const matches = findCells(dataset.rows, { find, columnIndex, caseSensitive });
+    if (matches.length === 0) return 0;
+    pushHistory();
+    const byRow = new Map<number, number[]>();
+    for (const m of matches) {
+      const arr = byRow.get(m.row) ?? [];
+      arr.push(m.col);
+      byRow.set(m.row, arr);
+    }
+    const rows = dataset.rows.slice();
+    for (const [ri, cols] of byRow) {
+      const r = [...(rows[ri] ?? [])];
+      for (const ci of cols) r[ci] = replaceInCell(r[ci] ?? '', find, replace, caseSensitive);
+      rows[ri] = r;
+    }
+    dataset = { ...dataset, rows };
+    notify(`Replaced "${find}" in ${formatCount(matches.length)} cells. Use Undo (Ctrl+Z) to revert.`);
+    return matches.length;
+  }
+
+  /* ---------------- filter presets ---------------- */
+  function saveCurrentPreset() {
+    const preset = createPreset(presetName, { search, filters, sorts });
+    presets = addPreset(presets, preset);
+    selectedPresetId = preset.id;
+    presetName = '';
+    notify(`Saved view preset "${preset.name}".`);
+  }
+
+  function applyPreset(id: string) {
+    const preset = presets.find((p) => p.id === id);
+    if (!preset) return;
+    search = preset.search;
+    filters = preset.filters.map((f) => ({ ...f }));
+    sorts = preset.sorts.map((s) => ({ ...s }));
+    notify(`Applied preset "${preset.name}".`);
+  }
+
+  /* ---------------- cleaning profiles ---------------- */
+  function saveNewProfile(name: string, ops: CleanOpKind[]) {
+    const profile = createProfile(name, ops);
+    profiles = addProfile(profiles, profile);
+    notify(`Saved cleaning profile "${profile.name}".`);
   }
 
   /* ---------------- export ---------------- */
@@ -442,10 +557,11 @@
 
   async function handleExport(config: ExportConfig) {
     exporting = true;
+    exportProgress = null;
     try {
       const sel = exportSelection(config.mode);
       if (config.format === 'xlsx') {
-        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel);
+        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel, (p) => (exportProgress = p));
         downloadBlob(blob, config.fileName);
       } else {
         const text = buildCsvString(sel.columns, sel.rows, { delimiter: config.csvDelimiter });
@@ -455,10 +571,15 @@
       exportOpen = false;
       notify(`Exported ${config.fileName} (${formatCount(sel.rows.length)} rows).`);
     } catch (err) {
-      console.error(err);
-      notify('Export failed. Please try again — your data has not changed.', 'error');
+      if (err instanceof ExportCancelledError) {
+        notify('Export cancelled — nothing was downloaded.', 'info');
+      } else {
+        console.error(err);
+        notify('Export failed. Please try again — your data has not changed.', 'error');
+      }
     } finally {
       exporting = false;
+      exportProgress = null;
     }
   }
 
@@ -513,6 +634,15 @@
     </div>
 
     <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFindReplace ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showFindReplace = !showFindReplace)}
+      title="Find & replace text in cells"
+      data-testid="findreplace-toggle"
+    >
+      <Replace size={15} /> <span class="hidden sm:inline">Replace</span>
+    </button>
+
+    <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFilters || filters.length ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showFilters = !showFilters)}
       data-testid="filters-toggle"
@@ -554,6 +684,20 @@
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyCols')}>
             Remove empty columns <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
+          </button>
+          {#if profiles.length > 0}
+            <div class="my-1 border-t border-line"></div>
+            <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">Profiles</p>
+            {#each profiles as p (p.id)}
+              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestCleanOps(p.ops, p.name, 'Apply profile')}>
+                <span class="truncate">{p.name}</span>
+                <span class="ml-2 shrink-0 text-xs text-faint">{p.ops.length} steps</span>
+              </button>
+            {/each}
+          {/if}
+          <div class="my-1 border-t border-line"></div>
+          <button class="flex w-full items-center px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { cleanOpen = false; profilesOpen = true; }}>
+            Cleaning profiles…
           </button>
         </div>
       {/if}
@@ -640,7 +784,52 @@
           </button>
         {/if}
       </div>
+
+      <!-- View presets (stored in this browser) -->
+      <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        <span class="text-xs font-semibold tracking-wide text-faint uppercase">View presets</span>
+        <input
+          bind:value={presetName}
+          placeholder="Name for current search/filters/sort"
+          class="w-56 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
+          aria-label="Preset name"
+          data-testid="preset-name"
+        />
+        <button class="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={saveCurrentPreset} data-testid="preset-save">
+          Save current view
+        </button>
+        {#if presets.length > 0}
+          <select bind:value={selectedPresetId} class="max-w-48 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label="Saved preset" data-testid="preset-select">
+            <option value="">Choose a preset…</option>
+            {#each presets as p (p.id)}
+              <option value={p.id}>{p.name}</option>
+            {/each}
+          </select>
+          <button class="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40" disabled={!selectedPresetId} onclick={() => applyPreset(selectedPresetId)} data-testid="preset-apply">
+            Apply
+          </button>
+          <button
+            class="rounded-lg border border-line bg-surface p-1.5 text-faint hover:bg-dangersoft hover:text-danger disabled:opacity-40"
+            disabled={!selectedPresetId}
+            onclick={() => { presets = removePreset(presets, selectedPresetId); selectedPresetId = ''; notify('Preset deleted.', 'info'); }}
+            aria-label="Delete selected preset"
+          >
+            <Trash2 size={14} />
+          </button>
+        {/if}
+      </div>
     </div>
+  {/if}
+
+  {#if showFindReplace}
+    <FindReplace
+      rows={dataset.rows}
+      columns={dataset.columns}
+      onClose={() => (showFindReplace = false)}
+      onNavigate={navigateToCell}
+      onReplaceOne={replaceOneCell}
+      onReplaceAll={replaceAllCells}
+    />
   {/if}
 
   <!-- Table area -->
@@ -745,7 +934,7 @@
                     {@const isEditing = editing?.row === rowIdx && editing?.col === idx}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div
-                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''}"
+                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
                       style="width: {dWidth}px; min-width: {dWidth}px;"
                       title={raw}
                       ondblclick={() => startEdit(rowIdx, idx)}
@@ -874,11 +1063,25 @@
   <p>{confirm?.message ?? ''}</p>
 </Dialog>
 
+<ProfilesDialog
+  open={profilesOpen}
+  {profiles}
+  onClose={() => (profilesOpen = false)}
+  onApply={(p) => { profilesOpen = false; requestCleanOps(p.ops, p.name, 'Apply profile'); }}
+  onDelete={(id) => (profiles = removeProfile(profiles, id))}
+  onSave={saveNewProfile}
+/>
+
 <ExportDialog
   open={exportOpen}
   defaultName={dataset.name}
   viewRows={viewRows.length}
   totalRows={dataset.rows.length}
+  viewColumns={visibleCols.length}
+  totalColumns={dataset.columns.length}
+  exporting={exporting}
+  progress={exportProgress}
   onClose={() => (exportOpen = false)}
   onExport={handleExport}
+  onCancelExport={() => cancelXlsxExport()}
 />

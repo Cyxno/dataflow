@@ -42,7 +42,7 @@ polished `.xlsx` (or `.csv`). That's it.
   Normalize column names · Remove empty columns
 
 **Export**
-- Excel `.xlsx` via ExcelJS: styled headers, alternating row colours, frozen
+- Excel `.xlsx` via Export Engine 2.0 (background worker, progress + cancel): styled headers, alternating row colours, frozen
   header row, AutoFilter buttons, fitted column widths, correct number /
   currency / date formats, real typed cells (not text)
 - CSV export with selectable separator
@@ -89,7 +89,7 @@ immutable asset caching, `/healthz` endpoint).
 ## Privacy
 
 SheetSlicer has **no backend**. CSV parsing and Excel generation happen
-entirely in your browser with PapaParse and ExcelJS. The app makes no network
+entirely in your browser with PapaParse and SheetSlicer's own XLSX engine. The app makes no network
 requests besides loading its own static files (enforced by a strict
 Content-Security-Policy in the Docker nginx config). "Recently opened"
 projects live in IndexedDB on your device; delete them any time from the home
@@ -106,7 +106,8 @@ not stored in "Recently opened".
 | Styling | Tailwind CSS 4 with a CSS-variable design-token system |
 | CSV | PapaParse |
 | Virtualization | TanStack Virtual (Svelte adapter) |
-| Excel generation | ExcelJS (lazy-loaded chunk) |
+| Excel generation | Hand-rolled XLSX writer + fflate, in a Web Worker (Export Engine 2.0) |
+| Excel import | Hand-rolled tokenizer parser over fflate unzip |
 | Icons | Lucide |
 | Persistence | IndexedDB (hand-rolled, no dependency) + localStorage for theme |
 | Tests | Vitest (unit) + Playwright (end-to-end) |
@@ -120,13 +121,19 @@ src/
     types.ts      data model: Dataset, Column, filters, sorts
     data-engine.ts type detection, filtering, sorting, cleaning, stats
     csv.ts        PapaParse import/export, delimiter detection
-    excel.ts      ExcelJS workbook generation (independent of the UI)
+    xlsx-writer.ts Export Engine 2.0: streamed XML + fflate zip (worker-safe)
+    excel.ts      export facade: worker dispatch, progress, cancellation
+    excel-worker.ts Web Worker entry for workbook generation
+    xlsx-import.ts .xlsx parsing: sheets, styles, shared strings, formulas policy
     format.ts     display formatting
     storage.ts    IndexedDB recents
     sample.ts     built-in demo dataset
   components/
     Home.svelte         landing, drop zone, recents
-    ImportPreview.svelte delimiter/header check before opening
+    ImportPreview.svelte delimiter/header check before opening (CSV)
+    XlsxPreview.svelte     worksheet selection + preview (XLSX)
+    FindReplace.svelte     find & replace panel
+    ProfilesDialog.svelte  cleaning profile builder
     Editor.svelte       toolbar, filters, virtualized table, columns panel
     ExportDialog.svelte export configuration
     Dialog.svelte       confirmations
@@ -142,7 +149,13 @@ Key decisions:
   and return row *indices*, so the UI never copies whole datasets.
 - **Rows are stored as raw strings** and converted to typed values only at
   export time, so editing never loses the original text.
-- **ExcelJS is lazy-loaded** so the first paint stays fast.
+- **Export Engine 2.0** (0.2): benchmarked against ExcelJS buffered
+  (100k rows ≈ 2.7 s / ~900 MB heap) and write-excel-file (AutoFilter
+  silently dropped). ExcelJS streaming is excluded from its browser
+  bundle, so the engine is a small hand-rolled writer + fflate running
+  in a Web Worker with progress and cancellation: 100k rows ≈ 0.7 s,
+  250k ≈ 2.8 s, main-thread heap stays flat during export. ExcelJS is
+  now a dev-only dependency used to verify exported files in tests.
 - **TanStack Table was evaluated but not used**: SheetSlicer's needs
   (sorting/filtering as pure functions over row indices) are covered by the
   tested data engine, and the Svelte adapter's store-based reactivity
@@ -161,8 +174,11 @@ Key decisions:
 
 ## Known limitations
 
-- CSV import only (no .xlsx import yet — see roadmap).
-- One dataset open at a time; no multi-sheet workbooks.
+- Excel import reads one worksheet at a time (choose in the preview);
+  formula cells import as their last calculated values (counted and
+  warned in the preview) — formulas are never preserved. The legacy
+  binary .xls format is not supported (re-save as .xlsx).
+- One dataset open at a time; no multi-sheet export yet.
 - Column types are detected heuristically; ambiguous date formats
   (e.g. `03/04/2024`) are interpreted day-first, and can be overridden per
   column in the Columns panel.
@@ -172,10 +188,10 @@ Key decisions:
 
 ## Roadmap
 
-- **0.2** — Import .xlsx files; multiple worksheets on export; editable
-  column type overrides per cell format hints (decimal places).
-- **0.3** — Split/merge columns, find & replace across the dataset,
-  save named filter presets.
+- **0.2** — ✅ XLSX import, Export Engine 2.0 (worker-based), find &
+  replace, saved filter presets and cleaning profiles. Next: multiple
+  worksheets on export; editable format hints (decimal places).
+- **0.3** — Split/merge columns; saved preset sharing via file import/export.
 - **Later** — Optional server-free "share link via compressed URL",
   PWA install/offline polish, localisation.
 

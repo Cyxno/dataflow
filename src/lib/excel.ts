@@ -1,123 +1,139 @@
 /**
- * Professional XLSX generation with ExcelJS (loaded lazily so the initial
- * page stays light). Export logic is fully independent of the table UI.
+ * XLSX export facade (Export Engine 2.0).
+ *
+ * Generation runs in a Web Worker (see xlsx-writer.ts for why the engine
+ * is hand-rolled instead of ExcelJS) so the UI stays responsive, with
+ * progress reporting and cancellation. Falls back to chunked
+ * main-thread generation when Workers are unavailable.
+ *
+ * The public API (buildXlsxBlob / buildXlsxBuffer / downloadBlob) is
+ * unchanged from 0.1.x so callers and tests keep working.
  */
-import { parseBoolean, parseDate, parseNumber } from './data-engine.js';
+import { generateXlsx, DEFAULT_WRITE_OPTIONS, type XlsxProgress, type XlsxWriteOptions } from './xlsx-writer.js';
 import type { Column } from './types.js';
 
-export interface ExcelExportOptions {
-  sheetName: string;
-  styledHeaders: boolean;
-  bandedRows: boolean;
-  freezeHeader: boolean;
-  autoFilter: boolean;
-  /** Recommended column widths from content. */
-  autoWidths: boolean;
+export type ExcelExportOptions = XlsxWriteOptions;
+export type { XlsxProgress };
+
+export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = { ...DEFAULT_WRITE_OPTIONS };
+
+export type ExportSize = 'normal' | 'large' | 'huge';
+
+/** Size classification used for memory warnings in the export dialog. */
+export function exportSize(rowCount: number, columnCount: number): ExportSize {
+  const cells = rowCount * Math.max(1, columnCount);
+  if (rowCount >= 250_000 || cells >= 2_000_000) return 'huge';
+  if (rowCount >= 100_000 || cells >= 500_000) return 'large';
+  return 'normal';
 }
 
-export const DEFAULT_EXCEL_OPTIONS: ExcelExportOptions = {
-  sheetName: 'SheetSlicer data',
-  styledHeaders: true,
-  bandedRows: true,
-  freezeHeader: true,
-  autoFilter: true,
-  autoWidths: true,
-};
-
-const HEADER_FILL = '2563EB';
-const BAND_FILL = 'F1F5F9';
-const HEADER_FONT_COLOR = 'FFFFFF';
-
-function cellValue(raw: string, col: Column): string | number | boolean | Date | null {
-  const v = (raw ?? '').trim();
-  if (v === '') return null;
-  if (col.type === 'number' || col.type === 'currency') {
-    const n = parseNumber(v);
-    return n === null ? raw : n;
+export class ExportCancelledError extends Error {
+  constructor() {
+    super('Export cancelled.');
+    this.name = 'ExportCancelledError';
   }
-  if (col.type === 'date') {
-    const d = parseDate(v);
-    return d ?? raw;
-  }
-  if (col.type === 'boolean') {
-    const b = parseBoolean(v);
-    return b === null ? raw : b;
-  }
-  return raw;
 }
 
-function numberFormat(col: Column): string | undefined {
-  if (col.type === 'currency') {
-    const sym = (col.currencySymbol ?? '€').trim();
-    return sym.length === 1 ? `"${sym}"#,##0.00` : `#,##0.00`;
+let activeWorker: Worker | null = null;
+let activeReject: ((err: Error) => void) | null = null;
+
+/** Terminates the in-flight workbook worker, if any (cancels the export). */
+export function cancelXlsxExport(): void {
+  if (activeWorker) {
+    activeWorker.terminate();
+    activeWorker = null;
   }
-  if (col.type === 'number') return col.percent ? '0.00%' : '#,##0.00';
-  if (col.type === 'date') return 'yyyy-mm-dd';
-  return undefined;
+  if (activeReject) {
+    const reject = activeReject;
+    activeReject = null;
+    reject(new ExportCancelledError());
+  }
 }
 
-export async function buildXlsxBlob(
+function buildViaWorker(
   columns: Column[],
   rows: string[][],
   options: ExcelExportOptions,
+  onProgress?: (p: XlsxProgress) => void,
 ): Promise<Blob> {
-  const { default: ExcelJS } = await import('exceljs');
-
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'SheetSlicer';
-  workbook.created = new Date();
-  const sheet = workbook.addWorksheet(
-    (options.sheetName || 'SheetSlicer data').slice(0, 31),
-  );
-
-  sheet.columns = columns.map((c, ci) => {
-    let width = Math.min(42, Math.max(11, c.label.length + 2));
-    if (options.autoWidths) {
-      let maxLen = c.label.length;
-      const step = Math.max(1, Math.floor(rows.length / 2000));
-      for (let i = 0; i < rows.length && maxLen < 42; i += step) {
-        const len = (rows[i]?.[ci] ?? '').length;
-        if (len > maxLen) maxLen = len;
-      }
-      width = Math.min(42, Math.max(11, maxLen + 2));
+  return new Promise<Blob>((resolve, reject) => {
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./excel-worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      reject(new Error('Worker unavailable'));
+      return;
     }
-    return { key: c.id, width };
-  });
-
-  // Header row
-  const header = sheet.addRow(columns.map((c) => c.label));
-  if (options.styledHeaders) {
-    header.font = { bold: true, color: { argb: HEADER_FONT_COLOR }, size: 11 };
-    header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: HEADER_FILL } };
-    header.alignment = { vertical: 'middle' };
-  } else {
-    header.font = { bold: true, size: 11 };
-  }
-  header.height = 22;
-
-  const formats = columns.map(numberFormat);
-  rows.forEach((row, ri) => {
-    const excelRow = sheet.addRow(columns.map((_, ci) => cellValue(row[ci] ?? '', columns[ci]!)));
-    excelRow.eachCell((cell, colNumber) => {
-      const fmt = formats[colNumber - 1];
-      if (fmt) cell.numFmt = fmt;
-      if (options.bandedRows && ri % 2 === 1) {
-        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND_FILL } };
+    activeWorker = worker;
+    activeReject = reject;
+    const cleanup = () => {
+      worker.terminate();
+      if (activeWorker === worker) activeWorker = null;
+      if (activeReject === reject) activeReject = null;
+    };
+    worker.onmessage = (ev: MessageEvent) => {
+      const data = ev.data as
+        | { type: 'progress'; rowsDone: number; totalRows: number }
+        | { type: 'done'; buffer: ArrayBuffer }
+        | { type: 'error'; message: string };
+      if (data.type === 'progress') {
+        onProgress?.({ rowsDone: data.rowsDone, totalRows: data.totalRows });
+      } else if (data.type === 'done') {
+        cleanup();
+        resolve(
+          new Blob([data.buffer], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          }),
+        );
+      } else {
+        cleanup();
+        reject(new Error(data.message));
       }
-    });
+    };
+    worker.onerror = () => {
+      cleanup();
+      reject(new Error('Workbook worker failed'));
+    };
+    // NB: rows/columns may be Svelte $state proxies, which are NOT
+    // structured-cloneable (postMessage throws DataCloneError).
+    // Send a JSON string instead; the worker parses it off-thread.
+    worker.postMessage({ payload: JSON.stringify({ columns, rows, options }) });
   });
+}
 
-  if (options.freezeHeader) sheet.views = [{ state: 'frozen', ySplit: 1 }];
-  if (options.autoFilter && columns.length > 0) {
-    const lastCol = sheet.getColumn(columns.length).letter;
-    sheet.autoFilter = `A1:${lastCol}${rows.length + 1}`;
+/**
+ * Builds an .xlsx Blob. Uses a Web Worker when available (with progress
+ * + cancellation via {@link cancelXlsxExport}); otherwise generates on
+ * the main thread in chunks so the UI remains responsive.
+ */
+export async function buildXlsxBlob(
+  columns: Column[],
+  rows: string[][],
+  options: ExcelExportOptions = DEFAULT_EXCEL_OPTIONS,
+  onProgress?: (p: XlsxProgress) => void,
+): Promise<Blob> {
+  if (typeof Worker !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      return await buildViaWorker(columns, rows, options, onProgress);
+    } catch (err) {
+      if (err instanceof ExportCancelledError) throw err;
+      // fall through to main-thread generation
+    }
   }
-  sheet.pageSetup = { orientation: 'landscape', fitToWidth: 1, fitToHeight: 0 };
-
-  const buffer = await workbook.xlsx.writeBuffer();
-  return new Blob([buffer as BlobPart], {
+  const bytes = await generateXlsx(columns, rows, options, { onProgress, yieldLoop: true });
+  return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
+}
+
+/** Buffer-based variant used by tests (no DOM, no Worker). */
+export async function buildXlsxBuffer(
+  columns: Column[],
+  rows: string[][],
+  options: ExcelExportOptions = DEFAULT_EXCEL_OPTIONS,
+): Promise<ArrayBuffer> {
+  const bytes = await generateXlsx(columns, rows, options);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
 export function downloadBlob(blob: Blob, fileName: string): void {
@@ -129,14 +145,4 @@ export function downloadBlob(blob: Blob, fileName: string): void {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
-}
-
-/** Buffer-based variant used by tests (no DOM download). */
-export async function buildXlsxBuffer(
-  columns: Column[],
-  rows: string[][],
-  options: ExcelExportOptions = DEFAULT_EXCEL_OPTIONS,
-): Promise<ArrayBuffer> {
-  const blob = await buildXlsxBlob(columns, rows, options);
-  return blob.arrayBuffer();
 }

@@ -3,8 +3,15 @@
   import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info } from 'lucide-svelte';
   import Home from './components/Home.svelte';
   import ImportPreview from './components/ImportPreview.svelte';
+  import XlsxPreview from './components/XlsxPreview.svelte';
   import Editor from './components/Editor.svelte';
   import { parseCsvText, splitHeader } from './lib/csv';
+  import {
+    listXlsxSheets,
+    parseXlsxSheet,
+    XlsxImportError,
+    type XlsxSheetInfo,
+  } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
   import { SAMPLE_CSV } from './lib/sample';
   import type { Column, Dataset } from './lib/types';
@@ -18,11 +25,12 @@
     type RecentProject,
   } from './lib/storage';
 
-  type View = 'home' | 'preview' | 'editor';
+  type View = 'home' | 'preview' | 'xlsx-preview' | 'editor';
 
   let view = $state<View>('home');
   let dataset = $state<Dataset | null>(null);
   let pendingFile = $state<{ name: string; text: string } | null>(null);
+  let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
   let recents = $state<RecentProject[]>([]);
   let theme = $state<'light' | 'dark'>(
     (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'light',
@@ -92,10 +100,18 @@
   }
 
   async function handleFile(file: File) {
+    const isXlsx = /\.(xlsx|xlsm)$/i.test(file.name);
+    const isLegacyXls = /\.xls$/i.test(file.name) && !isXlsx;
     const isCsv =
-      /\.csv$/i.test(file.name) || /\.txt$/i.test(file.name) || file.type.includes('csv') || file.type === 'text/plain';
-    if (!isCsv) {
-      notify(`“${file.name}” does not look like a CSV file. Please choose a .csv file.`, 'error');
+      !isXlsx &&
+      !isLegacyXls &&
+      (/\.csv$/i.test(file.name) || /\.txt$/i.test(file.name) || file.type.includes('csv') || file.type === 'text/plain');
+    if (isLegacyXls) {
+      notify('That is the old .xls Excel format, which SheetSlicer cannot open. In Excel, choose “Save as” → Excel Workbook (.xlsx), then try again.', 'error');
+      return;
+    }
+    if (!isCsv && !isXlsx) {
+      notify(`“${file.name}” is not a CSV or Excel file. Please choose a .csv or .xlsx file.`, 'error');
       return;
     }
     if (file.size > 100 * 1024 * 1024) {
@@ -103,20 +119,44 @@
       return;
     }
     try {
-      const text = await file.text();
-      pendingFile = { name: file.name.replace(/\.csv$/i, ''), text };
-      view = 'preview';
-    } catch {
-      notify('This file could not be read. It may be corrupted or in an unsupported encoding.', 'error');
+      if (isXlsx) {
+        const data = new Uint8Array(await file.arrayBuffer());
+        const sheets = listXlsxSheets(data);
+        pendingXlsx = { name: file.name.replace(/\.(xlsx|xlsm)$/i, ''), data, sheets };
+        view = 'xlsx-preview';
+      } else {
+        const text = await file.text();
+        pendingFile = { name: file.name.replace(/\.csv$/i, ''), text };
+        view = 'preview';
+      }
+    } catch (err) {
+      if (err instanceof XlsxImportError) notify(err.message, 'error');
+      else notify('This file could not be read. It may be corrupted or in an unsupported encoding.', 'error');
     }
+  }
+
+  function openFromRows(name: string, payload: { labels: string[]; dataRows: string[][] }) {
+    dataset = buildDataset(payload.labels, payload.dataRows, name);
+    view = 'editor';
+    void persist(dataset);
+    notify(`Opened ${name} — ${dataset.rows.length.toLocaleString()} rows ready to tidy.`);
   }
 
   function openFromPreview(payload: { labels: string[]; dataRows: string[][] }) {
     if (!pendingFile) return;
-    dataset = buildDataset(payload.labels, payload.dataRows, pendingFile.name);
-    view = 'editor';
-    void persist(dataset);
-    notify(`Opened ${pendingFile.name} — ${dataset.rows.length.toLocaleString()} rows ready to tidy.`);
+    openFromRows(pendingFile.name, payload);
+  }
+
+  function openFromXlsxPreview(payload: { labels: string[]; dataRows: string[][] }) {
+    if (!pendingXlsx) return;
+    openFromRows(pendingXlsx.name, payload);
+  }
+
+  async function loadXlsxSheet(target: string) {
+    if (!pendingXlsx) throw new Error('No workbook loaded.');
+    // Parsing is synchronous CPU work; yield once so the loading state paints.
+    await new Promise<void>((r) => setTimeout(r, 0));
+    return parseXlsxSheet(pendingXlsx.data, target);
   }
 
   function openSample() {
@@ -150,6 +190,7 @@
     view = 'home';
     dataset = null;
     pendingFile = null;
+    pendingXlsx = null;
     void refreshRecents();
   }
 </script>
@@ -195,6 +236,16 @@
           fileName={pendingFile.name}
           text={pendingFile.text}
           onOpen={openFromPreview}
+          onBack={backHome}
+        />
+      </div>
+    {:else if view === 'xlsx-preview' && pendingXlsx}
+      <div class="h-full overflow-y-auto">
+        <XlsxPreview
+          fileName={pendingXlsx.name}
+          sheets={pendingXlsx.sheets}
+          loadSheet={loadXlsxSheet}
+          onOpen={openFromXlsxPreview}
           onBack={backHome}
         />
       </div>

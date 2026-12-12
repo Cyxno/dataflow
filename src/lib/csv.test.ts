@@ -43,6 +43,14 @@ describe('parseCsvText', () => {
     expect(r.errors.length).toBeGreaterThan(0);
     expect(r.errors[0]).toMatch(/empty/i);
   });
+  it('parses very large files without stack overflow (300k rows)', () => {
+    const lines = ['a,b'];
+    for (let i = 0; i < 300_000; i++) lines.push(`${i},x`);
+    const r = parseCsvText(lines.join('\n'));
+    expect(r.rows.length).toBe(300_001);
+    expect(r.rows[300_000]).toEqual(['299999', 'x']);
+  });
+
   it('drops trailing blank lines from a final newline', () => {
     const r = parseCsvText('a,b\n1,2\n\n');
     expect(r.rows.length).toBeLessThanOrEqual(2);

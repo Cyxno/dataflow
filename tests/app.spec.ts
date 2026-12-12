@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
+import ExcelJS from 'exceljs';
 
 const fixture = path.join(process.cwd(), 'tests/fixtures/people.csv');
 
 test('home shows upload zone and privacy statement', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByText('Drag & drop your CSV file here')).toBeVisible();
+  await expect(page.getByText('Drag & drop your CSV or Excel file here')).toBeVisible();
   await expect(page.getByText('Your files stay on your device').first()).toBeVisible();
 });
 
@@ -46,7 +47,7 @@ test('clean up removes duplicate rows after confirmation', async ({ page }) => {
   await page.getByTestId('open-editor').click();
   await page.getByTestId('clean-toggle').click();
   await page.getByRole('button', { name: /Remove duplicate rows/ }).click();
-  await expect(page.getByText('Remove duplicate rows')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Remove duplicate rows' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove duplicates', exact: true }).click();
   await expect(page.getByText('3 of 3 rows')).toBeVisible();
 });
@@ -110,6 +111,93 @@ test('double-click cell editing focuses the input and commits on Enter', async (
   await page.keyboard.type('Zed');
   await page.keyboard.press('Enter');
   await expect(page.getByText('Zed', { exact: true })).toBeVisible();
+});
+
+test('XLSX import: sheet selection, formula warning, editor opens', async ({ page }) => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('Mensen');
+  ws.addRow(['Naam', 'Leeftijd']);
+  ws.addRow(['Ada', 36]);
+  const c = ws.addRow(['Bob', null]).getCell(2);
+  c.value = { formula: 'SUM(1+1)', result: 2 };
+  const ws2 = wb.addWorksheet('Tweede');
+  ws2.addRow(['Alleen dit blad']);
+  const fixture = path.join(process.cwd(), 'tests/fixtures/sample.xlsx');
+  await wb.xlsx.writeFile(fixture);
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await expect(page.getByText('Check your Excel file')).toBeVisible();
+  await expect(page.getByText(/formula/i)).toBeVisible();
+  await page.getByTestId('sheet-select').selectOption({ label: 'Tweede' });
+  await expect(page.getByText('Alleen dit blad')).toBeVisible();
+  await page.getByTestId('sheet-select').selectOption({ label: 'Mensen' });
+  await page.getByTestId('open-editor-xlsx').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+});
+
+test('find & replace replaces all matches', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('findreplace-toggle').click();
+  await page.getByTestId('find-input').fill('Ada');
+  await expect(page.getByTestId('find-count')).toContainText('1 of 2 matches');
+  await page.getByTestId('replace-input').fill('Zed');
+  await page.getByTestId('replace-all').click();
+  await expect(page.getByText('Zed', { exact: true })).toHaveCount(2);
+});
+
+test('view preset saves and reapplies search', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('global-search').fill('bob');
+  await expect(page.getByText('1 of 4 rows')).toBeVisible();
+  await page.getByTestId('filters-toggle').click();
+  await page.getByTestId('preset-name').fill('Bob view');
+  await page.getByTestId('preset-save').click();
+  await page.getByTestId('global-search').fill('');
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+  await page.getByTestId('preset-select').selectOption({ label: 'Bob view' });
+  await page.getByTestId('preset-apply').click();
+  await expect(page.getByText('1 of 4 rows')).toBeVisible();
+});
+
+test('cleaning profile applies its steps under one confirmation', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('clean-toggle').click();
+  await page.getByRole('button', { name: 'Cleaning profiles…' }).click();
+  await page.getByTestId('profile-name').fill('Tidy');
+  await page.getByRole('button', { name: /Remove duplicate rows/ }).click();
+  await page.getByTestId('profile-save').click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await page.getByTestId('clean-toggle').click();
+  await page.getByRole('button', { name: /^Tidy/ }).click();
+  await page.getByRole('button', { name: 'Apply profile' }).click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+});
+
+test('large export shows memory warning and can be cancelled', async ({ page }) => {
+  test.setTimeout(240_000);
+  const lines = ['Id,Label'];
+  for (let i = 1; i <= 250_000; i++) lines.push(`${i},Row ${i}`);
+  const big = path.join(process.cwd(), 'tests/fixtures/big250k.csv');
+  fs.writeFileSync(big, lines.join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(big);
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByText('250,000 of 250,000 rows')).toBeVisible({ timeout: 90_000 });
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('export-size-warning')).toBeVisible();
+  await page.getByTestId('export-confirm').click();
+  await page.getByTestId('export-cancel').click();
+  await expect(page.getByTestId('export-progress')).toHaveCount(0);
+  await expect(page.getByText(/Export cancelled/)).toBeVisible();
 });
 
 test('theme toggle switches to dark mode', async ({ page }) => {
