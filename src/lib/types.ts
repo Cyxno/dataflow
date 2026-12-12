@@ -13,6 +13,8 @@ export interface Column {
   currencySymbol?: string;
   /** True when a number column was detected from %-suffixed values. */
   percent?: boolean;
+  /** Explicit Excel number-format code override (export templates). */
+  formatCode?: string;
 }
 
 export interface Dataset {

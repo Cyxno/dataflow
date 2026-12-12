@@ -99,6 +99,16 @@ function createStyles(columns: Column[], options: XlsxWriteOptions): StyleAlloca
   let nextFmtId = 164;
 
   function numFmtFor(col: Column): number {
+    // Explicit format-code override (export templates) wins over type defaults.
+    if (col.formatCode && col.formatCode.trim() !== '') {
+      const key = `code:${col.formatCode}`;
+      const existing = numFmtByKey.get(key);
+      if (existing !== undefined) return existing;
+      const id = nextFmtId++;
+      numFmtByKey.set(key, id);
+      customFormats.push({ id, code: col.formatCode });
+      return id;
+    }
     let key: string;
     let code: string;
     let builtin = -1;

@@ -144,6 +144,17 @@ describe('ExcelJS export', () => {
     );
   });
 
+  it('honours an explicit formatCode override per column', async () => {
+    const cols: Column[] = [
+      { id: 'n', label: 'N', type: 'number', visible: true, width: 100, formatCode: '#,##0.000' },
+    ];
+    const buf = await buildXlsxBuffer(cols, [['1.23456']]);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(buf);
+    const ws = wb.getWorksheet(1)!;
+    expect(ws.getRow(2).getCell(1).numFmt).toBe('#,##0.000');
+  });
+
   it('respects filtered row subsets (current view exports)', async () => {
     const full = await buildXlsxBuffer(columns, rows);
     const view = await buildXlsxBuffer(columns, [rows[0]!]);
