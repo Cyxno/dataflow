@@ -48,4 +48,15 @@ export const de: Partial<TranslationDict> = {
   'save.saving': 'Speichern…',
   'save.failed': 'Speichern fehlgeschlagen — erneut',
   'save.sessionOnly': 'Nur diese Sitzung (große Datei)',
+
+  'contextmenu.clear': 'Spalteninhalt leeren',
+  'contextmenu.type': 'Datentyp',
+  'contextmenu.freezeSoon': 'kommt in Phase G',
+  'contextmenu.clearConfirmTitle': 'Spalteninhalt leeren',
+  'contextmenu.clearConfirmMsg': 'Alle Werte in „{label}“ werden geleert. Die Spalte selbst bleibt bestehen. Du kannst dies danach rückgängig machen.',
+  'contextmenu.clearConfirmBtn': 'Spalte leeren',
+  'editor.toastColumnCleared': 'Spalte „{label}“ geleert.',
+
+  'contextmenu.freeze': 'Spalte fixieren',
+  'contextmenu.buttonAria': 'Spaltenmenü für {label}',
 };

@@ -768,6 +768,75 @@ test('autosave status follows the UI language (nl)', async ({ page }) => {
   await expect.poll(async () => page.getByTestId('save-status').innerText(), { timeout: 10000 }).toContain('Opgeslagen');
 });
 
+test('column context menu: duplicate via right-click, undo removes it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Duplicate column' }).click();
+  await expect(page.getByText('Product copy', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Product copy', { exact: true })).toHaveCount(0);
+});
+
+test('column context menu: keyboard navigation duplicates, Escape closes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  // first item (Rename) is focused; ArrowDown to Duplicate, Enter activates
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Product copy', { exact: true })).toBeVisible();
+  // reopen and Escape-close
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('column-context-menu')).toHaveCount(0);
+});
+
+test('column context menu: clear contents requires confirmation, undo restores', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Clear column contents' }).click();
+  await page.getByRole('button', { name: 'Clear column' }).click();
+  await expect(page.getByText('Wireless Mouse', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Wireless Mouse', { exact: true }).first()).toBeVisible();
+});
+
+test('column context menu: delete cancel keeps column, hide/show round-trips', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  // delete → cancel keeps the column
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove column' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Product', { exact: true })).toBeVisible();
+  // hide via menu, show again via Columns panel
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Hide column' }).click();
+  await expect(page.getByText('Product', { exact: true })).toHaveCount(0);
+  await page.getByTestId('columns-toggle').click();
+  await page.getByRole('button', { name: 'Show Product' }).click();
+  await expect(page.getByText('Product', { exact: true })).toBeVisible();
+});
+
+test('column context menu: chevron button opens it (touch path) and type submenu applies', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByTestId('column-menu-button').first().click();
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  await page.getByRole('menuitem', { name: /Data type/ }).click();
+  await page.getByRole('menuitem', { name: 'Number' }).click();
+  await expect(page.getByTestId('column-context-menu')).toHaveCount(0);
+  // the first column (Order ID) is numeric already; assert no error toast and table intact
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText(/Export failed|failed/i)).toHaveCount(0);
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();

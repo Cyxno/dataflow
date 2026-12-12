@@ -638,6 +638,17 @@ export const en = {
   'save.saving': 'Saving…',
   'save.failed': 'Save failed — retry',
   'save.sessionOnly': 'Session only (large file)',
+
+  'contextmenu.clear': 'Clear column contents',
+  'contextmenu.type': 'Data type',
+  'contextmenu.freezeSoon': 'coming in Phase G',
+  'contextmenu.clearConfirmTitle': 'Clear column contents',
+  'contextmenu.clearConfirmMsg': 'All values in “{label}” will be emptied. The column itself stays. You can undo this afterwards.',
+  'contextmenu.clearConfirmBtn': 'Clear column',
+  'editor.toastColumnCleared': 'Column “{label}” emptied.',
+
+  'contextmenu.freeze': 'Freeze column',
+  'contextmenu.buttonAria': 'Column menu for {label}',
 } as const;
 
 export type TranslationKey = keyof typeof en;

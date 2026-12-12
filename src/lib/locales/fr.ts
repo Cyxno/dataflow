@@ -48,4 +48,15 @@ export const fr: Partial<TranslationDict> = {
   'save.saving': 'Enregistrement…',
   'save.failed': 'Échec de l’enregistrement — réessayer',
   'save.sessionOnly': 'Session uniquement (gros fichier)',
+
+  'contextmenu.clear': 'Vider le contenu de la colonne',
+  'contextmenu.type': 'Type de données',
+  'contextmenu.freezeSoon': 'arrive en phase G',
+  'contextmenu.clearConfirmTitle': 'Vider le contenu de la colonne',
+  'contextmenu.clearConfirmMsg': 'Toutes les valeurs de « {label} » seront vidées. La colonne elle-même est conservée. Vous pouvez annuler ensuite.',
+  'contextmenu.clearConfirmBtn': 'Vider la colonne',
+  'editor.toastColumnCleared': 'Colonne « {label} » vidée.',
+
+  'contextmenu.freeze': 'Figer la colonne',
+  'contextmenu.buttonAria': 'Menu de colonne pour {label}',
 };

@@ -615,4 +615,15 @@ export const nl: TranslationDict = {
   'save.saving': 'Opslaan…',
   'save.failed': 'Opslaan mislukt — opnieuw',
   'save.sessionOnly': 'Alleen deze sessie (groot bestand)',
+
+  'contextmenu.clear': 'Kolominhoud leegmaken',
+  'contextmenu.type': 'Gegevenstype',
+  'contextmenu.freezeSoon': 'komt in Fase G',
+  'contextmenu.clearConfirmTitle': 'Kolominhoud leegmaken',
+  'contextmenu.clearConfirmMsg': 'Alle waarden in “{label}” worden geleegd. De kolom zelf blijft staan. Je kunt dit daarna ongedaan maken.',
+  'contextmenu.clearConfirmBtn': 'Kolom leegmaken',
+  'editor.toastColumnCleared': 'Kolom “{label}” geleegd.',
+
+  'contextmenu.freeze': 'Kolom vastzetten',
+  'contextmenu.buttonAria': 'Kolommenmenu voor {label}',
 };

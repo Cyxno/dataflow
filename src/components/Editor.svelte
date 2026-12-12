@@ -7,6 +7,7 @@
     ArrowUp,
     Calendar,
     ChevronDown,
+    Check,
     Copy,
     DollarSign,
     Download,
@@ -41,7 +42,7 @@
   import { uid } from '../lib/types';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import type { TranslationKey } from '../lib/locales/en.js';
-  import { pushHistorySnapshot, redoSnapshotStep, undoSnapshotStep } from '../lib/workbook';
+  import { pushHistorySnapshot, redoSnapshotStep, undoSnapshotStep, uniqueCopyLabel } from '../lib/workbook';
   import {
     applyView,
     computeStats,
@@ -65,7 +66,7 @@
     type CleanOpKind,
     type CleaningProfile,
   } from '../lib/profiles';
-  import { applyTransformSequence, describeTransform, type TransformStep } from '../lib/transform';
+  import { applyTransform, applyTransformSequence, clearColumnValues, describeTransform, type TransformStep } from '../lib/transform';
   import {
     duplicateExportTemplate,
     loadExportTemplates,
@@ -314,6 +315,7 @@
 
   /** Closes the topmost overlay; returns true when something was closed. */
   function closeTopOverlay(): boolean {
+    if (colMenu) { closeColMenu(); return true; }
     if (confirm) { confirm = null; return true; }
     if (templatesOpen) { templatesOpen = false; return true; }
     if (profilesOpen) { profilesOpen = false; return true; }
@@ -422,7 +424,7 @@
     if (idx < 0) return;
     pushHistory();
     const src = dataset.columns[idx]!;
-    const copy: Column = { ...src, id: uid(), label: `${src.label} copy` };
+    const copy: Column = { ...src, id: uid(), label: uniqueCopyLabel(dataset.columns.map((c) => c.label), src.label) };
     const cols = [...dataset.columns];
     cols.splice(idx + 1, 0, copy);
     const rows = dataset.rows.map((r) => {
@@ -432,6 +434,164 @@
     });
     setColumns(cols, rows);
   }
+
+  /** Changes a column's type through the transform engine (values untouched, no coercion). */
+  function changeColumnType(id: string, to: DataType) {
+    if (dataset.columns.find((c) => c.id === id)?.type === to) return;
+    pushHistory();
+    const r = applyTransform(dataset, { kind: 'changeType', columnId: id, to }, getLocale());
+    if (!r.error) setDataset(r.dataset);
+  }
+
+  function clearColumn(id: string) {
+    const col = dataset.columns.find((c) => c.id === id);
+    if (!col) return;
+    confirm = {
+      title: t('contextmenu.clearConfirmTitle'),
+      message: t('contextmenu.clearConfirmMsg', { label: col.label }),
+      confirmLabel: t('contextmenu.clearConfirmBtn'),
+      danger: true,
+      action: () => {
+        pushHistory();
+        const r = clearColumnValues(dataset, id, getLocale());
+        if (!r.error) {
+          setDataset(r.dataset);
+          notify(t('editor.toastColumnCleared', { label: col.label }));
+        }
+      },
+    };
+  }
+
+  /* ---------------- column context menu (Phase D) ---------------- */
+  let colMenu = $state<{ colId: string; x: number; y: number } | null>(null);
+  let colMenuTypeOpen = $state(false);
+  let colMenuActive = $state(0);
+  let colMenuEl = $state<HTMLElement | null>(null);
+
+  interface ColMenuItem {
+    id: string;
+    label: string;
+    action?: () => void;
+    danger?: boolean;
+    disabled?: boolean;
+    checked?: boolean;
+    expandable?: boolean;
+    indent?: boolean;
+  }
+
+  const colMenuItems: ColMenuItem[] = $derived.by(() => {
+    if (!colMenu) return [];
+    const col = dataset.columns.find((c) => c.id === colMenu!.colId);
+    if (!col) return [];
+    const items: ColMenuItem[] = [
+      {
+        id: 'rename', label: t('editor.renameAria'),
+        action: () => { renamingId = col.id; renameValue = col.label; },
+      },
+      { id: 'duplicate', label: t('editor.duplicateTitle'), action: () => duplicateColumn(col.id) },
+      { id: 'clear', label: t('contextmenu.clear'), action: () => clearColumn(col.id) },
+      { id: 'type', label: t('contextmenu.type'), expandable: true, action: () => (colMenuTypeOpen = !colMenuTypeOpen) },
+    ];
+    if (colMenuTypeOpen) {
+      for (const dt of ['text', 'number', 'currency', 'date', 'boolean'] as DataType[]) {
+        items.push({
+          id: `type:${dt}`,
+          label: t(`types.${dt}` as TranslationKey),
+          indent: true,
+          checked: col.type === dt,
+          action: () => changeColumnType(col.id, dt),
+        });
+      }
+    }
+    items.push(
+      { id: 'freeze', label: `${t('contextmenu.freeze')} (${t('contextmenu.freezeSoon')})`, disabled: true },
+      {
+        id: 'visibility',
+        label: col.visible ? t('editor.hideColumnTitle') : t('editor.showColumnTitle'),
+        action: () => setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, visible: !c.visible } : c))),
+      },
+      {
+        id: 'delete', label: t('editor.removeTitle'), danger: true,
+        action: () =>
+          (confirm = {
+            title: t('editor.removeTitle'),
+            message: t('editor.removeColumnMsg', { label: col.label }),
+            confirmLabel: t('editor.removeTitle'),
+            danger: true,
+            action: () => removeColumn(col.id),
+          }),
+      },
+    );
+    return items;
+  });
+
+  function openColMenu(colId: string, clientX: number, clientY: number) {
+    const MENU_W = 224;
+    const MENU_H = 360;
+    colMenu = {
+      colId,
+      x: Math.max(8, Math.min(clientX, window.innerWidth - MENU_W - 8)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - MENU_H - 8)),
+    };
+    colMenuTypeOpen = false;
+    colMenuActive = 0;
+  }
+
+  function closeColMenu(returnFocus = true) {
+    const colId = colMenu?.colId;
+    colMenu = null;
+    colMenuTypeOpen = false;
+    if (returnFocus && colId) {
+      document.getElementById(`col-menu-btn-${colId}`)?.focus();
+    }
+  }
+
+  function activateMenuItem(item: ColMenuItem) {
+    if (item.disabled) return;
+    if (item.expandable) {
+      item.action?.();
+      return;
+    }
+    const action = item.action;
+    closeColMenu(false);
+    action?.();
+  }
+
+  function onColMenuKeydown(e: KeyboardEvent) {
+    const enabled = colMenuItems.map((item, i) => ({ item, i })).filter((x) => !x.item.disabled);
+    if (enabled.length === 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const pos = enabled.findIndex((x) => x.i === colMenuActive);
+      const nextPos =
+        e.key === 'ArrowDown'
+          ? (pos + 1) % enabled.length
+          : (pos - 1 + enabled.length) % enabled.length;
+      colMenuActive = enabled[nextPos]!.i;
+      colMenuEl?.querySelectorAll<HTMLElement>('[data-menu-item]')[colMenuActive]?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const item = colMenuItems[colMenuActive];
+      if (item) {
+        e.preventDefault();
+        e.stopPropagation();
+        activateMenuItem(item);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeColMenu();
+    }
+  }
+
+  $effect(() => {
+    if (colMenu) {
+      // Focus the first item once the menu mounts.
+      queueMicrotask(() => {
+        colMenuEl?.querySelectorAll<HTMLElement>('[data-menu-item]')[colMenuActive]?.focus();
+      });
+    }
+  });
 
   function startResize(e: MouseEvent, colId: string) {
     e.preventDefault();
@@ -1064,7 +1224,7 @@
           </button>
         </div>
       {:else}
-        <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto" data-testid="data-table">
+        <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto" data-testid="data-table" onscroll={() => { if (colMenu) closeColMenu(false); }}>
           <div style="width: {totalWidth}px; min-width: 100%;">
             <!-- Header -->
             <div class="sticky top-0 z-20 flex border-b border-line-strong bg-surface2 shadow-[0_1px_0_0_var(--line)]">
@@ -1086,6 +1246,7 @@
                   ondragend={() => (dragColId = null)}
                   ondragover={(e) => e.preventDefault()}
                   ondrop={(e) => { e.preventDefault(); if (dragColId) moveColumn(dragColId, col.id); }}
+                  oncontextmenu={(e) => { e.preventDefault(); openColMenu(col.id, e.clientX, e.clientY); }}
                 >
                   {#if renamingId === col.id}
                     <input
@@ -1119,6 +1280,21 @@
                       {/if}
                     </button>
                   {/if}
+                  <button
+                    id={`col-menu-btn-${col.id}`}
+                    class="absolute top-1/2 right-2.5 z-10 -translate-y-1/2 rounded p-0.5 text-faint opacity-0 transition-opacity hover:bg-surface3 hover:text-fg focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect();
+                      openColMenu(col.id, rect.left, rect.bottom + 4);
+                    }}
+                    oncontextmenu={(e) => e.preventDefault()}
+                    aria-label={t('contextmenu.buttonAria', { label: col.label })}
+                    title={t('editor.columns')}
+                    data-testid="column-menu-button"
+                  >
+                    <ChevronDown size={13} />
+                  </button>
                   <div
                     class="absolute top-0 right-0 h-full w-2 cursor-col-resize hover:bg-accent/40"
                     onmousedown={(e) => startResize(e, col.id)}
@@ -1249,11 +1425,7 @@
                 <select
                   class="rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg"
                   value={col.type}
-                  onchange={(e) => {
-                    pushHistory();
-                    const t = (e.currentTarget as HTMLSelectElement).value as DataType;
-                    setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, type: t } : c)));
-                  }}
+                  onchange={(e) => changeColumnType(col.id, (e.currentTarget as HTMLSelectElement).value as DataType)}
                   aria-label={t('editor.columnTypeAria')}
                 >
                   {#each ['text', 'number', 'currency', 'date', 'boolean'] as const as dt (dt)}
@@ -1279,6 +1451,41 @@
     {/if}
   </div>
 </div>
+
+{#if colMenu}
+  {@const menuCol = dataset.columns.find((c) => c.id === colMenu!.colId)}
+  <div class="fixed inset-0 z-40" role="presentation" onclick={() => closeColMenu(false)}></div>
+  <div
+    bind:this={colMenuEl}
+    class="fixed z-50 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-card animate-pop-in"
+    style="left: {colMenu.x}px; top: {colMenu.y}px"
+    role="menu"
+    aria-label={menuCol ? t('contextmenu.buttonAria', { label: menuCol.label }) : undefined}
+    onkeydown={onColMenuKeydown}
+    data-testid="column-context-menu"
+  >
+    {#each colMenuItems as item, i (item.id)}
+      {#if item.id === 'freeze' || item.id === 'delete'}
+        <div class="my-1 border-t border-line"></div>
+      {/if}
+      <button
+        role="menuitem"
+        data-menu-item
+        tabindex={i === colMenuActive ? 0 : -1}
+        disabled={item.disabled}
+        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm {item.indent ? 'pl-7' : ''} {item.danger ? 'text-danger hover:bg-dangersoft' : 'text-fg hover:bg-surface2'} disabled:cursor-not-allowed disabled:opacity-40"
+        onclick={() => activateMenuItem(item)}
+        onmouseenter={() => (colMenuActive = i)}
+      >
+        {#if item.checked}<Check size={13} class="shrink-0 text-accent" />{:else}<span class="w-[13px] shrink-0"></span>{/if}
+        <span class="min-w-0 flex-1 truncate">{item.label}</span>
+        {#if item.expandable}
+          <ChevronDown size={13} class="shrink-0 text-faint transition-transform {colMenuTypeOpen ? 'rotate-180' : ''}" />
+        {/if}
+      </button>
+    {/each}
+  </div>
+{/if}
 
 <Dialog
   open={confirm !== null}
