@@ -62,6 +62,16 @@
     type CleaningProfile,
   } from '../lib/profiles';
   import { applyTransformSequence, describeTransform, type TransformStep } from '../lib/transform';
+  import {
+    duplicateExportTemplate,
+    loadExportTemplates,
+    removeExportTemplate,
+    renameExportTemplate,
+    resolveExportTemplate,
+    saveExportTemplate,
+    templateSheetsToExport,
+    type ExportTemplate,
+  } from '../lib/export-templates';
   import { buildCsvString } from '../lib/csv';
   import {
     buildXlsxWorkbookBlob,
@@ -76,6 +86,7 @@
   import FindReplace from './FindReplace.svelte';
   import ProfilesDialog from './ProfilesDialog.svelte';
   import TransformPanel from './TransformPanel.svelte';
+  import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
     dataset: Dataset;
@@ -121,6 +132,9 @@
   let presetName = $state('');
   let selectedPresetId = $state('');
   let profiles = $state<CleaningProfile[]>(loadProfiles());
+  let exportTemplates = $state<ExportTemplate[]>(loadExportTemplates());
+  let templatesOpen = $state(false);
+  let exportTemplateId = $state<string | null>(null);
   let profilesOpen = $state(false);
   let cleanOpen = $state(false);
   let exportOpen = $state(false);
@@ -611,8 +625,25 @@
     try {
       const sel = exportSelection(config.mode);
       let exportedRows = sel.rows.length;
+      let templateWarningCount = 0;
       if (config.format === 'xlsx') {
-        const sheets = sheetsForExport(config);
+        let sheets: { name: string; columns: Column[]; rows: string[][] }[];
+        const tpl = config.templateId ? exportTemplates.find((t) => t.id === config.templateId) : undefined;
+        if (tpl) {
+          const resolution = resolveExportTemplate(
+            tpl,
+            workbookSheets.map((s) => ({ name: s.name, columns: s.dataset.columns })),
+          );
+          templateWarningCount = resolution.warnings.length;
+          sheets = templateSheetsToExport(resolution, (sheetName) => {
+            const sheet = workbookSheets.find((s) => s.name === sheetName)!;
+            return sheet.id === activeSheetId && tpl.rowMode === 'view'
+              ? viewRows.map((ri) => sheet.dataset.rows[ri]!)
+              : sheet.dataset.rows;
+          });
+        } else {
+          sheets = sheetsForExport(config);
+        }
         exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
         const blob = await buildXlsxWorkbookBlob(sheets, config.excel, (p) => (exportProgress = p));
         downloadBlob(blob, config.fileName);
@@ -622,7 +653,12 @@
         downloadBlob(blob, config.fileName);
       }
       exportOpen = false;
-      notify(`Exported ${config.fileName} (${formatCount(exportedRows)} rows).`);
+      notify(
+        `Exported ${config.fileName} (${formatCount(exportedRows)} rows).` +
+          (templateWarningCount > 0
+            ? ` ${templateWarningCount} template item${templateWarningCount === 1 ? '' : 's'} skipped (see template preview).`
+            : ''),
+      );
     } catch (err) {
       if (err instanceof ExportCancelledError) {
         notify('Export cancelled — nothing was downloaded.', 'info');
@@ -1160,12 +1196,30 @@
     id: s.id,
     name: s.name,
     rows: s.dataset.rows.length,
-    columns: s.dataset.columns.length,
+    columns: s.dataset.columns,
   }))}
   {activeSheetId}
+  templates={exportTemplates}
+  initialTemplateId={exportTemplateId}
   exporting={exporting}
   progress={exportProgress}
   onClose={() => (exportOpen = false)}
   onExport={handleExport}
   onCancelExport={() => cancelXlsxExport()}
+  onSaveTemplate={(tpl) => (exportTemplates = saveExportTemplate(exportTemplates, tpl))}
+  onManageTemplates={() => (templatesOpen = true)}
+/>
+
+<TemplatesDialog
+  open={templatesOpen}
+  templates={exportTemplates}
+  onClose={() => (templatesOpen = false)}
+  onUse={(id) => {
+    templatesOpen = false;
+    exportTemplateId = id;
+    exportOpen = true;
+  }}
+  onRename={(id, name) => (exportTemplates = renameExportTemplate(exportTemplates, id, name))}
+  onDuplicate={(id) => (exportTemplates = duplicateExportTemplate(exportTemplates, id))}
+  onDelete={(id) => (exportTemplates = removeExportTemplate(exportTemplates, id))}
 />

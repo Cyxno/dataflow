@@ -101,7 +101,7 @@ describe('template capture + mapping to export payload', () => {
   it('templateFromWorkbook captures visibility/widths/types, then maps rows', () => {
     const columns = [
       col('A', { visible: false, width: 77 }),
-      col('B', { type: 'currency', currencySymbol: '€', percent: undefined }),
+      col('B', { type: 'currency', currencySymbol: '€' }),
     ];
     const tpl = templateFromWorkbook('Snap', [{ name: 'S1', columns }], DEFAULT_WRITE_OPTIONS, 'view');
     expect(tpl.sheets[0]!.columns[0]).toMatchObject({ label: 'A', visible: false, width: 77 });

@@ -221,15 +221,18 @@ export function resolveExportTemplate(
       }
       used.add(idx);
       const base = actual.columns[idx]!;
-      columns.push({
-        ...base,
-        label: base.label,
-        width: tcol.width ?? base.width,
-        type: tcol.type ?? base.type,
-        currencySymbol: tcol.type === 'text' || tcol.type === 'date' || tcol.type === 'boolean' ? undefined : (tcol.currencySymbol ?? (tcol.type ? undefined : base.currencySymbol)),
-        percent: tcol.percent ?? (tcol.type === 'number' ? base.percent : undefined),
-        formatCode: tcol.formatCode ?? base.formatCode,
-      });
+      const effective: Column = { ...base, width: tcol.width ?? base.width, type: tcol.type ?? base.type };
+      if (tcol.type === 'text' || tcol.type === 'date' || tcol.type === 'boolean') {
+        delete effective.currencySymbol;
+      } else if (tcol.currencySymbol) {
+        effective.currencySymbol = tcol.currencySymbol;
+      } else if (tcol.type) {
+        delete effective.currencySymbol;
+      }
+      if (tcol.percent !== undefined) effective.percent = tcol.percent;
+      else if (tcol.type && tcol.type !== 'number') delete effective.percent;
+      if (tcol.formatCode) effective.formatCode = tcol.formatCode;
+      columns.push(effective);
       sourceIndexes.push(idx);
     }
     sheets.push({ sheetName: actual.name, columns, sourceIndexes });

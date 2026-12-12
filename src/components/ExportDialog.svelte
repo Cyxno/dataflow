@@ -7,6 +7,12 @@
     type XlsxProgress,
   } from '../lib/excel';
   import { formatCount } from '../lib/format';
+  import {
+    resolveExportTemplate,
+    templateFromWorkbook,
+    type ExportTemplate,
+  } from '../lib/export-templates';
+  import type { Column } from '../lib/types';
 
   export interface ExportConfig {
     format: 'xlsx' | 'csv';
@@ -17,13 +23,15 @@
     /** Which worksheets to include (XLSX only; CSV always exports the active sheet). */
     sheetScope: 'workbook' | 'active' | 'selected';
     selectedSheetIds: string[];
+    /** Export template to apply instead of the scope/rows above (XLSX only). */
+    templateId: string | null;
   }
 
   export interface ExportSheetInfo {
     id: string;
     name: string;
     rows: number;
-    columns: number;
+    columns: Column[];
   }
 
   interface Props {
@@ -35,11 +43,15 @@
     totalColumns: number;
     sheets: ExportSheetInfo[];
     activeSheetId: string;
+    templates?: ExportTemplate[];
+    initialTemplateId?: string | null;
     exporting?: boolean;
     progress?: XlsxProgress | null;
     onClose: () => void;
     onExport: (config: ExportConfig) => void;
     onCancelExport?: () => void;
+    onSaveTemplate?: (template: ExportTemplate) => void;
+    onManageTemplates?: () => void;
   }
   let {
     open,
@@ -50,11 +62,15 @@
     totalColumns,
     sheets,
     activeSheetId,
+    templates = [],
+    initialTemplateId = null,
     exporting = false,
     progress = null,
     onClose,
     onExport,
     onCancelExport,
+    onSaveTemplate,
+    onManageTemplates,
   }: Props = $props();
 
   let format = $state<'xlsx' | 'csv'>('xlsx');
@@ -65,6 +81,42 @@
   let excel = $state<ExcelExportOptions>({ ...DEFAULT_EXCEL_OPTIONS });
   let csvDelimiter = $state(',');
 
+  let selectedTemplateId = $state<string | null>(null);
+  let saveTemplateName = $state('');
+
+  const selectedTemplate = $derived(templates.find((t) => t.id === selectedTemplateId) ?? null);
+  const templateResolution = $derived(
+    selectedTemplate
+      ? resolveExportTemplate(
+          selectedTemplate,
+          sheets.map((s) => ({ name: s.name, columns: s.columns })),
+        )
+      : null,
+  );
+
+  function applyTemplateSelection(id: string | null) {
+    selectedTemplateId = id;
+    if (!id) return;
+    const tpl = templates.find((t) => t.id === id);
+    if (!tpl) return;
+    excel = { ...tpl.options };
+    mode = tpl.rowMode;
+    if (!saveTemplateName) saveTemplateName = tpl.name;
+  }
+
+  function saveAsTemplate() {
+    if (!onSaveTemplate) return;
+    const tpl = templateFromWorkbook(
+      saveTemplateName,
+      sheets.map((s) => ({ name: s.name, columns: s.columns })),
+      excel,
+      mode,
+    );
+    if (selectedTemplateId) tpl.id = selectedTemplateId;
+    onSaveTemplate(tpl);
+    selectedTemplateId = tpl.id;
+  }
+
   // Reset defaults each time the dialog opens.
   let wasOpen = false;
   $effect(() => {
@@ -72,6 +124,8 @@
       baseName = defaultName.replace(/\.[^.]+$/, '');
       sheetScope = sheets.length > 1 ? 'workbook' : 'active';
       selectedIds = new Set(sheets.map((s) => s.id));
+      selectedTemplateId = initialTemplateId ?? null;
+      if (selectedTemplateId) applyTemplateSelection(selectedTemplateId);
     }
     wasOpen = open;
   });
@@ -86,20 +140,36 @@
         : sheets.filter((s) => selectedIds.has(s.id)),
   );
   const size = $derived(
-    format === 'xlsx'
-      ? exportSizeForSheets(
-          selectedSheets.map((s) => ({
-            rows: mode === 'view' && s.id === activeSheetId ? viewRows : s.rows,
-            columns: mode === 'view' && s.id === activeSheetId ? viewColumns : s.columns,
-          })),
-        )
-      : 'normal',
+    format !== 'xlsx'
+      ? 'normal'
+      : templateResolution
+        ? exportSizeForSheets(
+            templateResolution.sheets.map((rs) => ({
+              rows:
+                selectedTemplate?.rowMode === 'view' &&
+                sheets.find((s) => s.name === rs.sheetName)?.id === activeSheetId
+                  ? viewRows
+                  : (sheets.find((s) => s.name === rs.sheetName)?.rows ?? 0),
+              columns: rs.columns.length,
+            })),
+          )
+        : exportSizeForSheets(
+            selectedSheets.map((s) => ({
+              rows: mode === 'view' && s.id === activeSheetId ? viewRows : s.rows,
+              columns: mode === 'view' && s.id === activeSheetId ? viewColumns : s.columns.length,
+            })),
+          ),
   );
   const exportRowTotal = $derived(
-    selectedSheets.reduce(
-      (sum, s) => sum + (mode === 'view' && s.id === activeSheetId ? viewRows : s.rows),
-      0,
-    ),
+    templateResolution && selectedTemplate
+      ? templateResolution.sheets.reduce((sum, rs) => {
+          const src = sheets.find((s) => s.name === rs.sheetName);
+          return sum + (selectedTemplate.rowMode === 'view' && src?.id === activeSheetId ? viewRows : (src?.rows ?? 0));
+        }, 0)
+      : selectedSheets.reduce(
+          (sum, s) => sum + (mode === 'view' && s.id === activeSheetId ? viewRows : s.rows),
+          0,
+        ),
   );
 
   function toggleSheet(id: string, checked: boolean) {
@@ -121,6 +191,7 @@
       csvDelimiter,
       sheetScope,
       selectedSheetIds: [...selectedIds],
+      templateId: format === 'xlsx' ? selectedTemplateId : null,
     });
   }
 </script>
@@ -159,6 +230,68 @@
           </div>
         </fieldset>
 
+        <!-- Export template (XLSX) -->
+        {#if format === 'xlsx'}
+          <fieldset>
+            <legend class="mb-2 font-medium text-fg">Export template</legend>
+            <div class="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedTemplateId ?? ''}
+                onchange={(e) => applyTemplateSelection((e.currentTarget as HTMLSelectElement).value || null)}
+                class="min-w-44 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                aria-label="Export template"
+                data-testid="export-template-select"
+              >
+                <option value="">None — use the settings below</option>
+                {#each templates as t (t.id)}
+                  <option value={t.id}>{t.name}</option>
+                {/each}
+              </select>
+              <button
+                class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+                onclick={() => onManageTemplates?.()}
+                data-testid="export-template-manage"
+              >
+                Manage…
+              </button>
+            </div>
+            {#if selectedTemplate && templateResolution}
+              <div class="mt-2 rounded-lg bg-surface2 p-3 text-xs" data-testid="template-preview">
+                <p class="font-medium text-fg">
+                  {templateResolution.sheets.length} worksheet{templateResolution.sheets.length === 1 ? '' : 's'} ·
+                  {formatCount(templateResolution.sheets.reduce((s, sh) => s + sh.columns.length, 0))} columns ·
+                  {selectedTemplate.rowMode === 'view' ? 'current-view rows' : 'all rows'}
+                </p>
+                <ul class="mt-1 space-y-0.5 text-muted">
+                  {#each templateResolution.sheets as sh (sh.sheetName)}
+                    <li>“{sh.sheetName}”: {sh.columns.map((c) => c.label).join(', ') || 'no columns'}</li>
+                  {/each}
+                </ul>
+                {#each templateResolution.warnings as w (w)}
+                  <p class="mt-1 flex items-center gap-1.5 text-warning"><AlertTriangle size={12} /> {w}</p>
+                {/each}
+                <p class="mt-1 text-muted">The template decides worksheets, columns and formats below — your workbook itself is not changed.</p>
+              </div>
+            {/if}
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                bind:value={saveTemplateName}
+                placeholder={selectedTemplate ? selectedTemplate.name : 'Template name'}
+                class="min-w-40 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                aria-label="Template name to save"
+                data-testid="export-template-name"
+              />
+              <button
+                class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+                onclick={saveAsTemplate}
+                data-testid="export-template-save"
+              >
+                {selectedTemplate ? 'Update template' : 'Save as template'}
+              </button>
+            </div>
+          </fieldset>
+        {/if}
+
         <!-- Rows -->
         <fieldset>
           <legend class="mb-2 font-medium text-fg">Which rows?</legend>
@@ -177,7 +310,7 @@
         </fieldset>
 
         <!-- Worksheets (XLSX multi-sheet) -->
-        {#if format === 'xlsx' && sheets.length > 1}
+        {#if format === 'xlsx' && sheets.length > 1 && !selectedTemplate}
           <fieldset>
             <legend class="mb-2 font-medium text-fg">Which worksheets?</legend>
             <div class="space-y-1.5">
@@ -207,7 +340,7 @@
                       class="h-4 w-4 accent-accent"
                     />
                     <span class="min-w-0 flex-1 truncate font-medium">{s.name}</span>
-                    <span class="shrink-0 text-xs text-muted">{formatCount(s.rows)} rows · {s.columns} cols</span>
+                    <span class="shrink-0 text-xs text-muted">{formatCount(s.rows)} rows · {s.columns.length} cols</span>
                   </label>
                 {/each}
               </div>
@@ -268,7 +401,7 @@
 
         {#if format === 'xlsx'}
           <div class="space-y-3 rounded-lg bg-surface2 p-3">
-            {#if sheets.length <= 1 || sheetScope === 'active'}
+            {#if !selectedTemplate && (sheets.length <= 1 || sheetScope === 'active')}
               <label class="block">
                 <span class="mb-1 block text-xs font-medium text-muted">Worksheet name</span>
                 <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" />
