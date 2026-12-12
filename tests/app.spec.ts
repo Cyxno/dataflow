@@ -342,12 +342,14 @@ test('cleaning profile applies its steps under one confirmation', async ({ page 
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
   await page.getByTestId('open-editor').click();
-  await page.getByTestId('clean-toggle').click();
-  await page.getByRole('button', { name: 'Cleaning profiles…' }).click();
-  await page.getByTestId('profile-name').fill('Tidy');
-  await page.getByRole('button', { name: /Remove duplicate rows/ }).click();
-  await page.getByTestId('profile-save').click();
-  await page.getByRole('button', { name: 'Close' }).click();
+  // Build a profile in the Transform panel: remove duplicate rows.
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('removeDuplicates');
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-profile-name').fill('Tidy');
+  await page.getByTestId('transform-save-profile').click();
+  await page.getByRole('button', { name: 'Close transformations panel' }).click();
+  // Apply it from the Clean-up menu under one confirmation.
   await page.getByTestId('clean-toggle').click();
   await page.getByRole('button', { name: /^Tidy/ }).click();
   await page.getByRole('button', { name: 'Apply profile' }).click();
@@ -458,6 +460,69 @@ test('combine CSVs from workspace appends as a new worksheet', async ({ page }) 
   await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
   await expect(page.getByText('y', { exact: true })).toBeVisible();
   await expect(page.getByText('2 of 2 rows')).toBeVisible();
+});
+
+test('transform panel: uppercase preview, apply, undo', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Product' });
+  await expect(page.getByTestId('transform-preview')).toContainText('WIRELESS MOUSE');
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-apply-all').click();
+  await page.getByRole('button', { name: 'Apply transformations' }).click();
+  await expect(page.getByText('WIRELESS MOUSE', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Wireless Mouse', { exact: true }).first()).toBeVisible();
+});
+
+test('profile with incompatible column is skipped gracefully on another sheet', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('profile-compat');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  // On Mensen: save a profile that uppercases Naam.
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Naam' });
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-profile-name').fill('Shout names');
+  await page.getByTestId('transform-save-profile').click();
+  // Switch to Tweede (different columns) and apply the profile from the panel list.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Tweede' }).click();
+  await page.getByTestId('transform-toggle').click();
+  await page.getByRole('button', { name: 'Load profile Shout names steps' }).click();
+  // The incompatible step is explained in the panel and Apply stays disabled
+  // (every step errors on this sheet) — nothing is silently applied or lost.
+  await expect(page.getByTestId('transform-errors')).toContainText('not found in this worksheet');
+  await expect(page.getByTestId('transform-apply-all')).toBeDisabled();
+  await expect(page.getByTestId('data-table').getByText('Alleen dit blad')).toBeVisible();
+});
+
+test('merge then transform: combined sheet can be transformed + undone', async ({ page }) => {
+  const a = path.join(process.cwd(), 'tests/fixtures/mt-a.csv');
+  const b = path.join(process.cwd(), 'tests/fixtures/mt-b.csv');
+  fs.writeFileSync(a, ['Id,Val', '1,alpha'].join('\n'));
+  fs.writeFileSync(b, ['Val,Id', 'beta,2'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([a, b]);
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByText('beta', { exact: true })).toBeVisible();
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Val' });
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-apply-all').click();
+  await page.getByRole('button', { name: 'Apply transformations' }).click();
+  await expect(page.getByText('ALPHA', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('alpha', { exact: true })).toBeVisible();
 });
 
 test('theme toggle switches to dark mode', async ({ page }) => {

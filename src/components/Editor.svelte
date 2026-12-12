@@ -19,6 +19,7 @@
     Plus,
     Replace,
     Search,
+    SlidersHorizontal,
     ToggleLeft,
     Trash2,
     Type,
@@ -41,26 +42,26 @@
     applyView,
     computeStats,
     findCells,
-    normalizeColumnNames,
     parseBoolean,
     parseDate,
     parseNumber,
-    removeDuplicateRows,
-    removeEmptyRows,
     replaceInCell,
-    trimWhitespace,
     type CellRef,
   } from '../lib/data-engine';
   import { addPreset, createPreset, loadPresets, removePreset, type FilterPreset } from '../lib/presets';
   import {
     addProfile,
     CLEAN_OP_LABELS,
+    cleanOpToStep,
     createProfile,
+    duplicateProfile,
     loadProfiles,
     removeProfile,
+    renameProfile,
     type CleanOpKind,
     type CleaningProfile,
   } from '../lib/profiles';
+  import { applyTransformSequence, describeTransform, type TransformStep } from '../lib/transform';
   import { buildCsvString } from '../lib/csv';
   import {
     buildXlsxWorkbookBlob,
@@ -74,6 +75,7 @@
   import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
   import FindReplace from './FindReplace.svelte';
   import ProfilesDialog from './ProfilesDialog.svelte';
+  import TransformPanel from './TransformPanel.svelte';
 
   interface Props {
     dataset: Dataset;
@@ -113,6 +115,7 @@
   let showFilters = $state(false);
   let showColumns = $state(false);
   let showFindReplace = $state(false);
+  let showTransform = $state(false);
   let highlight = $state<CellRef | null>(null);
   let presets = $state<FilterPreset[]>(loadPresets());
   let presetName = $state('');
@@ -433,62 +436,42 @@
     for (const r of dataset.rows) for (const c of r) if (c !== c.trim()) n++;
     return n;
   }
-  function opChangeText(kind: CleanOpKind): string {
-    switch (kind) {
-      case 'emptyRows':
-        return `${formatCount(stats.emptyRows)} completely empty ${stats.emptyRows === 1 ? 'row' : 'rows'} will be removed`;
-      case 'duplicates':
-        return `${formatCount(stats.duplicateRows)} duplicate ${stats.duplicateRows === 1 ? 'row is' : 'rows are'} removed (the first occurrence is kept)`;
-      case 'trim': {
-        const n = untrimmedCount();
-        return `${formatCount(n)} cells have leading or trailing spaces; they will be trimmed`;
-      }
-      case 'names':
-        return 'column names will be tidied up (extra spaces removed, blanks filled in, duplicates numbered like "Name (2)")';
-      case 'emptyCols':
-        return `${stats.emptyColumns.length} completely empty ${stats.emptyColumns.length === 1 ? 'column' : 'columns'} (${stats.emptyColumns.join(', ')}) will be removed`;
-    }
-  }
-
-  function applyCleanOps(ops: CleanOpKind[]): { columns: Column[]; rows: string[][] } {
-    let cols = dataset.columns;
-    let rows = dataset.rows;
-    for (const op of ops) {
-      if (op === 'emptyRows') rows = removeEmptyRows(rows);
-      else if (op === 'duplicates') rows = removeDuplicateRows(rows);
-      else if (op === 'trim') rows = trimWhitespace(rows);
-      else if (op === 'names') {
-        const labels = normalizeColumnNames(cols.map((c) => c.label));
-        cols = cols.map((c, i) => ({ ...c, label: labels[i] ?? c.label }));
-      } else if (op === 'emptyCols') {
-        const keepIdx = cols
-          .map((c, i) => (rows.every((r) => (r[i] ?? '').trim() === '') ? -1 : i))
-          .filter((i) => i >= 0);
-        cols = keepIdx.map((i) => cols[i]!);
-        rows = rows.map((r) => keepIdx.map((i) => r[i] ?? ''));
-      }
-    }
-    return { columns: cols, rows };
-  }
-
-  function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
+  /**
+   * Applies transformation steps after a confirmation dialog that
+   * previews per-step affected counts and any incompatibilities.
+   * The preview runs the sequence on the current dataset; confirming
+   * applies exactly that computed result under one undo snapshot.
+   */
+  function requestApplySteps(steps: TransformStep[], title: string, confirmLabel: string) {
     cleanOpen = false;
-    const steps = ops.map((op, i) => `${i + 1}. ${CLEAN_OP_LABELS[op]} — ${opChangeText(op)}. `).join(' ');
+    const preview = applyTransformSequence(dataset, steps);
+    const lines = preview.results
+      .map(
+        (r, i) =>
+          `${i + 1}. ${describeTransform(r.step, dataset)}${r.error ? ` — skipped: ${r.error}` : ` (${formatCount(r.affected)} changed)`}. `,
+      )
+      .join(' ');
+    const errorCount = preview.results.filter((r) => r.error).length;
     confirm = {
       title,
-      message: `This will: ${steps}You can undo this afterwards (Ctrl+Z).`,
+      message:
+        `This will: ${lines}You can undo this afterwards (Ctrl+Z).` +
+        (errorCount > 0 ? ` ${errorCount} step${errorCount === 1 ? '' : 's'} will be skipped (see above).` : ''),
       confirmLabel,
       action: () => {
         pushHistory();
-        const next = applyCleanOps(ops);
-        setDataset({ ...dataset, columns: next.columns, rows: next.rows });
-        const ids = new Set(next.columns.map((c) => c.id));
+        setDataset(preview.dataset);
+        const ids = new Set(preview.dataset.columns.map((c) => c.id));
         filters = filters.filter((f) => ids.has(f.columnId));
         sorts = sorts.filter((s) => ids.has(s.columnId));
         if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
         notify(`${title} done. Use Undo (Ctrl+Z) to revert.`);
       },
     };
+  }
+
+  function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
+    requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
 
   function requestClean(kind: CleanOpKind) {
@@ -571,8 +554,8 @@
   }
 
   /* ---------------- cleaning profiles ---------------- */
-  function saveNewProfile(name: string, ops: CleanOpKind[]) {
-    const profile = createProfile(name, ops);
+  function saveNewProfile(name: string, steps: TransformStep[]) {
+    const profile = createProfile(name, steps);
     profiles = addProfile(profiles, profile);
     notify(`Saved cleaning profile "${profile.name}".`);
   }
@@ -713,6 +696,15 @@
     </button>
 
     <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showTransform ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showTransform = !showTransform)}
+      title="Transform this data (split, merge, reformat…)"
+      data-testid="transform-toggle"
+    >
+      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">Transform</span>
+    </button>
+
+    <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFilters || filters.length ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showFilters = !showFilters)}
       data-testid="filters-toggle"
@@ -759,9 +751,9 @@
             <div class="my-1 border-t border-line"></div>
             <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">Profiles</p>
             {#each profiles as p (p.id)}
-              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestCleanOps(p.ops, p.name, 'Apply profile')}>
+              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, 'Apply profile')}>
                 <span class="truncate">{p.name}</span>
-                <span class="ml-2 shrink-0 text-xs text-faint">{p.ops.length} steps</span>
+                <span class="ml-2 shrink-0 text-xs text-faint">{p.steps.length} steps</span>
               </button>
             {/each}
           {/if}
@@ -1057,6 +1049,19 @@
       </div>
     </div>
 
+    {#if showTransform}
+      <TransformPanel
+        {dataset}
+        {profiles}
+        onClose={() => (showTransform = false)}
+        onApplySteps={(steps, title) => requestApplySteps(steps, title, 'Apply transformations')}
+        onSaveProfile={saveNewProfile}
+        onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
+        onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
+        onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
+      />
+    {/if}
+
     <!-- Columns panel -->
     {#if showColumns}
       <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
@@ -1137,9 +1142,11 @@
   open={profilesOpen}
   {profiles}
   onClose={() => (profilesOpen = false)}
-  onApply={(p) => { profilesOpen = false; requestCleanOps(p.ops, p.name, 'Apply profile'); }}
+  onApply={(p) => { profilesOpen = false; requestApplySteps(p.steps, p.name, 'Apply profile'); }}
   onDelete={(id) => (profiles = removeProfile(profiles, id))}
-  onSave={saveNewProfile}
+  onRename={(id, name) => (profiles = renameProfile(profiles, id, name))}
+  onDuplicate={(id) => (profiles = duplicateProfile(profiles, id))}
+  onOpenBuilder={() => { profilesOpen = false; showTransform = true; }}
 />
 
 <ExportDialog

@@ -139,11 +139,17 @@
       };
     });
     const width = columns.length;
-    const rows = dataRows.map((r) => {
-      const nr = [...r];
-      while (nr.length < width) nr.push('');
-      return nr.slice(0, width);
-    });
+    // Memory optimization (Phase E): when every row already matches the
+    // column count (the common case — CSV/XLSX parsers and the merge
+    // builder all produce uniform rows), reuse the row arrays instead
+    // of copying the whole dataset again.
+    const rows = dataRows.every((r) => r.length === width)
+      ? dataRows
+      : dataRows.map((r) => {
+          const nr = [...r];
+          while (nr.length < width) nr.push('');
+          return nr.slice(0, width);
+        });
     return { id: uid(), name, columns, rows };
   }
 
