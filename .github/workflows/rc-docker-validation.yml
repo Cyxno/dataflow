@@ -1,10 +1,10 @@
 # RC Docker validation (0.4.0-rc.1) — temporary, isolated validation only.
 #
-# Triggered ONLY by a push to release/0.4.0-rc. This file lives on a single
-# commit directly on top of the approved RC commit; the job verifies that
-# pedigree (parent == expected RC SHA, and the only change since then is
-# this workflow file), so the built image's application code is byte-
-# identical to the approved RC. No secrets, no GHCR, no deployment.
+# Triggered ONLY by a push to release/0.4.0-rc. This file lives on commits
+# directly on top of the approved RC commit; the job verifies that pedigree
+# (every commit since the RC SHA touches only this workflow file), so the
+# built image's application code is byte-identical to the approved RC.
+# No secrets, no GHCR, no deployment.
 name: RC Docker Validation
 
 on:
@@ -37,14 +37,16 @@ jobs:
           echo "HEAD=$HEAD_SHA"
           echo "PARENT=$PARENT_SHA"
           echo "EXPECTED_RC=$EXPECTED_RC_SHA"
-          test "$PARENT_SHA" = "$EXPECTED_RC_SHA"
+          git merge-base --is-ancestor "$EXPECTED_RC_SHA" HEAD
           CHANGED="$(git diff --name-only "$EXPECTED_RC_SHA" HEAD -- . ':(exclude).github/workflows/rc-docker-validation.yml')"
           if [ -n "$CHANGED" ]; then
             echo "Unexpected changes since RC commit:"; echo "$CHANGED"; exit 1
           fi
-          ONLY="$(git diff-tree --no-commit-id --name-only -r HEAD)"
-          test "$ONLY" = ".github/workflows/rc-docker-validation.yml"
-          git merge-base --is-ancestor "$EXPECTED_RC_SHA" HEAD
+          # Every commit on top of the RC must touch only this workflow file.
+          for c in $(git rev-list "$EXPECTED_RC_SHA..HEAD"); do
+            FILES="$(git diff-tree --no-commit-id --name-only -r "$c")"
+            test "$FILES" = ".github/workflows/rc-docker-validation.yml"
+          done
           echo "Pedigree OK: app code identical to $EXPECTED_RC_SHA"
 
       - name: Record runner context
@@ -99,7 +101,7 @@ jobs:
 
       - name: Browser smoke test against the container
         run: |
-          cat > "$RUNNER_TEMP/rc-smoke.mjs" <<'SMOKE'
+          cat > "$GITHUB_WORKSPACE/.rc-smoke.mjs" <<'SMOKE'
           import { chromium } from '@playwright/test';
           import fs from 'node:fs';
           import path from 'node:path';
@@ -184,14 +186,16 @@ jobs:
           const failed = results.filter((r) => !r.ok);
           if (failed.length > 0) process.exit(1);
           SMOKE
-          node "$RUNNER_TEMP/rc-smoke.mjs"
+          node "$GITHUB_WORKSPACE/.rc-smoke.mjs"
 
       - name: Save image artifact (validation only, 7 days)
+        if: always()
         run: |
           set -euo pipefail
           docker save "$IMAGE_TAG" | gzip > "$RUNNER_TEMP/rc-evidence/sheetslicer-0.4.0-rc.1.tar.gz"
           ls -lh "$RUNNER_TEMP/rc-evidence/"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: sheetslicer-0.4.0-rc.1-image
           path: ${{ runner.temp }}/rc-evidence/
