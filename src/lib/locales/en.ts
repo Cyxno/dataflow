@@ -145,6 +145,39 @@ export const en = {
   'csv.raggedLine': 'Line {line} has a different number of columns than the first line. It will be padded or trimmed so nothing shifts.',
   'csv.lineProblem': 'Line {line}: {message}',
   'csv.oneColumn': 'Only one column was found. If your file uses a different separator (such as “;”), pick it above.',
+
+  // XLSX preview
+  'xlsx.checkExcel': 'Check your Excel file',
+  'xlsx.sheetsFound': { one: '— {count} worksheet found.', other: '— {count} worksheets found.' },
+  'xlsx.importMode': 'Import mode',
+  'xlsx.importAll': 'Import all worksheets',
+  'xlsx.importSingle': 'Import only one worksheet',
+  'xlsx.worksheetUnreadable': 'This worksheet could not be read',
+  'xlsx.workbookUnreadable': 'This workbook could not be read',
+  'xlsx.formulaNote': {
+    one: 'This worksheet contains {count} formula cell. SheetSlicer imports the last calculated values — formulas themselves are not kept.',
+    other: 'This worksheet contains {count} formula cells. SheetSlicer imports the last calculated values — formulas themselves are not kept.',
+  },
+  'xlsx.formulaNoValue': '{count} of them had no calculated value and will be empty.',
+  'xlsx.errorCells': {
+    one: '{count} error cell (such as #DIV/0!) will be imported as empty.',
+    other: '{count} error cells (such as #DIV/0!) will be imported as empty.',
+  },
+  'xlsx.worksheetLabel': 'Worksheet',
+  'xlsx.reading': 'Reading worksheet…',
+  'xlsx.emptySheet': 'This worksheet appears to be empty.',
+  'xlsx.allIntro': 'Every worksheet becomes a tab in one workbook. Each sheet keeps its own columns, filters and undo history.',
+  'xlsx.readAll': 'Read all {count} worksheets',
+  'xlsx.readingSheet': 'Reading “{name}” ({done} of {total})…',
+  'xlsx.largeWarning': 'This is a large workbook ({cells} cells). Opening all of it may use a lot of memory — you can also import just one worksheet instead.',
+  'xlsx.formulasFound': {
+    one: '{count} formula cell found — imported as last calculated values; formulas are not kept.',
+    other: '{count} formula cells found — imported as last calculated values; formulas are not kept.',
+  },
+  'xlsx.sheetSkipped': '“{name}” could not be read and will be skipped. {message}',
+  'xlsx.empty': 'empty',
+  'xlsx.formulasSuffix': '· {count} formulas',
+  'xlsx.openWorkbook': 'Open workbook',
 } as const;
 
 export type TranslationKey = keyof typeof en;
