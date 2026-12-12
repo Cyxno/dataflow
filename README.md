@@ -1,0 +1,189 @@
+# SheetSlicer
+
+**From raw data to polished spreadsheets.**
+
+SheetSlicer turns messy CSV files into clean, professional Excel spreadsheets —
+for people who would rather not wrestle with Excel formulas, pivot tables or
+ribbon menus. Open a file, tidy it with plain-language controls, export a
+polished `.xlsx` (or `.csv`). That's it.
+
+- **Private by design** — everything runs locally in your browser. Files are
+  never uploaded; there is no account, no telemetry, no analytics.
+- **Lightweight & self-hostable** — a single static site served by nginx in
+  one small Docker container. Perfect for Unraid or any home server.
+- **Free and open source** (MIT).
+
+![SheetSlicer editor](docs/screenshot.png)
+
+## Features
+
+**Import**
+- Drag & drop or pick a file; comma, semicolon, tab and pipe separators with
+  automatic detection (adjustable in the preview)
+- UTF-8 with or without BOM, quoted fields, ragged rows — explained in plain
+  language instead of error codes
+- Import preview with row/column counts before you commit
+
+**Editor**
+- Fast virtualized table (tested with 5,000+ rows) with sticky headers,
+  row numbers, resizable and draggable columns
+- Inline cell editing (double-click), undo (Ctrl+Z)
+- Global search plus combinable per-column filters (contains, greater than,
+  before/after, empty, …) and multi-column sorting (Shift+click)
+- Column management: rename, hide/show, reorder, change detected type,
+  duplicate, remove
+- Automatic type detection: numbers, currency (€/$/£…), dates, yes/no —
+  including European number formats (`1.234,56`) and percents
+- Data overview bar: shown/total rows, empty cells, duplicate rows, column
+  types, active filters
+
+**Clean up (always with preview + undo)**
+- Remove empty rows · Remove duplicate rows · Trim whitespace ·
+  Normalize column names · Remove empty columns
+
+**Export**
+- Excel `.xlsx` via ExcelJS: styled headers, alternating row colours, frozen
+  header row, AutoFilter buttons, fitted column widths, correct number /
+  currency / date formats, real typed cells (not text)
+- CSV export with selectable separator
+- Export the current view (visible columns + filtered/sorted rows) or all data
+- Spreadsheet formula injection is neutralised on export
+
+**General**
+- Dark/light themes (follows your system, remembered locally)
+- Recently opened projects stored only in your browser (IndexedDB)
+- Fully responsive; keyboard-accessible core flows
+
+## Quick start
+
+### Docker (recommended)
+
+```bash
+docker compose up -d          # or: docker run -d -p 8080:8080 sheetslicer
+```
+
+Open http://localhost:8080. Change the host port with
+`SHEETSLICER_PORT=9090 docker compose up -d`. No volumes or database needed —
+it works well on Unraid (add the container, map port 8080, done).
+
+### Local development
+
+Requires Node.js ≥ 20 and pnpm ≥ 9 (corepack will provide pnpm).
+
+```bash
+pnpm install
+pnpm dev        # http://localhost:5173
+```
+
+### Production build (static files only)
+
+```bash
+pnpm build      # → dist/
+pnpm preview    # smoke-test the production build locally
+```
+
+Any static file server works; for nginx use the included
+`nginx/default.conf.template` (SPA fallback, gzip, security headers,
+immutable asset caching, `/healthz` endpoint).
+
+## Privacy
+
+SheetSlicer has **no backend**. CSV parsing and Excel generation happen
+entirely in your browser with PapaParse and ExcelJS. The app makes no network
+requests besides loading its own static files (enforced by a strict
+Content-Security-Policy in the Docker nginx config). "Recently opened"
+projects live in IndexedDB on your device; delete them any time from the home
+screen. There is no telemetry, analytics or third-party tracking of any kind.
+Very large files (>250k cells) are kept only for the current session and are
+not stored in "Recently opened".
+
+## Technology
+
+| Layer | Technology |
+|---|---|
+| Framework | Svelte 5 (runes) + Vite (no SvelteKit — static SPA) |
+| Language | TypeScript (strict) |
+| Styling | Tailwind CSS 4 with a CSS-variable design-token system |
+| CSV | PapaParse |
+| Virtualization | TanStack Virtual (Svelte adapter) |
+| Excel generation | ExcelJS (lazy-loaded chunk) |
+| Icons | Lucide |
+| Persistence | IndexedDB (hand-rolled, no dependency) + localStorage for theme |
+| Tests | Vitest (unit) + Playwright (end-to-end) |
+| Deployment | nginx in Docker |
+
+### Architecture
+
+```
+src/
+  lib/            framework-free domain logic (pure, unit-tested)
+    types.ts      data model: Dataset, Column, filters, sorts
+    data-engine.ts type detection, filtering, sorting, cleaning, stats
+    csv.ts        PapaParse import/export, delimiter detection
+    excel.ts      ExcelJS workbook generation (independent of the UI)
+    format.ts     display formatting
+    storage.ts    IndexedDB recents
+    sample.ts     built-in demo dataset
+  components/
+    Home.svelte         landing, drop zone, recents
+    ImportPreview.svelte delimiter/header check before opening
+    Editor.svelte       toolbar, filters, virtualized table, columns panel
+    ExportDialog.svelte export configuration
+    Dialog.svelte       confirmations
+  App.svelte            view state machine (home → preview → editor)
+  app.css               design tokens (light/dark) + Tailwind theme
+```
+
+Key decisions:
+
+- **No backend, ever.** All processing is client-side JavaScript; the
+  "server" only serves static files.
+- **Pure data engine.** Filtering/sorting/cleaning operate on plain arrays
+  and return row *indices*, so the UI never copies whole datasets.
+- **Rows are stored as raw strings** and converted to typed values only at
+  export time, so editing never loses the original text.
+- **ExcelJS is lazy-loaded** so the first paint stays fast.
+- **TanStack Table was evaluated but not used**: SheetSlicer's needs
+  (sorting/filtering as pure functions over row indices) are covered by the
+  tested data engine, and the Svelte adapter's store-based reactivity
+  conflicts with Svelte 5 runes. TanStack Virtual is used for rendering.
+
+## Scripts
+
+| Command | What it does |
+|---|---|
+| `pnpm dev` | Dev server |
+| `pnpm build` | Production build to `dist/` |
+| `pnpm preview` | Serve the production build |
+| `pnpm check` | TypeScript + Svelte typecheck |
+| `pnpm test` | Unit tests (Vitest) |
+| `pnpm test:e2e` | End-to-end tests (Playwright, builds + previews first) |
+
+## Known limitations
+
+- CSV import only (no .xlsx import yet — see roadmap).
+- One dataset open at a time; no multi-sheet workbooks.
+- Column types are detected heuristically; ambiguous date formats
+  (e.g. `03/04/2024`) are interpreted day-first, and can be overridden per
+  column in the Columns panel.
+- Very large files: import works, but "Recently opened" persistence is
+  skipped above 250k cells; extremely large exports may take a moment.
+- Browser-only: no accounts, sync or collaboration (by design).
+
+## Roadmap
+
+- **0.2** — Import .xlsx files; multiple worksheets on export; editable
+  column type overrides per cell format hints (decimal places).
+- **0.3** — Split/merge columns, find & replace across the dataset,
+  save named filter presets.
+- **Later** — Optional server-free "share link via compressed URL",
+  PWA install/offline polish, localisation.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Bug reports and ideas:
+[GitHub issues](.github/ISSUE_TEMPLATE/).
+
+## License
+
+MIT — see [LICENSE](LICENSE).

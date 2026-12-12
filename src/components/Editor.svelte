@@ -1,0 +1,876 @@
+<script lang="ts">
+  import { get } from 'svelte/store';
+  import { createVirtualizer } from '@tanstack/svelte-virtual';
+  import {
+    ArrowDown,
+    ArrowUp,
+    Calendar,
+    ChevronDown,
+    Copy,
+    DollarSign,
+    Download,
+    Eraser,
+    Eye,
+    EyeOff,
+    Filter,
+    Hash,
+    LayoutGrid,
+    Plus,
+    Search,
+    ToggleLeft,
+    Trash2,
+    Type,
+    Undo2,
+    Wand2,
+    X,
+    ChevronLeft,
+  } from 'lucide-svelte';
+  import type {
+    Column,
+    ColumnFilter,
+    DataType,
+    Dataset,
+    FilterOp,
+    SortSpec,
+  } from '../lib/types';
+  import { DATA_TYPE_LABELS, uid } from '../lib/types';
+  import {
+    applyView,
+    computeStats,
+    findInconsistentValue,
+    normalizeColumnNames,
+    removeDuplicateRows,
+    removeEmptyRows,
+    trimWhitespace,
+  } from '../lib/data-engine';
+  import { buildCsvString } from '../lib/csv';
+  import { buildXlsxBlob, downloadBlob } from '../lib/excel';
+  import { formatCell, formatCount } from '../lib/format';
+  import Dialog from './Dialog.svelte';
+  import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
+
+  interface Props {
+    dataset: Dataset;
+    onClose: () => void;
+    onPersist: (ds: Dataset) => void;
+    notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
+  }
+  let { dataset = $bindable(), onClose, onPersist, notify }: Props = $props();
+
+  const ROW_HEIGHT = 38;
+  const ROW_NUM_WIDTH = 52;
+
+  /* ---------------- view state ---------------- */
+  let search = $state('');
+  let filters = $state<ColumnFilter[]>([]);
+  let sorts = $state<SortSpec[]>([]);
+  let showFilters = $state(false);
+  let showColumns = $state(false);
+  let cleanOpen = $state(false);
+  let exportOpen = $state(false);
+  let exporting = $state(false);
+
+  let editing = $state<{ row: number; col: number; value: string } | null>(null);
+  let renamingId = $state<string | null>(null);
+  let renameValue = $state('');
+  let dragColId = $state<string | null>(null);
+  let confirm = $state<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    action: () => void;
+  } | null>(null);
+
+  /* ---------------- derived data ---------------- */
+  const viewRows = $derived(
+    applyView(dataset, { filters, sorts, search }),
+  );
+  const visibleCols = $derived(
+    dataset.columns
+      .map((col, idx) => ({ col, idx }))
+      .filter((v) => v.col.visible),
+  );
+  const baseTotalWidth = $derived(
+    ROW_NUM_WIDTH + visibleCols.reduce((s, v) => s + v.col.width, 0),
+  );
+  // On wide screens, spread leftover space across columns so the table
+  // fills the window. Disabled as soon as the user resizes a column.
+  let containerW = $state(0);
+  let distribute = $state(true);
+  const displayCols = $derived.by(() => {
+    const extra = distribute ? containerW - baseTotalWidth : 0;
+    const baseSum = visibleCols.reduce((s, v) => s + v.col.width, 0) || 1;
+    return visibleCols.map((v) => ({
+      ...v,
+      dWidth: extra > 0 ? Math.round(v.col.width + (extra * v.col.width) / baseSum) : v.col.width,
+    }));
+  });
+  const totalWidth = $derived(
+    ROW_NUM_WIDTH + displayCols.reduce((s, v) => s + v.dWidth, 0),
+  );
+  const stats = $derived(computeStats(dataset));
+
+  const inconsistentCells = $derived.by(() => {
+    const set = new Set<string>();
+    dataset.columns.forEach((col, ci) => {
+      if (col.type === 'text') return;
+      for (let ri = 0; ri < dataset.rows.length; ri++) {
+        const v = dataset.rows[ri]?.[ci] ?? '';
+        if (v.trim() === '') continue;
+        if (findInconsistentValue(col, [dataset.rows[ri]!], ci) !== null) set.add(`${ri}:${ci}`);
+      }
+    });
+    return set;
+  });
+
+  const emptyColumnIds = $derived.by(() => {
+    const ids = new Set<string>();
+    dataset.columns.forEach((col, ci) => {
+      if (dataset.rows.every((r) => (r[ci] ?? '').trim() === '')) ids.add(col.id);
+    });
+    return ids;
+  });
+
+  /* ---------------- virtualization ---------------- */
+  let scrollEl = $state<HTMLElement | null>(null);
+  $effect(() => {
+    if (!scrollEl) return;
+    const el = scrollEl;
+    containerW = el.clientWidth;
+    const ro = new ResizeObserver(() => {
+      containerW = el.clientWidth;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  const virtualizer = createVirtualizer({
+    count: viewRows.length,
+    getScrollElement: () => scrollEl,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 12,
+  });
+  $effect(() => {
+    const count = viewRows.length;
+    get(virtualizer).setOptions({
+      count,
+      getScrollElement: () => scrollEl,
+      estimateSize: () => ROW_HEIGHT,
+      overscan: 12,
+    });
+  });
+  const virtualItems = $derived($virtualizer.getVirtualItems());
+  const virtualTotal = $derived($virtualizer.getTotalSize());
+
+  /* ---------------- persistence (debounced) ---------------- */
+  $effect(() => {
+    const ds = dataset;
+    const t = setTimeout(() => onPersist(ds), 700);
+    return () => clearTimeout(t);
+  });
+
+  /* ---------------- undo ---------------- */
+  let history = $state<string[]>([]);
+  function snapshot(): string {
+    return JSON.stringify({ columns: dataset.columns, rows: dataset.rows });
+  }
+  function pushHistory() {
+    history = [...history.slice(-29), snapshot()];
+  }
+  function undo() {
+    const last = history[history.length - 1];
+    if (!last) return;
+    const parsed = JSON.parse(last) as { columns: Column[]; rows: string[][] };
+    history = history.slice(0, -1);
+    dataset = { ...dataset, columns: parsed.columns, rows: parsed.rows };
+    notify('Undone. Last change reverted.');
+  }
+  $effect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !editing) {
+        e.preventDefault();
+        undo();
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
+
+  /* ---------------- column operations ---------------- */
+  function setColumns(columns: Column[], rows: string[][] = dataset.rows) {
+    dataset = { ...dataset, columns, rows };
+  }
+
+  function renameColumn(id: string, label: string) {
+    const clean = label.trim();
+    if (!clean) return;
+    pushHistory();
+    setColumns(dataset.columns.map((c) => (c.id === id ? { ...c, label: clean } : c)));
+  }
+
+  function moveColumn(fromId: string, toId: string) {
+    if (fromId === toId) return;
+    const from = dataset.columns.findIndex((c) => c.id === fromId);
+    const to = dataset.columns.findIndex((c) => c.id === toId);
+    if (from < 0 || to < 0) return;
+    pushHistory();
+    const cols = [...dataset.columns];
+    const [moved] = cols.splice(from, 1);
+    cols.splice(to, 0, moved!);
+    const order = cols.map((c) => dataset.columns.indexOf(c));
+    const rows = dataset.rows.map((r) => order.map((oi) => r[oi] ?? ''));
+    setColumns(cols, rows);
+  }
+
+  function moveColumnBy(id: string, dir: 1 | -1) {
+    const i = dataset.columns.findIndex((c) => c.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= dataset.columns.length) return;
+    const target = dataset.columns[j]!;
+    moveColumn(id, target.id);
+  }
+
+  function removeColumn(id: string) {
+    const idx = dataset.columns.findIndex((c) => c.id === id);
+    if (idx < 0) return;
+    pushHistory();
+    const cols = dataset.columns.filter((c) => c.id !== id);
+    const rows = dataset.rows.map((r) => r.filter((_, i) => i !== idx));
+    filters = filters.filter((f) => f.columnId !== id);
+    sorts = sorts.filter((s) => s.columnId !== id);
+    setColumns(cols, rows);
+  }
+
+  function duplicateColumn(id: string) {
+    const idx = dataset.columns.findIndex((c) => c.id === id);
+    if (idx < 0) return;
+    pushHistory();
+    const src = dataset.columns[idx]!;
+    const copy: Column = { ...src, id: uid(), label: `${src.label} copy` };
+    const cols = [...dataset.columns];
+    cols.splice(idx + 1, 0, copy);
+    const rows = dataset.rows.map((r) => {
+      const nr = [...r];
+      nr.splice(idx + 1, 0, r[idx] ?? '');
+      return nr;
+    });
+    setColumns(cols, rows);
+  }
+
+  function startResize(e: MouseEvent, colId: string) {
+    e.preventDefault();
+    e.stopPropagation();
+    distribute = false;
+    const col = dataset.columns.find((c) => c.id === colId);
+    if (!col) return;
+    const startX = e.clientX;
+    const startW = col.width;
+    const onMove = (ev: MouseEvent) => {
+      const w = Math.min(520, Math.max(72, startW + (ev.clientX - startX)));
+      dataset = {
+        ...dataset,
+        columns: dataset.columns.map((c) => (c.id === colId ? { ...c, width: w } : c)),
+      };
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  /* ---------------- sorting ---------------- */
+  function toggleSort(colId: string, multi: boolean) {
+    if (!multi) {
+      const existing = sorts.find((s) => s.columnId === colId);
+      if (!existing) sorts = [{ columnId: colId, dir: 'asc' }];
+      else if (existing.dir === 'asc') sorts = [{ columnId: colId, dir: 'desc' }];
+      else sorts = [];
+      return;
+    }
+    const i = sorts.findIndex((s) => s.columnId === colId);
+    if (i < 0) sorts = [...sorts, { columnId: colId, dir: 'asc' }];
+    else if (sorts[i]!.dir === 'asc') sorts = sorts.map((s, si) => (si === i ? { ...s, dir: 'desc' as const } : s));
+    else sorts = sorts.filter((_, si) => si !== i);
+  }
+  function sortIndex(colId: string): number {
+    return sorts.findIndex((s) => s.columnId === colId);
+  }
+
+  /* ---------------- filtering ---------------- */
+  const OP_LABELS: Record<FilterOp, string> = {
+    contains: 'contains',
+    equals: 'is exactly',
+    notContains: 'does not contain',
+    gt: 'greater than',
+    gte: 'at least',
+    lt: 'less than',
+    lte: 'at most',
+    before: 'before',
+    after: 'after',
+    empty: 'is empty',
+    notEmpty: 'is not empty',
+  };
+  function opsForType(type: DataType): FilterOp[] {
+    if (type === 'number' || type === 'currency')
+      return ['contains', 'equals', 'gt', 'gte', 'lt', 'lte', 'empty', 'notEmpty'];
+    if (type === 'date') return ['before', 'after', 'equals', 'empty', 'notEmpty'];
+    if (type === 'boolean') return ['equals', 'empty', 'notEmpty'];
+    return ['contains', 'equals', 'notContains', 'empty', 'notEmpty'];
+  }
+  function defaultOp(type: DataType): FilterOp {
+    if (type === 'number' || type === 'currency') return 'gt';
+    if (type === 'date') return 'after';
+    if (type === 'boolean') return 'equals';
+    return 'contains';
+  }
+  function addFilter() {
+    const col = visibleCols[0]?.col ?? dataset.columns[0];
+    if (!col) return;
+    filters = [...filters, { columnId: col.id, op: defaultOp(col.type), value: '' }];
+    showFilters = true;
+  }
+  function updateFilter(i: number, patch: Partial<ColumnFilter>) {
+    filters = filters.map((f, fi) => (fi === i ? { ...f, ...patch } : f));
+  }
+  function columnById(id: string): Column | undefined {
+    return dataset.columns.find((c) => c.id === id);
+  }
+
+  /* ---------------- cell editing ---------------- */
+  function startEdit(row: number, col: number) {
+    editing = { row, col, value: dataset.rows[row]?.[col] ?? '' };
+  }
+  function commitEdit() {
+    if (!editing) return;
+    const { row, col, value } = editing;
+    editing = null;
+    const current = dataset.rows[row]?.[col] ?? '';
+    if (value === current) return;
+    pushHistory();
+    const rows = dataset.rows.slice();
+    const r = [...(rows[row] ?? [])];
+    r[col] = value;
+    rows[row] = r;
+    dataset = { ...dataset, rows };
+  }
+
+  /* ---------------- cleaning ---------------- */
+  function untrimmedCount(): number {
+    let n = 0;
+    for (const r of dataset.rows) for (const c of r) if (c !== c.trim()) n++;
+    return n;
+  }
+  function requestClean(kind: 'emptyRows' | 'duplicates' | 'trim' | 'names' | 'emptyCols') {
+    cleanOpen = false;
+    const specs = {
+      emptyRows: {
+        title: 'Remove empty rows',
+        message: `${formatCount(stats.emptyRows)} completely empty ${stats.emptyRows === 1 ? 'row' : 'rows'} will be removed. You can undo this afterwards.`,
+        confirmLabel: 'Remove empty rows',
+        run: () => removeEmptyRows(dataset.rows),
+      },
+      duplicates: {
+        title: 'Remove duplicate rows',
+        message: `${formatCount(stats.duplicateRows)} duplicate ${stats.duplicateRows === 1 ? 'row' : 'rows'} will be removed. The first occurrence of each row is kept. You can undo this afterwards.`,
+        confirmLabel: 'Remove duplicates',
+        run: () => removeDuplicateRows(dataset.rows),
+      },
+      trim: {
+        title: 'Trim whitespace',
+        message: `${formatCount(untrimmedCount())} cells have leading or trailing spaces. They will be trimmed. You can undo this afterwards.`,
+        confirmLabel: 'Trim whitespace',
+        run: () => trimWhitespace(dataset.rows),
+      },
+      names: {
+        title: 'Normalize column names',
+        message: 'Column names will be tidied up: extra spaces removed, blanks filled in, and duplicates given numbers (e.g. “Name (2)”).',
+        confirmLabel: 'Normalize names',
+        run: () => dataset.rows,
+      },
+      emptyCols: {
+        title: 'Remove empty columns',
+        message: `${stats.emptyColumns.length} completely empty ${stats.emptyColumns.length === 1 ? 'column' : 'columns'} (${stats.emptyColumns.join(', ')}) will be removed. You can undo this afterwards.`,
+        confirmLabel: 'Remove empty columns',
+        run: () => dataset.rows,
+      },
+    } as const;
+    const spec = specs[kind];
+    confirm = {
+      title: spec.title,
+      message: spec.message,
+      confirmLabel: spec.confirmLabel,
+      action: () => {
+        pushHistory();
+        if (kind === 'names') {
+          const labels = normalizeColumnNames(dataset.columns.map((c) => c.label));
+          dataset = {
+            ...dataset,
+            columns: dataset.columns.map((c, i) => ({ ...c, label: labels[i] ?? c.label })),
+          };
+        } else if (kind === 'emptyCols') {
+          const keepIdx = dataset.columns
+            .map((c, i) => (emptyColumnIds.has(c.id) ? -1 : i))
+            .filter((i) => i >= 0);
+          dataset = {
+            ...dataset,
+            columns: keepIdx.map((i) => dataset.columns[i]!),
+            rows: dataset.rows.map((r) => keepIdx.map((i) => r[i] ?? '')),
+          };
+          filters = [];
+          sorts = [];
+        } else {
+          dataset = { ...dataset, rows: spec.run() };
+        }
+        // Re-detect types changed by cleaning doesn't hurt; keep user overrides.
+        notify(`${spec.title} done. Use Undo (Ctrl+Z) to revert.`);
+      },
+    };
+  }
+
+  /* ---------------- export ---------------- */
+  function exportSelection(mode: 'view' | 'all'): { columns: Column[]; rows: string[][] } {
+    if (mode === 'view') {
+      const cols = visibleCols;
+      return {
+        columns: cols.map((v) => v.col),
+        rows: viewRows.map((ri) => cols.map((v) => dataset.rows[ri]?.[v.idx] ?? '')),
+      };
+    }
+    return { columns: dataset.columns, rows: dataset.rows };
+  }
+
+  async function handleExport(config: ExportConfig) {
+    exporting = true;
+    try {
+      const sel = exportSelection(config.mode);
+      if (config.format === 'xlsx') {
+        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel);
+        downloadBlob(blob, config.fileName);
+      } else {
+        const text = buildCsvString(sel.columns, sel.rows, { delimiter: config.csvDelimiter });
+        const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+        downloadBlob(blob, config.fileName);
+      }
+      exportOpen = false;
+      notify(`Exported ${config.fileName} (${formatCount(sel.rows.length)} rows).`);
+    } catch (err) {
+      console.error(err);
+      notify('Export failed. Please try again — your data has not changed.', 'error');
+    } finally {
+      exporting = false;
+    }
+  }
+
+  function typeIcon(type: DataType) {
+    if (type === 'number') return Hash;
+    if (type === 'currency') return DollarSign;
+    if (type === 'date') return Calendar;
+    if (type === 'boolean') return ToggleLeft;
+    return Type;
+  }
+
+  function clearView() {
+    search = '';
+    filters = [];
+    sorts = [];
+  }
+</script>
+
+<div class="flex h-full flex-col">
+  <!-- Toolbar -->
+  <div class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
+    <button
+      class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
+      onclick={onClose}
+      title="Start again with a new file"
+    >
+      <ChevronLeft size={17} /> New file
+    </button>
+    <div class="min-w-0">
+      <p class="max-w-44 truncate text-sm font-semibold text-fg sm:max-w-64" title={dataset.name}>{dataset.name}</p>
+      <p class="text-xs text-faint">
+        {formatCount(viewRows.length)} of {formatCount(dataset.rows.length)} rows
+      </p>
+    </div>
+
+    <div class="relative min-w-40 flex-1 sm:max-w-xs">
+      <Search size={16} class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
+      <input
+        type="search"
+        bind:value={search}
+        placeholder="Search all data…"
+        class="w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-8 text-sm text-fg placeholder:text-faint"
+        aria-label="Search all data"
+        data-testid="global-search"
+      />
+    </div>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFilters || filters.length ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showFilters = !showFilters)}
+      data-testid="filters-toggle"
+    >
+      <Filter size={15} /> Filters
+      {#if filters.length}<span class="rounded-full bg-accent px-1.5 text-xs font-bold text-accentfg">{filters.length}</span>{/if}
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showColumns ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showColumns = !showColumns)}
+      data-testid="columns-toggle"
+    >
+      <LayoutGrid size={15} /> Columns
+    </button>
+
+    <div class="relative">
+      <button
+        class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+        onclick={() => (cleanOpen = !cleanOpen)}
+        data-testid="clean-toggle"
+      >
+        <Wand2 size={15} /> Clean up <ChevronDown size={14} />
+      </button>
+      {#if cleanOpen}
+        <div class="fixed inset-0 z-30" role="presentation" onclick={() => (cleanOpen = false)}></div>
+        <div class="absolute right-0 z-40 mt-1 w-64 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
+          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyRows')}>
+            Remove empty rows <span class="text-xs text-faint">{formatCount(stats.emptyRows)}</span>
+          </button>
+          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('duplicates')}>
+            Remove duplicate rows <span class="text-xs text-faint">{formatCount(stats.duplicateRows)}</span>
+          </button>
+          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('trim')}>
+            Trim whitespace <span class="text-xs text-faint">{formatCount(untrimmedCount())}</span>
+          </button>
+          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('names')}>
+            Normalize column names
+          </button>
+          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyCols')}>
+            Remove empty columns <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <button
+      class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
+      onclick={undo}
+      disabled={history.length === 0}
+      title="Undo (Ctrl+Z)"
+      aria-label="Undo"
+    >
+      <Undo2 size={16} />
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:opacity-50"
+      onclick={() => (exportOpen = true)}
+      disabled={exporting}
+      data-testid="export-open"
+    >
+      <Download size={15} /> Export
+    </button>
+  </div>
+
+  <!-- Filters panel -->
+  {#if showFilters}
+    <div class="border-b border-line bg-surface2 px-3 py-3 sm:px-4 animate-fade-up">
+      {#if filters.length === 0}
+        <p class="text-sm text-muted">No filters yet. Add one to show only rows that match a condition — you can combine several.</p>
+      {:else}
+        <div class="flex flex-wrap items-center gap-2">
+          {#each filters as f, i (i)}
+            {@const col = columnById(f.columnId)}
+            <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 shadow-pop">
+              <select
+                class="max-w-36 rounded-md border border-line bg-surface px-1.5 py-1 text-sm text-fg"
+                value={f.columnId}
+                onchange={(e) => {
+                  const id = (e.currentTarget as HTMLSelectElement).value;
+                  const c = columnById(id);
+                  updateFilter(i, { columnId: id, op: c ? defaultOp(c.type) : 'contains', value: '' });
+                }}
+                aria-label="Filter column"
+              >
+                {#each dataset.columns as c (c.id)}
+                  <option value={c.id}>{c.label}</option>
+                {/each}
+              </select>
+              <select
+                class="rounded-md border border-line bg-surface px-1.5 py-1 text-sm text-fg"
+                value={f.op}
+                onchange={(e) => updateFilter(i, { op: (e.currentTarget as HTMLSelectElement).value as FilterOp })}
+                aria-label="Filter condition"
+              >
+                {#each opsForType(col?.type ?? 'text') as op (op)}
+                  <option value={op}>{OP_LABELS[op]}</option>
+                {/each}
+              </select>
+              {#if f.op !== 'empty' && f.op !== 'notEmpty'}
+                <input
+                  class="w-36 rounded-md border border-line bg-surface px-2 py-1 text-sm text-fg"
+                  type={col?.type === 'date' ? 'date' : col?.type === 'number' || col?.type === 'currency' ? 'number' : 'text'}
+                  step="any"
+                  bind:value={f.value}
+                  placeholder={col?.type === 'boolean' ? 'true / false' : 'Value…'}
+                  aria-label="Filter value"
+                />
+              {/if}
+              <button class="rounded-md p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label="Remove filter">
+                <X size={14} />
+              </button>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      <div class="mt-2.5 flex flex-wrap gap-2">
+        <button class="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90" onclick={addFilter}>
+          <Plus size={14} /> Add filter
+        </button>
+        {#if filters.length > 0}
+          <button class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg hover:bg-surface2" onclick={() => (filters = [])}>
+            <Eraser size={14} /> Clear all filters
+          </button>
+        {/if}
+      </div>
+    </div>
+  {/if}
+
+  <!-- Table area -->
+  <div class="relative flex min-h-0 flex-1">
+    <div class="flex min-w-0 flex-1 flex-col">
+      {#if dataset.rows.length === 0}
+        <div class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
+          <p class="text-base font-medium text-fg">This file has no data rows</p>
+          <p class="max-w-sm text-sm text-muted">It only contains a header (or is empty). Go back and choose a file with data, or add rows by editing… there are none to edit yet.</p>
+        </div>
+      {:else if viewRows.length === 0}
+        <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
+          <p class="text-base font-medium text-fg">No rows match</p>
+          <p class="max-w-sm text-sm text-muted">Your search or filters hide every row. Clear them to see the full data again.</p>
+          <button class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accentfg hover:opacity-90" onclick={clearView}>
+            Clear search & filters
+          </button>
+        </div>
+      {:else}
+        <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto" data-testid="data-table">
+          <div style="width: {totalWidth}px; min-width: 100%;">
+            <!-- Header -->
+            <div class="sticky top-0 z-20 flex border-b border-line-strong bg-surface2 shadow-[0_1px_0_0_var(--line)]">
+              <div
+                class="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-line bg-surface2 text-xs font-medium text-faint"
+                style="width: {ROW_NUM_WIDTH}px; min-width: {ROW_NUM_WIDTH}px;"
+              >
+                #
+              </div>
+              {#each displayCols as { col, dWidth } (col.id)}
+                {@const Icon = typeIcon(col.type)}
+                {@const si = sortIndex(col.id)}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="group relative shrink-0 border-r border-line select-none"
+                  style="width: {dWidth}px; min-width: {dWidth}px;"
+                  draggable={renamingId !== col.id}
+                  ondragstart={() => (dragColId = col.id)}
+                  ondragend={() => (dragColId = null)}
+                  ondragover={(e) => e.preventDefault()}
+                  ondrop={(e) => { e.preventDefault(); if (dragColId) moveColumn(dragColId, col.id); }}
+                >
+                  {#if renamingId === col.id}
+                    <input
+                      class="w-full bg-surface px-2 py-2 text-sm font-semibold text-fg outline-2 outline-accent"
+                      bind:value={renameValue}
+                      onblur={() => { renameColumn(col.id, renameValue); renamingId = null; }}
+                      onkeydown={(e) => {
+                        if (e.key === 'Enter') renameColumn(col.id, renameValue);
+                        if (e.key === 'Enter' || e.key === 'Escape') renamingId = null;
+                      }}
+                      aria-label="Rename column"
+                    />
+                  {:else}
+                    <button
+                      class="flex w-full items-center gap-1.5 px-2.5 py-2.5 text-left"
+                      onclick={(e) => toggleSort(col.id, e.shiftKey)}
+                      ondblclick={() => { renamingId = col.id; renameValue = col.label; }}
+                      title={`${col.label} — ${DATA_TYPE_LABELS[col.type]}. Click to sort, Shift+click to sort by multiple columns, double-click to rename, drag to reorder.`}
+                    >
+                      <Icon size={13} class="shrink-0 text-faint" />
+                      <span class="truncate text-sm font-semibold {col.type === 'text' ? 'text-fg' : 'text-fg'}">{col.label}</span>
+                      {#if filters.some((f) => f.columnId === col.id)}
+                        <Filter size={12} class="shrink-0 fill-accent text-accent" />
+                      {/if}
+                      {#if si >= 0}
+                        <span class="ml-auto inline-flex shrink-0 items-center gap-0.5 text-accent">
+                          {#if sorts[si]?.dir === 'asc'}<ArrowUp size={13} />{:else}<ArrowDown size={13} />{/if}
+                          {#if sorts.length > 1}<span class="text-[10px] font-bold">{si + 1}</span>{/if}
+                        </span>
+                      {/if}
+                    </button>
+                  {/if}
+                  <div
+                    class="absolute top-0 right-0 h-full w-2 cursor-col-resize hover:bg-accent/40"
+                    onmousedown={(e) => startResize(e, col.id)}
+                    role="presentation"
+                    title="Drag to resize"
+                  ></div>
+                </div>
+              {/each}
+            </div>
+
+            <!-- Virtual rows -->
+            <div class="relative" style="height: {virtualTotal}px;">
+              {#each virtualItems as vi (vi.key)}
+                {@const rowIdx = viewRows[vi.index]!}
+                {@const row = dataset.rows[rowIdx] ?? []}
+                <div
+                  class="absolute top-0 left-0 flex border-b border-line {vi.index % 2 === 1 ? 'bg-surface2/50' : 'bg-surface'}"
+                  style="transform: translateY({vi.start}px); height: {ROW_HEIGHT}px; width: {totalWidth}px;"
+                >
+                  <div
+                    class="sticky left-0 z-10 flex shrink-0 items-center justify-end border-r border-line pr-2 text-xs text-faint {vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface'}"
+                    style="width: {ROW_NUM_WIDTH}px; min-width: {ROW_NUM_WIDTH}px;"
+                  >
+                    {formatCount(rowIdx + 1)}
+                  </div>
+                  {#each displayCols as { col, idx, dWidth } (col.id)}
+                    {@const raw = row[idx] ?? ''}
+                    {@const isEditing = editing?.row === rowIdx && editing?.col === idx}
+                    <!-- svelte-ignore a11y_no_static_element_interactions -->
+                    <div
+                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''}"
+                      style="width: {dWidth}px; min-width: {dWidth}px;"
+                      title={raw}
+                      ondblclick={() => startEdit(rowIdx, idx)}
+                    >
+                      {#if isEditing && editing}
+                        <input
+                          class="cell-input"
+                          bind:value={editing.value}
+                          onblur={commitEdit}
+                          onkeydown={(e) => {
+                            if (e.key === 'Enter') commitEdit();
+                            if (e.key === 'Escape') editing = null;
+                          }}
+                          aria-label={`Edit ${col.label}`}
+                        />
+                      {:else if raw.trim() === ''}
+                        <span class="text-faint">—</span>
+                      {:else}
+                        <span class="truncate {col.type === 'number' || col.type === 'currency' ? 'tabular-nums' : ''}">
+                          {formatCell(raw, col.type, col.currencySymbol, col.percent)}
+                        </span>
+                      {/if}
+                    </div>
+                  {/each}
+                </div>
+              {/each}
+            </div>
+          </div>
+        </div>
+      {/if}
+
+      <!-- Overview / status bar -->
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-3 py-2 text-xs text-muted sm:px-4">
+        <span><strong class="font-semibold text-fg">{formatCount(viewRows.length)}</strong> shown</span>
+        <span>{formatCount(stats.totalRows)} rows · {stats.totalColumns} columns</span>
+        <span>{formatCount(stats.emptyCells)} empty cells</span>
+        {#if stats.duplicateRows > 0}<span class="text-warning">{formatCount(stats.duplicateRows)} duplicate rows</span>{/if}
+        {#if stats.emptyRows > 0}<span class="text-warning">{formatCount(stats.emptyRows)} empty rows</span>{/if}
+        {#if stats.emptyColumns.length > 0}<span class="text-warning">{stats.emptyColumns.length} empty columns</span>{/if}
+        <span class="ml-auto hidden items-center gap-2 lg:flex">
+          {#each Object.entries(DATA_TYPE_LABELS) as [t, label]}
+            {#if stats.typeCounts[t as DataType] > 0}
+              <span class="rounded-full bg-surface2 px-2 py-0.5 font-medium text-fg">{stats.typeCounts[t as DataType]} {label}</span>
+            {/if}
+          {/each}
+          {#if filters.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{filters.length} filters active</span>{/if}
+          {#if sorts.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{sorts.length} sort levels</span>{/if}
+        </span>
+      </div>
+    </div>
+
+    <!-- Columns panel -->
+    {#if showColumns}
+      <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
+        <div class="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 class="text-sm font-semibold text-fg">Columns</h2>
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label="Close columns panel">
+            <X size={16} />
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto p-2">
+          {#each dataset.columns as col, ci (col.id)}
+            {@const Icon = typeIcon(col.type)}
+            <div class="rounded-lg border border-transparent p-2 {emptyColumnIds.has(col.id) ? 'bg-warningsoft/60' : 'hover:border-line hover:bg-surface2'}">
+              <div class="flex items-center gap-1.5">
+                <button
+                  class="rounded-md p-1.5 {col.visible ? 'text-accent' : 'text-faint hover:bg-surface3'}"
+                  onclick={() => setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, visible: !c.visible } : c)))}
+                  title={col.visible ? 'Hide column' : 'Show column'}
+                  aria-label={col.visible ? `Hide ${col.label}` : `Show ${col.label}`}
+                >
+                  {#if col.visible}<Eye size={16} />{:else}<EyeOff size={16} />{/if}
+                </button>
+                <Icon size={14} class="shrink-0 text-faint" />
+                <input
+                  class="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-sm font-medium text-fg"
+                  value={col.label}
+                  onchange={(e) => renameColumn(col.id, (e.currentTarget as HTMLInputElement).value)}
+                  aria-label="Column name"
+                />
+              </div>
+              <div class="mt-1.5 flex items-center gap-1.5 pl-8">
+                <select
+                  class="rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg"
+                  value={col.type}
+                  onchange={(e) => {
+                    pushHistory();
+                    const t = (e.currentTarget as HTMLSelectElement).value as DataType;
+                    setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, type: t } : c)));
+                  }}
+                  aria-label="Column type"
+                >
+                  {#each Object.entries(DATA_TYPE_LABELS) as [t, label] (t)}
+                    <option value={t}>{label}</option>
+                  {/each}
+                </select>
+                <span class="text-[11px] text-faint">{DATA_TYPE_LABELS[col.type]}</span>
+                <span class="ml-auto flex items-center gap-0.5">
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === 0} onclick={() => moveColumnBy(col.id, -1)} title="Move left" aria-label={`Move ${col.label} left`}>‹</button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === dataset.columns.length - 1} onclick={() => moveColumnBy(col.id, 1)} title="Move right" aria-label={`Move ${col.label} right`}>›</button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => duplicateColumn(col.id)} title="Duplicate column" aria-label={`Duplicate ${col.label}`}><Copy size={13} /></button>
+                  <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => confirm = { title: 'Remove column', message: `“${col.label}” and all its values will be removed. You can undo this afterwards.`, confirmLabel: 'Remove column', action: () => removeColumn(col.id) }} title="Remove column" aria-label={`Remove ${col.label}`}><Trash2 size={13} /></button>
+                </span>
+              </div>
+              {#if emptyColumnIds.has(col.id)}
+                <p class="mt-1 pl-8 text-[11px] text-warning">This column is completely empty.</p>
+              {/if}
+            </div>
+          {/each}
+        </div>
+        <p class="border-t border-line px-4 py-2.5 text-xs text-faint">Changes are saved in this browser automatically.</p>
+      </aside>
+    {/if}
+  </div>
+</div>
+
+<Dialog
+  open={confirm !== null}
+  title={confirm?.title ?? ''}
+  confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+  danger={confirm?.title === 'Remove column'}
+  onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
+  onCancel={() => (confirm = null)}
+>
+  <p>{confirm?.message ?? ''}</p>
+</Dialog>
+
+<ExportDialog
+  open={exportOpen}
+  defaultName={dataset.name}
+  viewRows={viewRows.length}
+  totalRows={dataset.rows.length}
+  onClose={() => (exportOpen = false)}
+  onExport={handleExport}
+/>

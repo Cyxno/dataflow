@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { Download, FileSpreadsheet, FileText, X } from 'lucide-svelte';
+  import { DEFAULT_EXCEL_OPTIONS, type ExcelExportOptions } from '../lib/excel';
+  import { formatCount } from '../lib/format';
+
+  export interface ExportConfig {
+    format: 'xlsx' | 'csv';
+    mode: 'view' | 'all';
+    fileName: string;
+    excel: ExcelExportOptions;
+    csvDelimiter: string;
+  }
+
+  interface Props {
+    open: boolean;
+    defaultName: string;
+    viewRows: number;
+    totalRows: number;
+    onClose: () => void;
+    onExport: (config: ExportConfig) => void;
+  }
+  let { open, defaultName, viewRows, totalRows, onClose, onExport }: Props = $props();
+
+  let format = $state<'xlsx' | 'csv'>('xlsx');
+  let mode = $state<'view' | 'all'>('view');
+  let baseName = $state(defaultName.replace(/\.[^.]+$/, ''));
+  let excel = $state<ExcelExportOptions>({ ...DEFAULT_EXCEL_OPTIONS });
+  let csvDelimiter = $state(',');
+
+  // Reset the suggested file name each time the dialog opens.
+  let wasOpen = false;
+  $effect(() => {
+    if (open && !wasOpen) baseName = defaultName.replace(/\.[^.]+$/, '');
+    wasOpen = open;
+  });
+
+  const ext = $derived(format === 'xlsx' ? '.xlsx' : '.csv');
+  const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
+
+  function submit() {
+    onExport({ format, mode, fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`, excel: { ...excel }, csvDelimiter });
+  }
+</script>
+
+{#if open}
+  <div
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+    role="presentation"
+    onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+  >
+    <div class="w-full max-w-lg rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export">
+      <div class="flex items-center justify-between px-5 pt-4 pb-1">
+        <h2 class="text-base font-semibold text-fg">Export your spreadsheet</h2>
+        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close">
+          <X size={17} />
+        </button>
+      </div>
+
+      <div class="space-y-5 px-5 py-3 text-sm">
+        <!-- Format -->
+        <fieldset>
+          <legend class="mb-2 font-medium text-fg">File format</legend>
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xlsx' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+              <input type="radio" bind:group={format} value="xlsx" class="accent-accent" />
+              <FileSpreadsheet size={17} class="text-accent" />
+              <span><span class="block font-medium text-fg">Excel (.xlsx)</span><span class="block text-xs text-muted">Professionally formatted</span></span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'csv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+              <input type="radio" bind:group={format} value="csv" class="accent-accent" />
+              <FileText size={17} class="text-muted" />
+              <span><span class="block font-medium text-fg">CSV (.csv)</span><span class="block text-xs text-muted">Plain data, comma separated</span></span>
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- Rows -->
+        <fieldset>
+          <legend class="mb-2 font-medium text-fg">Which rows?</legend>
+          <div class="space-y-1.5">
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="radio" bind:group={mode} value="view" class="accent-accent" />
+              Current view only
+              <span class="text-xs text-muted">({formatCount(viewRows)} rows matching your search & filters; visible columns only)</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="radio" bind:group={mode} value="all" class="accent-accent" />
+              All data
+              <span class="text-xs text-muted">({formatCount(totalRows)} rows, all columns)</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <!-- File name -->
+        <label class="block">
+          <span class="mb-1 block font-medium text-fg">File name</span>
+          <div class="flex items-center gap-1">
+            <input bind:value={baseName} class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-filename" />
+            <span class="text-muted">{ext}</span>
+          </div>
+        </label>
+
+        {#if format === 'xlsx'}
+          <div class="space-y-3 rounded-lg bg-surface2 p-3">
+            <label class="block">
+              <span class="mb-1 block text-xs font-medium text-muted">Worksheet name</span>
+              <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" />
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.styledHeaders} class="h-4 w-4 accent-accent" /> Styled header row</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.bandedRows} class="h-4 w-4 accent-accent" /> Alternating row colours</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.freezeHeader} class="h-4 w-4 accent-accent" /> Freeze header row</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoFilter} class="h-4 w-4 accent-accent" /> Add filter buttons</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoWidths} class="h-4 w-4 accent-accent" /> Fit column widths</label>
+            </div>
+          </div>
+        {:else}
+          <label class="block">
+            <span class="mb-1 block font-medium text-fg">Separator</span>
+            <select bind:value={csvDelimiter} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg">
+              <option value=",">Comma ( , )</option>
+              <option value=";">Semicolon ( ; )</option>
+              <option value="\t">Tab</option>
+            </select>
+          </label>
+        {/if}
+      </div>
+
+      <div class="flex items-center justify-between px-5 py-4">
+        <span class="text-xs text-muted">{formatCount(rowCount)} rows will be exported</span>
+        <div class="flex gap-2">
+          <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>Cancel</button>
+          <button class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={submit} data-testid="export-confirm">
+            <Download size={16} /> Export
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}

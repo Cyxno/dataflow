@@ -1,0 +1,33 @@
+# syntax=docker/dockerfile:1
+
+# ---- Build stage -----------------------------------------------------
+FROM node:24-alpine AS build
+WORKDIR /app
+
+# Enable pnpm via corepack (version pinned by packageManager field / lockfile)
+RUN corepack enable
+
+# Install dependencies first for better layer caching
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+RUN pnpm install --frozen-lockfile
+
+# Build the static app
+COPY . .
+RUN pnpm build
+
+# ---- Runtime stage: static files served by nginx ---------------------
+FROM nginx:1.27-alpine
+
+# Remove the default config; ours lives in templates so $PORT can be injected
+RUN rm /etc/nginx/conf.d/default.conf
+
+COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=build /app/dist /usr/share/nginx/html
+
+ENV PORT=8080
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -qO- "http://127.0.0.1:${PORT}/healthz" >/dev/null 2>&1 || exit 1
+
+CMD ["nginx", "-g", "daemon off;"]

@@ -1,0 +1,18 @@
+# SheetSlicer — single-container deployment (e.g. on Unraid).
+#
+#   docker compose up -d
+#
+# The app is a static site: no database, no backend, no volumes needed.
+# Change the host port with SHEETSLICER_PORT (default 8080).
+
+services:
+  sheetslicer:
+    build: .
+    image: sheetslicer:latest
+    container_name: sheetslicer
+    restart: unless-stopped
+    environment:
+      # Port *inside* the container that nginx listens on.
+      PORT: "8080"
+    ports:
+      - "${SHEETSLICER_PORT:-8080}:8080"

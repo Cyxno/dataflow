@@ -1,0 +1,226 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info } from 'lucide-svelte';
+  import Home from './components/Home.svelte';
+  import ImportPreview from './components/ImportPreview.svelte';
+  import Editor from './components/Editor.svelte';
+  import { parseCsvText, splitHeader } from './lib/csv';
+  import { detectType } from './lib/data-engine';
+  import { SAMPLE_CSV } from './lib/sample';
+  import type { Column, Dataset } from './lib/types';
+  import { uid } from './lib/types';
+  import {
+    deleteProject,
+    listProjects,
+    loadProject,
+    saveProject,
+    PERSIST_CELL_CAP,
+    type RecentProject,
+  } from './lib/storage';
+
+  type View = 'home' | 'preview' | 'editor';
+
+  let view = $state<View>('home');
+  let dataset = $state<Dataset | null>(null);
+  let pendingFile = $state<{ name: string; text: string } | null>(null);
+  let recents = $state<RecentProject[]>([]);
+  let theme = $state<'light' | 'dark'>(
+    (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'light',
+  );
+  let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let warnedLarge = false;
+
+  function notify(message: string, kind: 'success' | 'error' | 'info' = 'success') {
+    toast = { message, kind };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (toast = null), 4500);
+  }
+
+  function toggleTheme() {
+    theme = theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('sheetslicer-theme', theme);
+    } catch {
+      /* storage unavailable */
+    }
+  }
+
+  async function refreshRecents() {
+    recents = await listProjects();
+  }
+  onMount(refreshRecents);
+
+  async function persist(ds: Dataset) {
+    const cells = ds.rows.length * Math.max(1, ds.columns.length);
+    const saved = await saveProject(ds);
+    if (!saved && cells > PERSIST_CELL_CAP && !warnedLarge) {
+      warnedLarge = true;
+      notify(
+        'This file is large, so it will not be kept in “Recently opened” after you close it. Export it to keep a copy.',
+        'info',
+      );
+    }
+    if (saved) void refreshRecents();
+  }
+
+  function buildDataset(labels: string[], dataRows: string[][], name: string): Dataset {
+    const columns: Column[] = labels.map((label, ci) => {
+      const detected = detectType(dataRows.map((r) => r[ci] ?? ''));
+      let width = Math.min(320, Math.max(110, label.length * 9 + 32));
+      for (let i = 0; i < dataRows.length && i < 200; i++) {
+        width = Math.max(width, Math.min(320, (dataRows[i]?.[ci] ?? '').length * 7.5 + 24));
+      }
+      return {
+        id: uid(),
+        label,
+        type: detected.type,
+        visible: true,
+        width: Math.round(width),
+        ...(detected.currencySymbol ? { currencySymbol: detected.currencySymbol } : {}),
+        ...(detected.percent ? { percent: true } : {}),
+      };
+    });
+    const width = columns.length;
+    const rows = dataRows.map((r) => {
+      const nr = [...r];
+      while (nr.length < width) nr.push('');
+      return nr.slice(0, width);
+    });
+    return { id: uid(), name, columns, rows };
+  }
+
+  async function handleFile(file: File) {
+    const isCsv =
+      /\.csv$/i.test(file.name) || /\.txt$/i.test(file.name) || file.type.includes('csv') || file.type === 'text/plain';
+    if (!isCsv) {
+      notify(`“${file.name}” does not look like a CSV file. Please choose a .csv file.`, 'error');
+      return;
+    }
+    if (file.size > 100 * 1024 * 1024) {
+      notify('That file is larger than 100 MB. SheetSlicer is built for everyday spreadsheets — try splitting the file first.', 'error');
+      return;
+    }
+    try {
+      const text = await file.text();
+      pendingFile = { name: file.name.replace(/\.csv$/i, ''), text };
+      view = 'preview';
+    } catch {
+      notify('This file could not be read. It may be corrupted or in an unsupported encoding.', 'error');
+    }
+  }
+
+  function openFromPreview(payload: { labels: string[]; dataRows: string[][] }) {
+    if (!pendingFile) return;
+    dataset = buildDataset(payload.labels, payload.dataRows, pendingFile.name);
+    view = 'editor';
+    void persist(dataset);
+    notify(`Opened ${pendingFile.name} — ${dataset.rows.length.toLocaleString()} rows ready to tidy.`);
+  }
+
+  function openSample() {
+    const parsed = parseCsvText(SAMPLE_CSV);
+    const { labels, dataRows } = splitHeader(parsed.rows, true);
+    dataset = buildDataset(labels, dataRows, 'Sample orders');
+    view = 'editor';
+    void persist(dataset);
+    notify('Sample data loaded — try sorting by Price or removing the duplicate row.');
+  }
+
+  async function openRecent(id: string) {
+    const ds = await loadProject(id);
+    if (!ds) {
+      notify('That file is no longer available on this device.', 'error');
+      void refreshRecents();
+      return;
+    }
+    dataset = ds;
+    view = 'editor';
+  }
+
+  async function removeRecent(id: string) {
+    await deleteProject(id);
+    void refreshRecents();
+    notify('Removed from recently opened on this device.', 'info');
+  }
+
+  function backHome() {
+    if (dataset) void persist(dataset);
+    view = 'home';
+    dataset = null;
+    pendingFile = null;
+    void refreshRecents();
+  }
+</script>
+
+<div class="flex h-full flex-col">
+  <header class="flex items-center gap-2.5 border-b border-line bg-surface px-4 py-2.5">
+    <button class="flex items-center gap-2.5" onclick={backHome} aria-label="SheetSlicer home">
+      <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accentfg">
+        <Table2 size={18} strokeWidth={1.9} />
+      </span>
+      <span class="text-base font-bold tracking-tight text-fg">
+        Sheet<span class="text-accent">Slicer</span>
+      </span>
+    </button>
+    <span class="ml-1 hidden text-sm text-faint sm:inline">From raw data to polished spreadsheets</span>
+    <div class="ml-auto flex items-center gap-2">
+      <span class="hidden items-center text-xs text-faint md:inline-flex">Your files stay on your device</span>
+      <button
+        class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
+        onclick={toggleTheme}
+        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+        title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+      >
+        {#if theme === 'dark'}<Sun size={16} />{:else}<Moon size={16} />{/if}
+      </button>
+    </div>
+  </header>
+
+  <main class="min-h-0 flex-1 overflow-hidden">
+    {#if view === 'home'}
+      <div class="h-full overflow-y-auto">
+        <Home
+          {recents}
+          onFile={handleFile}
+          onSample={openSample}
+          onOpenRecent={openRecent}
+          onDeleteRecent={removeRecent}
+        />
+      </div>
+    {:else if view === 'preview' && pendingFile}
+      <div class="h-full overflow-y-auto">
+        <ImportPreview
+          fileName={pendingFile.name}
+          text={pendingFile.text}
+          onOpen={openFromPreview}
+          onBack={backHome}
+        />
+      </div>
+    {:else if view === 'editor' && dataset}
+      <Editor bind:dataset onClose={backHome} onPersist={persist} {notify} />
+    {/if}
+  </main>
+</div>
+
+{#if toast}
+  <div
+    class="fixed bottom-4 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-xl border px-4 py-3 text-sm shadow-card animate-pop-in {toast.kind ===
+    'error'
+      ? 'border-danger/40 bg-dangersoft text-danger'
+      : toast.kind === 'info'
+        ? 'border-line bg-surface text-fg'
+        : 'border-success/40 bg-successsoft text-fg'}"
+    role="status"
+  >
+    {#if toast.kind === 'error'}
+      <AlertCircle size={17} class="shrink-0 text-danger" />
+    {:else if toast.kind === 'info'}
+      <Info size={17} class="shrink-0 text-accent" />
+    {:else}
+      <CheckCircle2 size={17} class="shrink-0 text-success" />
+    {/if}
+    <span>{toast.message}</span>
+  </div>
+{/if}

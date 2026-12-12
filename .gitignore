@@ -1,0 +1,10 @@
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+tests/fixtures/big.csv
+*.local
+.DS_Store
+*.log
+qa-shot.mjs
