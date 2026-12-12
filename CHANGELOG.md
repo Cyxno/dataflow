@@ -48,6 +48,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   recipe application and transform/clean operations. Row identity is
   explicit: aligned diffs only for same-shape in-place edits, opaque
   output samples for sort/filter/group/join-shaped results.
+- **Polish & full localisation** (0.4.0 Fase 7): Deutsch and Français
+  now cover all 816 UI keys at parity with English (compiler-enforced,
+  no silent English fallback for known strings); dialog focus
+  management with focus restoration, nested-Escape handling, and a
+  remaining set of hardcoded UI strings moved to the catalogues.
 
 ## [0.2.0] — 2026-12-12
 

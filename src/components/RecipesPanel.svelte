@@ -321,7 +321,7 @@
   }
 </script>
 
-<aside class="absolute top-0 right-0 z-40 flex h-full w-[26rem] max-w-[96vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('recipe.title')} data-testid="recipe-panel">
+<aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('recipe.title')} data-testid="recipe-panel">
   <div class="flex items-center justify-between border-b border-line px-4 py-3">
     <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
       <ChefHat size={16} class="text-accent" /> {t('recipe.title')}

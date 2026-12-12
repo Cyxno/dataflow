@@ -204,7 +204,7 @@
     role="presentation"
     onclick={(e) => { if (e.target === e.currentTarget && !exporting) onClose(); }}
   >
-    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export">
+    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label={t('export.exportBtn')}>
       <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">{t('export.title')}</h2>
         {#if !exporting}
@@ -287,7 +287,7 @@
                 bind:value={saveTemplateName}
                 placeholder={selectedTemplate ? selectedTemplate.name : t('export.templateNamePh')}
                 class="min-w-40 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
-                aria-label="Template name to save"
+                aria-label={t('export.templateNameAria')}
                 data-testid="export-template-name"
               />
               <button

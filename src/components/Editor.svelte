@@ -957,14 +957,14 @@
 
   function requestClean(kind: CleanOpKind) {
     const titles: Record<CleanOpKind, { title: string; confirmLabel: string }> = {
-      emptyRows: { title: 'Remove empty rows', confirmLabel: 'Remove empty rows' },
-      duplicates: { title: 'Remove duplicate rows', confirmLabel: 'Remove duplicates' },
-      trim: { title: 'Trim whitespace', confirmLabel: 'Trim whitespace' },
-      names: { title: 'Normalize column names', confirmLabel: 'Normalize names' },
-      emptyCols: { title: 'Remove empty columns', confirmLabel: 'Remove empty columns' },
+      emptyRows: { title: t('clean.emptyRows'), confirmLabel: t('clean.emptyRows') },
+      duplicates: { title: t('clean.duplicates'), confirmLabel: t('clean.removeDuplicatesBtn') },
+      trim: { title: t('clean.trim'), confirmLabel: t('clean.trim') },
+      names: { title: t('clean.names'), confirmLabel: t('clean.names') },
+      emptyCols: { title: t('clean.emptyCols'), confirmLabel: t('clean.emptyCols') },
     };
-    const t = titles[kind];
-    requestCleanOps([kind], t.title, t.confirmLabel);
+    const entry = titles[kind];
+    requestCleanOps([kind], entry.title, entry.confirmLabel);
   }
 
   /* ---------------- find & replace ---------------- */
@@ -1334,7 +1334,7 @@
             <div class="my-1 border-t border-line"></div>
             <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">{t('editor.profilesHeading')}</p>
             {#each profiles as p (p.id)}
-              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, 'Apply profile')}>
+              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, t('editor.applyProfile'))}>
                 <span class="truncate">{p.name}</span>
                 <span class="ml-2 shrink-0 text-xs text-faint">{t('editor.profileSteps', { count: p.steps.length })}</span>
               </button>
@@ -1734,7 +1734,7 @@
         {profiles}
         initialSteps={transformPreset ?? undefined}
         onClose={() => { showTransform = false; transformPreset = null; }}
-        onApplySteps={(steps, title) => requestApplySteps(steps, title, 'Apply transformations')}
+        onApplySteps={(steps, title) => requestApplySteps(steps, title, t('editor.applyTransformations'))}
         onSaveProfile={saveNewProfile}
         onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
         onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
@@ -1779,7 +1779,7 @@
 
     <!-- Columns panel -->
     {#if showColumns}
-      <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
+      <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('editor.columns')}>
         <div class="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 class="text-sm font-semibold text-fg">{t('editor.columns')}</h2>
           <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label={t('editor.closeColumnsAria')}>
@@ -1897,7 +1897,7 @@
   open={profilesOpen}
   {profiles}
   onClose={() => (profilesOpen = false)}
-  onApply={(p) => { profilesOpen = false; requestApplySteps(p.steps, p.name, 'Apply profile'); }}
+  onApply={(p) => { profilesOpen = false; requestApplySteps(p.steps, p.name, t('editor.applyProfile')); }}
   onDelete={(id) => (profiles = removeProfile(profiles, id))}
   onRename={(id, name) => (profiles = renameProfile(profiles, id, name))}
   onDuplicate={(id) => (profiles = duplicateProfile(profiles, id))}

@@ -111,6 +111,17 @@ test('split column dialog previews, applies with custom labels, one undo restore
   await page.getByTestId('preview-cancel').click();
   await expect(page.getByTestId('preview-dialog')).toHaveCount(0);
   await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+  // Fase 7 a11y: reopening moves focus into the preview dialog, and Escape
+  // closes only the preview (the split dialog underneath stays open).
+  await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  const focusInsidePreview = await page.evaluate(() =>
+    document.activeElement?.closest('[data-testid="preview-dialog"]')?.getAttribute('data-testid') ?? null,
+  );
+  expect(focusInsidePreview).toBe('preview-dialog');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('preview-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('sm-dialog')).toBeVisible();
   await page.getByTestId('sm-apply').click();
   await page.getByTestId('preview-apply').click();
   await expect(page.getByTestId('data-table').getByText('First name')).toBeVisible();
@@ -250,6 +261,31 @@ test('recipe: closing the panel without applying leaves data untouched (0.4.0 Fa
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('recipe-panel')).toHaveCount(0);
   await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('a11y/responsive: dialogs fit a mobile viewport and Escape closes them (0.4.0 Fase 7)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('dup-open').click();
+  await expect(page.getByTestId('dup-dialog')).toBeVisible();
+  const box = await page.getByTestId('dup-dialog').boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dup-dialog')).toHaveCount(0);
+});
+
+test('i18n: de/fr hero strings render from the full-parity dictionaries (0.4.0 Fase 7)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('language-select').selectOption('de');
+  await expect(page.getByText('Von Rohdaten zu fertigen Tabellen').first()).toBeVisible();
+  await page.getByTestId('language-select').selectOption('fr');
+  await expect(page.getByText('Des données brutes aux tableurs soignés').first()).toBeVisible();
+  await page.getByTestId('language-select').selectOption('nl');
+  await expect(page.getByText('Van ruwe data naar strakke spreadsheets').first()).toBeVisible();
 });
 
 test('column panel can hide a column', async ({ page }) => {

@@ -5,7 +5,7 @@
   // before/after table cannot express. Summary counts still come from the
   // shared preview core (diffDatasets removedRows), and apply remains one
   // undo step via the parent handler.
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { X } from 'lucide-svelte';
   import {
     applyDuplicateRemoval,
@@ -28,6 +28,14 @@
   let { dataset, onClose, onApply }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
+  // Focus management (Fase 7): focus into the dialog on open, restore on close.
+  let panelEl = <HTMLDivElement | null>(null);
+  onMount(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    panelEl?.focus({ preventScroll: true });
+    return () => prev?.focus?.({ preventScroll: true });
+  });
+
 
   // Initial key = first column; the dialog remounts on every open ({#if} in Editor).
   let selectedKeys = $state<string[]>(untrack(() => (dataset.columns[0] ? [dataset.columns[0].id] : [])));
@@ -104,7 +112,9 @@
   data-testid="dup-dialog"
 >
   <div
-    class="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in"
+    bind:this={panelEl}
+    tabindex="-1"
+    class="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in outline-none"
     role="dialog"
     aria-modal="true"
     aria-label={t('dup.title')}

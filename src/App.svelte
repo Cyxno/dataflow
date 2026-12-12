@@ -764,15 +764,16 @@
 
       <Dialog
         open={pendingDeleteSheetId !== null}
-        title="Delete worksheet"
-        confirmLabel="Delete worksheet"
+        title={t('editor.deleteSheetTitle')}
+        confirmLabel={t('editor.deleteSheetTitle')}
         danger={true}
         onConfirm={confirmDeleteSheet}
         onCancel={() => (pendingDeleteSheetId = null)}
       >
         <p>
-          Worksheet “{workbook.sheets.find((s) => s.id === pendingDeleteSheetId)?.name ?? ''}” and all its data will
-          be removed from this workbook. This cannot be undone.
+          {t('editor.deleteSheetMsg', {
+            name: workbook.sheets.find((s) => s.id === pendingDeleteSheetId)?.name ?? '',
+          })}
         </p>
       </Dialog>
     {/if}

@@ -1,7 +1,7 @@
 /**
  * English dictionary — the source of truth for translation keys.
- * `nl` must cover every key (enforced by `Record<TranslationKey, string>`),
- * `de`/`fr` may be partial (English fallback applies, see i18n.ts).
+ * `nl`, `de` and `fr` must cover every key (enforced by
+ * `Record<TranslationKey, TranslationValue>` since 0.4.0 Fase 7).
  * Values with `{name}` placeholders are interpolated by `t()`.
  * Pluralizable strings use `{ one, other }` with `{count}` available.
  */
@@ -922,6 +922,15 @@ export const en = {
   'preview.changedCells': { one: '{count} cell changed', other: '{count} cells changed' },
   'preview.sampleNote': 'Sample preview — totals cover all rows.',
   'preview.opaqueNote': 'Rows appear in their new order; a row-by-row comparison is not meaningful for this operation.',
+  'editor.deleteSheetTitle': 'Delete worksheet',
+  'editor.deleteSheetMsg': 'Worksheet “{name}” and all its data will be removed from this workbook. This cannot be undone.',
+  'export.templateNameAria': 'Template name to save',
+  'tabs.rename': 'Rename',
+  'tabs.deleteWorksheet': 'Delete worksheet',
+  'clean.removeDuplicatesBtn': 'Remove duplicates',
+  'editor.applyTransformations': 'Apply transformations',
+  'editor.applyProfile': 'Apply profile',
+  'panel.loadStepsTitle': 'Load steps',
 } as const;
 
 export type TranslationKey = keyof typeof en;

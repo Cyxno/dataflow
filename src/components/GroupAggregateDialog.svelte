@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { Plus, Trash2, X } from 'lucide-svelte';
   import {
     AGGREGATE_FNS,
@@ -40,6 +40,14 @@
   let { dataset, onClose, onApplyNewSheet, onApplyReplace }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
+  // Focus management (Fase 7): focus into the dialog on open, restore on close.
+  let panelEl = <HTMLDivElement | null>(null);
+  onMount(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    panelEl?.focus({ preventScroll: true });
+    return () => prev?.focus?.({ preventScroll: true });
+  });
+
   const labelOf = (id: string) => dataset.columns.find((c) => c.id === id)?.label ?? id;
   const firstNumericCol =
     untrack(() => dataset.columns.find((c) => c.type === 'number' || c.type === 'currency')?.id) ??
@@ -152,7 +160,9 @@
   data-testid="grp-dialog"
 >
   <div
-    class="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in"
+    bind:this={panelEl}
+    tabindex="-1"
+    class="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in outline-none"
     role="dialog"
     aria-modal="true"
     aria-label={t('grp.title')}

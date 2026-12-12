@@ -8,6 +8,8 @@ import {
 } from './i18n.js';
 import { en, type TranslationKey } from './locales/en.js';
 import { nl } from './locales/nl.js';
+import { de } from './locales/de.js';
+import { fr } from './locales/fr.js';
 import './locales/register-for-tests.js';
 
 describe('resolveLocale', () => {
@@ -48,14 +50,22 @@ describe('resolveLocale', () => {
 });
 
 describe('dictionaries', () => {
-  it('nl covers every English key; de/fr cover the chrome keys', () => {
+  it('nl, de and fr cover every English key (full parity since 0.4.0 Fase 7)', () => {
     const enKeys = Object.keys(en) as TranslationKey[];
-    for (const key of enKeys) {
-      expect((nl as Record<string, unknown>)[key], `nl missing ${key}`).toBeDefined();
+    for (const locale of ['nl', 'de', 'fr'] as const) {
+      for (const key of enKeys) {
+        expect(hasTranslation(locale, key), `${locale} missing ${key}`).toBe(true);
+      }
     }
-    expect(hasTranslation('de', 'common.cancel')).toBe(true);
-    expect(hasTranslation('fr', 'common.cancel')).toBe(true);
-    expect(hasTranslation('de', 'home.heroTitle')).toBe(false); // falls back to en
+  });
+
+  it('de/fr have no keys beyond the English source of truth', () => {
+    const enKeys = new Set(Object.keys(en));
+    for (const dict of [nl, de, fr]) {
+      for (const key of Object.keys(dict)) {
+        expect(enKeys.has(key), `extra key ${key}`).toBe(true);
+      }
+    }
   });
 
   it('translate interpolates params and picks plurals', () => {
@@ -65,9 +75,13 @@ describe('dictionaries', () => {
     expect(translate('nl', 'home.rows', { count: 5 })).toBe('5 rijen');
   });
 
-  it('falls back to English for untranslated de/fr keys', () => {
-    expect(translate('de', 'home.heroTitle')).toBe(en['home.heroTitle']);
-    expect(translate('fr', 'home.heroTitle')).toBe(en['home.heroTitle']);
+  it('de/fr translate real strings (no English fallback for known keys)', () => {
+    expect(translate('de', 'home.heroTitle')).toBe('Von Rohdaten zu fertigen Tabellen');
+    expect(translate('fr', 'home.heroTitle')).toBe('Des données brutes aux tableurs soignés');
     expect(translate('de', 'common.cancel')).toBe('Abbrechen');
+    expect(translate('de', 'home.rows', { count: 5 })).toBe('5 Zeilen');
+    expect(translate('fr', 'home.rows', { count: 1 })).toBe('1 ligne');
+    // Safety net: a genuinely unknown key is returned as-is rather than crashing.
+    expect(translate('de', 'no.such.key' as TranslationKey)).toBe('no.such.key');
   });
 });

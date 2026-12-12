@@ -37,7 +37,7 @@
     role="presentation"
     onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
   >
-    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Cleaning profiles">
+    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label={t('profiles.title')}>
       <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">{t('profiles.title')}</h2>
         <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>

@@ -899,4 +899,13 @@ export const nl: TranslationDict = {
   'preview.changedCells': { one: '{count} cel gewijzigd', other: '{count} cellen gewijzigd' },
   'preview.sampleNote': 'Sample-preview — totalen gelden voor alle rijen.',
   'preview.opaqueNote': 'Rijen verschijnen in hun nieuwe volgorde; een rij-voor-rij-vergelijking is niet zinvol voor deze bewerking.',
+  'editor.deleteSheetTitle': 'Werkblad verwijderen',
+  'editor.deleteSheetMsg': 'Werkblad “{name}” en alle gegevens ervan worden uit dit werkboek verwijderd. Dit kan niet ongedaan worden gemaakt.',
+  'export.templateNameAria': 'Naam van sjabloon om op te slaan',
+  'tabs.rename': 'Hernoemen',
+  'tabs.deleteWorksheet': 'Werkblad verwijderen',
+  'clean.removeDuplicatesBtn': 'Duplicaten verwijderen',
+  'editor.applyTransformations': 'Transformaties toepassen',
+  'editor.applyProfile': 'Profiel toepassen',
+  'panel.loadStepsTitle': 'Stappen laden',
 };

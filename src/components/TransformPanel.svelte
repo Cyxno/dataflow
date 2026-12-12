@@ -146,7 +146,7 @@
   }
 </script>
 
-<aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Transformations">
+<aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('panel.title')}>
   <div class="flex items-center justify-between border-b border-line px-4 py-3">
     <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
       <SlidersHorizontal size={16} class="text-accent" /> {t('panel.title')}
@@ -363,7 +363,7 @@
                     {p.name}
                   </button>
                 {/if}
-                <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => (pipeline = p.steps.map((s) => ({ ...s })))} aria-label={t('panel.loadStepsAria', { name: p.name })} title="Load steps">
+                <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => (pipeline = p.steps.map((s) => ({ ...s })))} aria-label={t('panel.loadStepsAria', { name: p.name })} title={t('panel.loadStepsTitle')}>
                   <Play size={13} />
                 </button>
                 <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => onDuplicateProfile(p.id)} aria-label={t('panel.duplicateAria', { name: p.name })} title={t('profiles.duplicateTitle')}>

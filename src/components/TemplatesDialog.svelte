@@ -36,7 +36,7 @@
     role="presentation"
     onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
   >
-    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export templates">
+    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label={t('templates.title')}>
       <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
         <h2 class="flex items-center gap-2 text-base font-semibold text-fg">
           <FileSpreadsheet size={17} class="text-accent" /> {t('templates.title')}

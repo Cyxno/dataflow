@@ -6,7 +6,8 @@
  *    (navigator.languages order, regional variants → base language,
  *    English fallback, manual override wins);
  *  - dictionary lookup with English fallback for missing keys
- *    (de/fr are partial by design — chrome only at first);
+ *    (all four locales have full parity since 0.4.0 Fase 7; the
+ *    fallback remains as a safety net, e.g. for future keys);
  *  - `{param}` interpolation and one/other plural selection.
  */
 import { en, type TranslationKey, type TranslationValue } from './locales/en.js';
@@ -87,7 +88,7 @@ function interpolate(template: string, params?: Record<string, string | number>)
 
 /**
  * Translates `key` for `locale`, falling back to English for missing
- * translations (de/fr partial coverage). Plural objects select
+ * translations (safety net — all locales have full parity). Plural objects select
  * `one` when `params.count === 1`, else `other`.
  */
 export function translate(

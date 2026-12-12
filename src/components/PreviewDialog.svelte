@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { AlertTriangle, Loader2, X } from 'lucide-svelte';
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
@@ -16,6 +17,15 @@
   let { model, loading = false, applyLabel, onCancel, onApply }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
+
+  // Focus management (Fase 7): move focus into the dialog on open and
+  // restore it to the previously focused element on close.
+  let panelEl = $state<HTMLDivElement | null>(null);
+  onMount(() => {
+    const prev = document.activeElement as HTMLElement | null;
+    panelEl?.focus({ preventScroll: true });
+    return () => prev?.focus?.({ preventScroll: true });
+  });
   const hasError = $derived(model?.warnings.some((w) => w.level === 'error') ?? false);
   const canApply = $derived(!loading && model !== null && !hasError);
   const summaryParts = $derived.by(() => {
@@ -37,11 +47,13 @@
   class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
   role="presentation"
   onclick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
-  onkeydown={(e) => e.key === 'Escape' && onCancel()}
+  onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}
   data-testid="preview-dialog"
 >
   <div
-    class="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in"
+    bind:this={panelEl}
+    tabindex="-1"
+    class="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in outline-none"
     role="dialog"
     aria-modal="true"
     aria-label={model?.title ?? t('preview.before')}
