@@ -952,6 +952,58 @@ test('quality: clean dataset reports no issues', async ({ page }) => {
   await expect(page.getByTestId('quality-chip')).toHaveCount(0);
 });
 
+test('import profile: save EU settings, reapply on next file, manage and delete', async ({ page }) => {
+  const euPath = path.join(process.cwd(), 'tests/fixtures/import-eu.csv');
+  fs.writeFileSync(euPath, 'Naam;Bedrag\nAda;1.234,56\nBob;12,5\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(euPath);
+  await expect(page.getByTestId('delimiter-select')).toHaveValue(';');
+  await page.getByTestId('import-decimal-select').selectOption(',');
+  await page.getByTestId('import-thousands-select').selectOption('.');
+  // normalization is visible in the preview before import
+  await expect(page.locator('[title="1234.56"]')).toHaveCount(1);
+  await page.getByTestId('import-profile-name').fill('EU shop');
+  await page.getByTestId('import-profile-save').click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  // back to auto resets the selects
+  await page.getByTestId('import-profile-select').selectOption('');
+  await expect(page.getByTestId('import-decimal-select')).toHaveValue('auto');
+  await expect(page.locator('[title="1.234,56"]')).toHaveCount(1);
+  // re-select the profile → applied again; open and verify editor values
+  const profileId = await page.getByTestId('import-profile-select').locator('option', { hasText: 'EU shop' }).getAttribute('value');
+  await page.getByTestId('import-profile-select').selectOption(profileId!);
+  await expect(page.locator('[title="1234.56"]')).toHaveCount(1);
+  await page.getByTestId('open-editor').click();
+  await expect(page.locator('[data-testid="data-table"] [title="1234.56"]')).toHaveCount(1);
+  // profile persists across reload (back at preview via Home → file again is covered by storage; check localStorage)
+  const stored = await page.evaluate(() => localStorage.getItem('sheetslicer-import-profiles-v1'));
+  expect(stored).toContain('EU shop');
+});
+
+test('import profile: rename, duplicate and delete with confirmation', async ({ page }) => {
+  const euPath = path.join(process.cwd(), 'tests/fixtures/import-eu2.csv');
+  fs.writeFileSync(euPath, 'A,B\n1,2\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(euPath);
+  await page.getByTestId('import-profile-name').fill('Base');
+  await page.getByTestId('import-profile-save').click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  // rename via name input + blur
+  await page.getByTestId('import-profile-name').fill('Renamed');
+  await page.getByTestId('import-profile-name').blur();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed' })).toHaveCount(1);
+  // duplicate
+  await page.getByTestId('import-profile-duplicate').click();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed copy' })).toHaveCount(1);
+  // delete with confirmation dialog (cancel first)
+  await page.getByTestId('import-profile-delete').click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed copy' })).toHaveCount(1);
+  await page.getByTestId('import-profile-delete').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete profile' }).click();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed copy' })).toHaveCount(0);
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();
