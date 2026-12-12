@@ -59,4 +59,7 @@ export const fr: Partial<TranslationDict> = {
 
   'contextmenu.freeze': 'Figer la colonne',
   'contextmenu.buttonAria': 'Menu de colonne pour {label}',
+
+  'contextmenu.freezeThrough': 'Figer jusqu’à cette colonne incluse',
+  'contextmenu.unfreeze': 'Désengeler les colonnes',
 };

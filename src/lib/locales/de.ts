@@ -59,4 +59,7 @@ export const de: Partial<TranslationDict> = {
 
   'contextmenu.freeze': 'Spalte fixieren',
   'contextmenu.buttonAria': 'Spaltenmenü für {label}',
+
+  'contextmenu.freezeThrough': 'Bis einschließlich dieser Spalte fixieren',
+  'contextmenu.unfreeze': 'Spalten lösen',
 };

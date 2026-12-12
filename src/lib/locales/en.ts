@@ -649,6 +649,9 @@ export const en = {
 
   'contextmenu.freeze': 'Freeze column',
   'contextmenu.buttonAria': 'Column menu for {label}',
+
+  'contextmenu.freezeThrough': 'Freeze through this column',
+  'contextmenu.unfreeze': 'Unfreeze columns',
 } as const;
 
 export type TranslationKey = keyof typeof en;

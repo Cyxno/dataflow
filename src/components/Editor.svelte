@@ -42,7 +42,14 @@
   import { uid } from '../lib/types';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import type { TranslationKey } from '../lib/locales/en.js';
-  import { pushHistorySnapshot, redoSnapshotStep, undoSnapshotStep, uniqueCopyLabel } from '../lib/workbook';
+  import {
+    effectiveFrozenIds,
+    freezeThroughColumn,
+    pushHistorySnapshot,
+    redoSnapshotStep,
+    undoSnapshotStep,
+    uniqueCopyLabel,
+  } from '../lib/workbook';
   import {
     applyView,
     computeStats,
@@ -103,11 +110,13 @@
     activeSheetId: string;
     onDatasetChange: (ds: Dataset) => void;
     onDropFiles: (files: File[]) => void;
+    frozenColumnIds: string[];
+    onFrozenChange: (ids: string[]) => void;
     onClose: () => void;
     onDidChange: () => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, onClose, onDidChange, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, notify }: Props =
     $props();
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
@@ -188,6 +197,21 @@
   const totalWidth = $derived(
     ROW_NUM_WIDTH + displayCols.reduce((s, v) => s + v.dWidth, 0),
   );
+  /** Frozen prefix cells: sticky left offsets from real display widths (+ row-number width). */
+  const frozenCells = $derived.by(() => {
+    const frozen = new Set(effectiveFrozenIds(dataset.columns, frozenColumnIds));
+    const map = new Map<string, { left: number; isLast: boolean }>();
+    let left = ROW_NUM_WIDTH;
+    for (const { col, dWidth } of displayCols) {
+      if (!frozen.has(col.id)) break;
+      map.set(col.id, { left, isLast: false });
+      left += dWidth;
+    }
+    const last = [...map.keys()].at(-1);
+    if (last) map.get(last)!.isLast = true;
+    return map;
+  });
+
   const stats = $derived(computeStats(dataset));
 
   const inconsistentCells = $derived.by(() => {
@@ -504,7 +528,17 @@
       }
     }
     items.push(
-      { id: 'freeze', label: `${t('contextmenu.freeze')} (${t('contextmenu.freezeSoon')})`, disabled: true },
+      {
+        id: 'freezeThrough',
+        label:
+          dataset.columns.filter((c) => c.visible).findIndex((c) => c.id === col.id) === 0
+            ? t('contextmenu.freeze')
+            : t('contextmenu.freezeThrough'),
+        action: () => onFrozenChange(freezeThroughColumn(dataset.columns, frozenColumnIds, col.id)),
+      },
+      ...(effectiveFrozenIds(dataset.columns, frozenColumnIds).length > 0
+        ? [{ id: 'unfreeze', label: t('contextmenu.unfreeze'), action: () => onFrozenChange([]) }]
+        : []),
       {
         id: 'visibility',
         label: col.visible ? t('editor.hideColumnTitle') : t('editor.showColumnTitle'),
@@ -1239,8 +1273,8 @@
                 {@const si = sortIndex(col.id)}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class="group relative shrink-0 border-r border-line select-none"
-                  style="width: {dWidth}px; min-width: {dWidth}px;"
+                  class="group relative shrink-0 border-r border-line select-none {frozenCells.has(col.id) ? 'sticky z-30 bg-surface2' : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''}"
+                  style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                   draggable={renamingId !== col.id}
                   ondragstart={() => (dragColId = col.id)}
                   ondragend={() => (dragColId = null)}
@@ -1325,8 +1359,8 @@
                     {@const isEditing = editing?.row === rowIdx && editing?.col === idx}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div
-                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
-                      style="width: {dWidth}px; min-width: {dWidth}px;"
+                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {frozenCells.has(col.id) ? 'sticky z-10' : ''} {frozenCells.has(col.id) ? (vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface') : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''} {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
+                      style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                       title={raw}
                       ondblclick={() => startEdit(rowIdx, idx)}
                     >
@@ -1465,7 +1499,7 @@
     data-testid="column-context-menu"
   >
     {#each colMenuItems as item, i (item.id)}
-      {#if item.id === 'freeze' || item.id === 'delete'}
+      {#if item.id === 'unfreeze' || item.id === 'delete'}
         <div class="my-1 border-t border-line"></div>
       {/if}
       <button

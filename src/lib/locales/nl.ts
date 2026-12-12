@@ -626,4 +626,7 @@ export const nl: TranslationDict = {
 
   'contextmenu.freeze': 'Kolom vastzetten',
   'contextmenu.buttonAria': 'Kolommenmenu voor {label}',
+
+  'contextmenu.freezeThrough': 'Vastzetten tot en met deze kolom',
+  'contextmenu.unfreeze': 'Kolommen losmaken',
 };

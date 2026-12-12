@@ -34,6 +34,7 @@
   import {
     activeSheet,
     appendDatasetsToWorkbook,
+  setWorksheetFrozenColumnIds,
     createSheetViewState,
     createWorkbook,
     moveWorksheet,
@@ -537,6 +538,13 @@
     }
   }
 
+  /** Frozen-column config change (Phase G): worksheet-level, persisted via scheduleSave. */
+  function handleFrozenChange(ids: string[]) {
+    if (!workbook || !currentSheet) return;
+    workbook = setWorksheetFrozenColumnIds(workbook, currentSheet.id, ids);
+    scheduleSave();
+  }
+
   function pickAppendFile(kind: 'csv' | 'xlsx') {
     importAppend = workbook !== null;
     if (kind === 'csv') appendCsvInput?.click();
@@ -697,6 +705,8 @@
               workbookSheets={workbook.sheets}
               activeSheetId={workbook.activeSheetId}
               onDropFiles={routeDroppedFiles}
+              frozenColumnIds={currentSheet.frozenColumnIds}
+              onFrozenChange={handleFrozenChange}
               onDatasetChange={(ds) => {
                 const wb = workbook;
                 const sheet = currentSheet;
