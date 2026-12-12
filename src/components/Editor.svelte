@@ -262,8 +262,19 @@
   function snapshot(): string {
     return JSON.stringify({ columns: dataset.columns, rows: dataset.rows });
   }
+  // Bound total retained undo text: one 500k-row snapshot is ~42 MB of
+  // JSON, so 30 uncapped snapshots could retain >1 GB (see
+  // docs/MEMORY-UNDO-0.3.md). Oldest snapshots are dropped first; the
+  // most recent one is always kept.
+  const HISTORY_CHAR_BUDGET = 64_000_000;
   function pushHistory() {
-    history = [...history.slice(-29), snapshot()];
+    let next = [...history.slice(-29), snapshot()];
+    let total = next.reduce((sum, s) => sum + s.length, 0);
+    while (next.length > 1 && total > HISTORY_CHAR_BUDGET) {
+      total -= next[0]!.length;
+      next = next.slice(1);
+    }
+    history = next;
   }
   function undo() {
     const last = history[history.length - 1];

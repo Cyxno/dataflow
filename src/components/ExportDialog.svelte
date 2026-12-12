@@ -297,12 +297,12 @@
           <legend class="mb-2 font-medium text-fg">Which rows?</legend>
           <div class="space-y-1.5">
             <label class="flex cursor-pointer items-center gap-2 text-fg">
-              <input type="radio" bind:group={mode} value="view" class="accent-accent" />
+              <input type="radio" bind:group={mode} value="view" class="accent-accent" disabled={!!selectedTemplate} />
               Current view only
               <span class="text-xs text-muted">({formatCount(viewRows)} rows matching your search & filters; visible columns only)</span>
             </label>
             <label class="flex cursor-pointer items-center gap-2 text-fg">
-              <input type="radio" bind:group={mode} value="all" class="accent-accent" />
+              <input type="radio" bind:group={mode} value="all" class="accent-accent" disabled={!!selectedTemplate} />
               All data
               <span class="text-xs text-muted">({formatCount(totalRows)} rows, all columns)</span>
             </label>
