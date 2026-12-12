@@ -407,6 +407,59 @@ test('legacy v1 project in IndexedDB migrates to a workbook and opens', async ({
   await expect(page.getByText('2 rows · 1 columns')).toBeVisible();
 });
 
+test('combine CSVs: mapping suggestions, dedupe count, new workbook', async ({ page }) => {
+  const jan = path.join(process.cwd(), 'tests/fixtures/orders-jan.csv');
+  const feb = path.join(process.cwd(), 'tests/fixtures/orders-feb.csv');
+  fs.writeFileSync(
+    jan,
+    ['Id,Employee,City', '1,Ada,Berlin', '2,Bob,Paris', '1,Ada,Berlin'].join('\n'),
+  );
+  fs.writeFileSync(
+    feb,
+    ['Stad;Medewerker;Id;Kwinting', 'Rome;Cid;3;10%', 'Paris;Bob;2;5%'].join('\n'),
+  );
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([jan, feb]);
+  await expect(page.getByText('Combine CSV files')).toBeVisible();
+  await expect(page.getByText('orders-jan.csv')).toBeVisible();
+  await expect(page.getByText('orders-feb.csv')).toBeVisible();
+
+  await page.getByTestId('merge-to-mapping').click();
+  // synonym suggestions are shown (Medewerker→Name, Stad→City), not applied silently
+  await expect(page.getByText('synonym')).toHaveCount(2);
+
+  await page.getByTestId('merge-to-options').click();
+  await page.getByRole('radio', { name: /Remove fully identical/ }).click();
+  await expect(page.getByTestId('merge-dup-count')).toContainText('2 duplicate rows will be removed');
+  await page.getByTestId('merge-commit').click();
+
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Cid', { exact: true })).toBeVisible();
+  // jan(3, one exact dup) + feb(2, Bob row aligns identical) − 2 duplicates = 3 rows
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+});
+
+test('combine CSVs from workspace appends as a new worksheet', async ({ page }) => {
+  const a = path.join(process.cwd(), 'tests/fixtures/comb-a.csv');
+  const b = path.join(process.cwd(), 'tests/fixtures/comb-b.csv');
+  fs.writeFileSync(a, ['Id,Val', '1,x'].join('\n'));
+  fs.writeFileSync(b, ['Val,Id', 'y,2'].join('\n'));
+
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(1);
+  await page.getByTestId('sheet-add').click();
+  await page.getByTestId('sheet-combine-csv').click();
+  await page.getByTestId('combine-workspace-input').setInputFiles([a, b]);
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByText('y', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 of 2 rows')).toBeVisible();
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();
