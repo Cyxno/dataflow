@@ -5,36 +5,83 @@
   import ImportPreview from './components/ImportPreview.svelte';
   import XlsxPreview from './components/XlsxPreview.svelte';
   import Editor from './components/Editor.svelte';
-  import { parseCsvText, splitHeader } from './lib/csv';
+  import SheetTabs from './components/SheetTabs.svelte';
+  import Dialog from './components/Dialog.svelte';
+  import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
+  import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
   import {
     listXlsxSheets,
     parseXlsxSheet,
+    parseXlsxWorkbook,
     XlsxImportError,
     type XlsxSheetInfo,
   } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
   import { SAMPLE_CSV } from './lib/sample';
-  import type { Column, Dataset } from './lib/types';
+  import type { Column, Dataset, SheetViewState, Workbook } from './lib/types';
   import { uid } from './lib/types';
   import {
-    deleteProject,
-    listProjects,
-    loadProject,
-    saveProject,
+    activeSheet,
+    appendDatasetsToWorkbook,
+    createSheetViewState,
+    createWorkbook,
+    moveWorksheet,
+    removeWorksheet,
+    renameWorksheet,
+    replaceSheetDataset,
+    workbookCellCount,
+    workbookFromDataset,
+    worksheetsFromDatasets,
+  } from './lib/workbook';
+  import {
+    deleteWorkbook,
+    listWorkbooks,
+    loadWorkbook,
+    saveWorkbook,
     PERSIST_CELL_CAP,
-    type RecentProject,
+    type RecentWorkbook,
   } from './lib/storage';
 
-  type View = 'home' | 'preview' | 'xlsx-preview' | 'editor';
+  type View = 'home' | 'preview' | 'xlsx-preview' | 'merge' | 'editor';
+
+  interface MergeFileState extends MergeWizardSource {
+    text: string;
+  }
 
   let view = $state<View>('home');
-  let dataset = $state<Dataset | null>(null);
+  let workbook = $state<Workbook | null>(null);
+  /** Per-sheet editor view state (search/filters/sorts/undo history), keyed by sheet id. */
+  let viewStates = $state<Record<string, SheetViewState>>({});
   let pendingFile = $state<{ name: string; text: string } | null>(null);
   let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
-  let recents = $state<RecentProject[]>([]);
+  let recents = $state<RecentWorkbook[]>([]);
+
+  const currentSheet = $derived(workbook ? activeSheet(workbook) : undefined);
+  const currentViewState = $derived(
+    workbook && currentSheet ? (viewStates[currentSheet.id] ?? createSheetViewState()) : undefined,
+  );
+
+  function ensureViewState(sheetId: string): SheetViewState {
+    viewStates[sheetId] ??= createSheetViewState();
+    return viewStates[sheetId];
+  }
+
+  function openWorkbook(wb: Workbook) {
+    workbook = wb;
+    for (const sheet of wb.sheets) ensureViewState(sheet.id);
+    view = 'editor';
+  }
   let theme = $state<'light' | 'dark'>(
     (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'light',
   );
+  /** When true, the next import appends sheets to the current workbook instead of replacing it. */
+  let importAppend = $state(false);
+  let pendingDeleteSheetId = $state<string | null>(null);
+  let appendCsvInput = $state<HTMLInputElement | null>(null);
+  let appendXlsxInput = $state<HTMLInputElement | null>(null);
+  let combineWorkspaceInput = $state<HTMLInputElement | null>(null);
+  let mergeSources = $state<MergeFileState[]>([]);
+  let mergeParsingLabel = $state<string | null>(null);
   let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedLarge = false;
@@ -56,13 +103,14 @@
   }
 
   async function refreshRecents() {
-    recents = await listProjects();
+    recents = await listWorkbooks();
   }
   onMount(refreshRecents);
 
-  async function persist(ds: Dataset) {
-    const cells = ds.rows.length * Math.max(1, ds.columns.length);
-    const saved = await saveProject(ds);
+  async function persistWorkbook() {
+    if (!workbook) return;
+    const cells = workbookCellCount(workbook);
+    const saved = await saveWorkbook(workbook);
     if (!saved && cells > PERSIST_CELL_CAP && !warnedLarge) {
       warnedLarge = true;
       notify(
@@ -91,15 +139,22 @@
       };
     });
     const width = columns.length;
-    const rows = dataRows.map((r) => {
-      const nr = [...r];
-      while (nr.length < width) nr.push('');
-      return nr.slice(0, width);
-    });
+    // Memory optimization (Phase E): when every row already matches the
+    // column count (the common case — CSV/XLSX parsers and the merge
+    // builder all produce uniform rows), reuse the row arrays instead
+    // of copying the whole dataset again.
+    const rows = dataRows.every((r) => r.length === width)
+      ? dataRows
+      : dataRows.map((r) => {
+          const nr = [...r];
+          while (nr.length < width) nr.push('');
+          return nr.slice(0, width);
+        });
     return { id: uid(), name, columns, rows };
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, opts: { append?: boolean } = {}) {
+    importAppend = !!opts.append && workbook !== null;
     const isXlsx = /\.(xlsx|xlsm)$/i.test(file.name);
     const isLegacyXls = /\.xls$/i.test(file.name) && !isXlsx;
     const isCsv =
@@ -135,11 +190,60 @@
     }
   }
 
-  function openFromRows(name: string, payload: { labels: string[]; dataRows: string[][] }) {
-    dataset = buildDataset(payload.labels, payload.dataRows, name);
-    view = 'editor';
-    void persist(dataset);
-    notify(`Opened ${name} — ${dataset.rows.length.toLocaleString()} rows ready to tidy.`);
+  function openFromRows(
+    name: string,
+    payload: { labels: string[]; dataRows: string[][] },
+    sheetName?: string,
+  ) {
+    const ds = buildDataset(payload.labels, payload.dataRows, name);
+    if (importAppend && workbook) {
+      const wb = appendDatasetsToWorkbook(workbook, [{ name: sheetName ?? name, dataset: ds }]);
+      importAppend = false;
+      openWorkbook(wb);
+      void persistWorkbook();
+      notify(`Added sheet — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+      return;
+    }
+    openWorkbook(workbookFromDataset(name, ds, sheetName));
+    void persistWorkbook();
+    notify(`Opened ${name} — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+  }
+
+  function openAllFromXlsxPreview(payload: {
+    sheets: { sheetName: string; labels: string[]; dataRows: string[][] }[];
+    failedSheets: string[];
+  }) {
+    if (!pendingXlsx || payload.sheets.length === 0) return;
+    const entries = payload.sheets.map((s) => ({
+      name: s.sheetName,
+      dataset: buildDataset(s.labels, s.dataRows, pendingXlsx!.name),
+    }));
+    const failedNote =
+      payload.failedSheets.length > 0
+        ? ` (${payload.failedSheets.length} worksheet${payload.failedSheets.length === 1 ? '' : 's'} could not be read and ${payload.failedSheets.length === 1 ? 'was' : 'were'} skipped.)`
+        : '';
+    if (importAppend && workbook) {
+      const wb = appendDatasetsToWorkbook(workbook, entries);
+      importAppend = false;
+      openWorkbook(wb);
+      void persistWorkbook();
+      notify(`Added ${entries.length} worksheet${entries.length === 1 ? '' : 's'} to ${workbook.name}.${failedNote}`);
+      return;
+    }
+    const wb = createWorkbook(pendingXlsx.name, worksheetsFromDatasets(entries));
+    openWorkbook(wb);
+    void persistWorkbook();
+    notify(
+      `Opened ${pendingXlsx.name} — ${entries.length} worksheet${entries.length === 1 ? '' : 's'}.${failedNote}`,
+    );
+  }
+
+  async function loadAllXlsxSheets(
+    onProgress: (done: number, total: number, currentName: string) => void,
+  ) {
+    if (!pendingXlsx) throw new Error('No workbook loaded.');
+    await new Promise<void>((r) => setTimeout(r, 0));
+    return parseXlsxWorkbook(pendingXlsx.data, { onProgress });
   }
 
   function openFromPreview(payload: { labels: string[]; dataRows: string[][] }) {
@@ -147,9 +251,9 @@
     openFromRows(pendingFile.name, payload);
   }
 
-  function openFromXlsxPreview(payload: { labels: string[]; dataRows: string[][] }) {
+  function openFromXlsxPreview(payload: { labels: string[]; dataRows: string[][]; sheetName: string }) {
     if (!pendingXlsx) return;
-    openFromRows(pendingXlsx.name, payload);
+    openFromRows(pendingXlsx.name, payload, payload.sheetName);
   }
 
   async function loadXlsxSheet(target: string) {
@@ -162,36 +266,175 @@
   function openSample() {
     const parsed = parseCsvText(SAMPLE_CSV);
     const { labels, dataRows } = splitHeader(parsed.rows, true);
-    dataset = buildDataset(labels, dataRows, 'Sample orders');
-    view = 'editor';
-    void persist(dataset);
+    const ds = buildDataset(labels, dataRows, 'Sample orders');
+    openWorkbook(workbookFromDataset('Sample orders', ds));
+    void persistWorkbook();
     notify('Sample data loaded — try sorting by Price or removing the duplicate row.');
   }
 
   async function openRecent(id: string) {
-    const ds = await loadProject(id);
-    if (!ds) {
+    const wb = await loadWorkbook(id);
+    if (!wb) {
       notify('That file is no longer available on this device.', 'error');
       void refreshRecents();
       return;
     }
-    dataset = ds;
-    view = 'editor';
+    openWorkbook(wb);
   }
 
   async function removeRecent(id: string) {
-    await deleteProject(id);
+    await deleteWorkbook(id);
     void refreshRecents();
     notify('Removed from recently opened on this device.', 'info');
   }
 
   function backHome() {
-    if (dataset) void persist(dataset);
+    if (workbook) void persistWorkbook();
     view = 'home';
-    dataset = null;
+    workbook = null;
     pendingFile = null;
     pendingXlsx = null;
+    importAppend = false;
     void refreshRecents();
+  }
+
+  /* ---------------- worksheet management ---------------- */
+  function selectSheet(id: string) {
+    if (!workbook || workbook.activeSheetId === id) return;
+    ensureViewState(id);
+    workbook = { ...workbook, activeSheetId: id, updatedAt: Date.now() };
+    void persistWorkbook();
+  }
+
+  function renameSheet(id: string, name: string) {
+    if (!workbook) return;
+    workbook = renameWorksheet(workbook, id, name);
+    void persistWorkbook();
+  }
+
+  function moveSheet(id: string, toIndex: number) {
+    if (!workbook) return;
+    workbook = moveWorksheet(workbook, id, toIndex);
+    void persistWorkbook();
+  }
+
+  function confirmDeleteSheet() {
+    if (!workbook || !pendingDeleteSheetId) return;
+    const id = pendingDeleteSheetId;
+    const sheet = workbook.sheets.find((s) => s.id === id);
+    workbook = removeWorksheet(workbook, id);
+    delete viewStates[id];
+    pendingDeleteSheetId = null;
+    void persistWorkbook();
+    notify(`Deleted worksheet “${sheet?.name ?? ''}”.`, 'info');
+  }
+
+  function addBlankSheet() {
+    if (!workbook) return;
+    const ds: Dataset = {
+      id: uid(),
+      name: 'Sheet',
+      columns: [{ id: uid(), label: 'Column 1', type: 'text', visible: true, width: 180 }],
+      rows: [],
+    };
+    const wb = appendDatasetsToWorkbook(workbook, [{ name: 'Sheet', dataset: ds }]);
+    openWorkbook(wb);
+    void persistWorkbook();
+    notify('Blank worksheet added. Use “+ Sheet” → From CSV/Excel to fill it, or open a file from Home.', 'info');
+  }
+
+  /* ---------------- CSV combine (Phase D) ---------------- */
+  function parseMergeSource(id: string, name: string, text: string, delimiter?: string, hasHeaderOverride?: boolean): MergeFileState {
+    const parsed = parseCsvText(text, delimiter ? { delimiter } : {});
+    const hasHeader = hasHeaderOverride ?? guessHasHeader(parsed.rows);
+    const { labels, dataRows } = splitHeader(parsed.rows, hasHeader);
+    return {
+      id,
+      name,
+      text,
+      delimiter: parsed.delimiter,
+      hasHeader,
+      labels,
+      rows: dataRows,
+      included: true,
+    };
+  }
+
+  async function openMergeWizard(files: File[]) {
+    const csvFiles = files.filter(
+      (f) => /\.csv$/i.test(f.name) || /\.txt$/i.test(f.name) || f.type.includes('csv') || f.type === 'text/plain',
+    );
+    const skipped = files.length - csvFiles.length;
+    if (skipped > 0) {
+      notify(`${skipped} file${skipped === 1 ? '' : 's'} skipped — combining works with CSV files.`, 'info');
+    }
+    if (csvFiles.length === 0) return;
+    if (csvFiles.length === 1 && mergeSources.length === 0 && !workbook) {
+      // A single file dropped for combining: still open the wizard so the
+      // user can add more files there.
+    }
+    for (const file of csvFiles) {
+      mergeParsingLabel = file.name;
+      try {
+        const text = await file.text();
+        const baseName = file.name.replace(/\.(csv|txt)$/i, '');
+        mergeSources = [...mergeSources, parseMergeSource(uid(), baseName, text)];
+      } catch {
+        notify(`“${file.name}” could not be read and was skipped.`, 'error');
+      }
+      // Yield between files so large multi-file sets don't freeze the UI.
+      await new Promise<void>((r) => setTimeout(r, 0));
+    }
+    mergeParsingLabel = null;
+    view = 'merge';
+  }
+
+  function reparseMergeSource(id: string, opts: { delimiter: string; hasHeader: boolean }) {
+    mergeSources = mergeSources.map((s) =>
+      s.id === id ? parseMergeSource(s.id, s.name, s.text, opts.delimiter, opts.hasHeader) : s,
+    );
+  }
+
+  function cancelMerge() {
+    mergeSources = [];
+    view = workbook ? 'editor' : 'home';
+  }
+
+  function commitMerge(payload: MergeCommitPayload) {
+    const ds = buildDataset(payload.result.labels, payload.result.rows, payload.name);
+    const dupNote =
+      payload.result.duplicatesRemoved > 0
+        ? ` Removed ${payload.result.duplicatesRemoved.toLocaleString()} duplicate rows.`
+        : '';
+    const warnNote =
+      payload.result.typeWarnings.length > 0
+        ? ` ${payload.result.typeWarnings.length} column type warning${payload.result.typeWarnings.length === 1 ? '' : 's'} (values kept as-is).`
+        : '';
+    mergeSources = [];
+    if (payload.appendToWorkbook && workbook) {
+      const wb = appendDatasetsToWorkbook(workbook, [{ name: payload.name, dataset: ds }]);
+      openWorkbook(wb);
+      void persistWorkbook();
+      notify(`Combined sheet added — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+    } else {
+      openWorkbook(workbookFromDataset(payload.name, ds, payload.name));
+      void persistWorkbook();
+      notify(`Created ${payload.name} — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+    }
+  }
+
+  function pickAppendFile(kind: 'csv' | 'xlsx') {
+    importAppend = workbook !== null;
+    if (kind === 'csv') appendCsvInput?.click();
+    else appendXlsxInput?.click();
+  }
+
+  function appendFilePicked(e: Event, kind: 'csv' | 'xlsx') {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (file) void handleFile(file, { append: true });
+    void kind;
   }
 </script>
 
@@ -225,6 +468,7 @@
         <Home
           {recents}
           onFile={handleFile}
+          onCombineFiles={(files) => void openMergeWizard(files)}
           onSample={openSample}
           onOpenRecent={openRecent}
           onDeleteRecent={removeRecent}
@@ -245,12 +489,104 @@
           fileName={pendingXlsx.name}
           sheets={pendingXlsx.sheets}
           loadSheet={loadXlsxSheet}
-          onOpen={openFromXlsxPreview}
+          loadAllSheets={loadAllXlsxSheets}
+          onOpenSingle={openFromXlsxPreview}
+          onOpenAll={openAllFromXlsxPreview}
           onBack={backHome}
         />
       </div>
-    {:else if view === 'editor' && dataset}
-      <Editor bind:dataset onClose={backHome} onPersist={persist} {notify} />
+    {:else if view === 'merge'}
+      <div class="h-full overflow-y-auto">
+        <MergeWizard
+          sources={mergeSources}
+          canAppendToWorkbook={workbook !== null}
+          parsingLabel={mergeParsingLabel}
+          onReparse={reparseMergeSource}
+          onToggleIncluded={(id, included) => {
+            mergeSources = mergeSources.map((s) => (s.id === id ? { ...s, included } : s));
+          }}
+          onRemove={(id) => (mergeSources = mergeSources.filter((s) => s.id !== id))}
+          onAddFiles={(files) => void openMergeWizard(files)}
+          onCommit={commitMerge}
+          onCancel={cancelMerge}
+        />
+      </div>
+    {:else if view === 'editor' && workbook && currentSheet && currentViewState}
+      <div class="flex h-full flex-col">
+        <SheetTabs
+          sheets={workbook.sheets}
+          activeId={workbook.activeSheetId}
+          onSelect={selectSheet}
+          onRename={renameSheet}
+          onDelete={(id) => (pendingDeleteSheetId = id)}
+          onMove={moveSheet}
+          onAddBlank={addBlankSheet}
+          onAddFromCsv={() => pickAppendFile('csv')}
+          onAddFromExcel={() => pickAppendFile('xlsx')}
+          onCombineCsv={() => combineWorkspaceInput?.click()}
+        />
+        <div class="min-h-0 flex-1">
+          {#key currentSheet.id}
+            <Editor
+              dataset={currentSheet.dataset}
+              viewState={currentViewState}
+              workbookSheets={workbook.sheets}
+              activeSheetId={workbook.activeSheetId}
+              onDatasetChange={(ds) => {
+                const wb = workbook;
+                const sheet = currentSheet;
+                if (wb && sheet) workbook = replaceSheetDataset(wb, sheet.id, ds);
+              }}
+              onClose={backHome}
+              onDidChange={persistWorkbook}
+              {notify}
+            />
+          {/key}
+        </div>
+        <input
+          bind:this={appendCsvInput}
+          type="file"
+          accept=".csv,.txt,text/csv,text/plain"
+          class="hidden"
+          onchange={(e) => appendFilePicked(e, 'csv')}
+          data-testid="append-csv-input"
+        />
+        <input
+          bind:this={appendXlsxInput}
+          type="file"
+          accept=".xlsx,.xlsm"
+          class="hidden"
+          onchange={(e) => appendFilePicked(e, 'xlsx')}
+          data-testid="append-xlsx-input"
+        />
+        <input
+          bind:this={combineWorkspaceInput}
+          type="file"
+          accept=".csv,.txt,text/csv,text/plain"
+          multiple
+          class="hidden"
+          onchange={(e) => {
+            const files = Array.from((e.currentTarget as HTMLInputElement).files ?? []);
+            (e.currentTarget as HTMLInputElement).value = '';
+            if (files.length) void openMergeWizard(files);
+          }}
+          data-testid="combine-workspace-input"
+        />
+      </div>
+
+      <Dialog
+        open={pendingDeleteSheetId !== null}
+        title="Delete worksheet"
+        confirmLabel="Delete worksheet"
+        danger={true}
+        onConfirm={confirmDeleteSheet}
+        onCancel={() => (pendingDeleteSheetId = null)}
+      >
+        <p>
+          Worksheet “{workbook.sheets.find((s) => s.id === pendingDeleteSheetId)?.name ?? ''}” and all its data will
+          be removed from this workbook. This cannot be undone.
+        </p>
+      </Dialog>
     {/if}
   </main>
 </div>

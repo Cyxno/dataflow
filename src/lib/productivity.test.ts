@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { findCells, replaceInCell } from './data-engine.js';
 import { addPreset, createPreset, loadPresets, removePreset } from './presets.js';
-import { addProfile, createProfile, loadProfiles, removeProfile } from './profiles.js';
+import {
+  addProfile,
+  createProfile,
+  duplicateProfile,
+  loadProfiles,
+  removeProfile,
+  renameProfile,
+} from './profiles.js';
 
 // Minimal localStorage stub for Node test env.
 const store = new Map<string, string>();
@@ -58,17 +65,53 @@ describe('filter presets', () => {
   });
 });
 
-describe('cleaning profiles', () => {
-  it('round-trips, dedupes ops and validates kinds', () => {
-    const profile = createProfile('Weekly tidy', ['trim', 'emptyRows', 'trim']);
-    expect(profile.ops).toEqual(['trim', 'emptyRows']);
+describe('cleaning profiles (v2 steps + v1 migration)', () => {
+  it('round-trips transformation steps', () => {
+    const profile = createProfile('Weekly tidy', [
+      { kind: 'trimWhitespace' },
+      { kind: 'upperCase', columnId: 'c1' },
+    ]);
     addProfile([], profile);
-    expect(loadProfiles()).toHaveLength(1);
+    const loaded = loadProfiles();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]!.steps).toEqual([
+      { kind: 'trimWhitespace' },
+      { kind: 'upperCase', columnId: 'c1' },
+    ]);
+  });
+
+  it('migrates v1 profiles (bare op strings) to steps', () => {
+    store.set(
+      'sheetslicer-cleaning-profiles-v1',
+      JSON.stringify([
+        { id: 'old-1', name: 'Legacy tidy', ops: ['trim', 'emptyRows', 'names'], createdAt: 42 },
+      ]),
+    );
+    const loaded = loadProfiles();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]!.steps).toEqual([
+      { kind: 'trimWhitespace' },
+      { kind: 'removeEmptyRows' },
+      { kind: 'normalizeColumnNames' },
+    ]);
+    expect(loaded[0]!.createdAt).toBe(42);
+  });
+
+  it('skips corrupt profiles and supports rename/duplicate/delete', () => {
     store.set(
       'sheetslicer-cleaning-profiles-v1',
       JSON.stringify([{ id: 'x', name: 'Bad', ops: ['evilOp'], createdAt: 1 }]),
     );
     expect(loadProfiles()).toEqual([]);
-    expect(removeProfile(loadProfiles(), profile.id)).toEqual([]);
+
+    const profile = createProfile('P1', [{ kind: 'removeEmptyRows' }]);
+    const withOne = addProfile([], profile);
+    const renamed = renameProfile(withOne, profile.id, 'Renamed');
+    expect(renamed[0]!.name).toBe('Renamed');
+    const dup = duplicateProfile(renamed, profile.id);
+    expect(dup).toHaveLength(2);
+    expect(dup[0]!.name).toBe('Renamed copy');
+    expect(dup[0]!.id).not.toBe(profile.id);
+    expect(removeProfile(dup, dup[0]!.id)).toHaveLength(1);
   });
 });

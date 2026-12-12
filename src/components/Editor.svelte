@@ -1,5 +1,6 @@
 <script lang="ts">
   import { get } from 'svelte/store';
+  import { untrack } from 'svelte';
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import {
     ArrowDown,
@@ -18,6 +19,7 @@
     Plus,
     Replace,
     Search,
+    SlidersHorizontal,
     ToggleLeft,
     Trash2,
     Type,
@@ -32,6 +34,7 @@
     DataType,
     Dataset,
     FilterOp,
+    SheetViewState,
     SortSpec,
   } from '../lib/types';
   import { DATA_TYPE_LABELS, uid } from '../lib/types';
@@ -39,29 +42,39 @@
     applyView,
     computeStats,
     findCells,
-    normalizeColumnNames,
     parseBoolean,
     parseDate,
     parseNumber,
-    removeDuplicateRows,
-    removeEmptyRows,
     replaceInCell,
-    trimWhitespace,
     type CellRef,
   } from '../lib/data-engine';
   import { addPreset, createPreset, loadPresets, removePreset, type FilterPreset } from '../lib/presets';
   import {
     addProfile,
     CLEAN_OP_LABELS,
+    cleanOpToStep,
     createProfile,
+    duplicateProfile,
     loadProfiles,
     removeProfile,
+    renameProfile,
     type CleanOpKind,
     type CleaningProfile,
   } from '../lib/profiles';
+  import { applyTransformSequence, describeTransform, type TransformStep } from '../lib/transform';
+  import {
+    duplicateExportTemplate,
+    loadExportTemplates,
+    removeExportTemplate,
+    renameExportTemplate,
+    resolveExportTemplate,
+    saveExportTemplate,
+    templateSheetsToExport,
+    type ExportTemplate,
+  } from '../lib/export-templates';
   import { buildCsvString } from '../lib/csv';
   import {
-    buildXlsxBlob,
+    buildXlsxWorkbookBlob,
     cancelXlsxExport,
     downloadBlob,
     ExportCancelledError,
@@ -72,30 +85,56 @@
   import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
   import FindReplace from './FindReplace.svelte';
   import ProfilesDialog from './ProfilesDialog.svelte';
+  import TransformPanel from './TransformPanel.svelte';
+  import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
     dataset: Dataset;
+    /** Per-sheet view state owned by the parent (survives sheet switches). */
+    viewState: SheetViewState;
+    /** All worksheets in the workbook (for multi-sheet export). */
+    workbookSheets: { id: string; name: string; dataset: Dataset }[];
+    activeSheetId: string;
+    onDatasetChange: (ds: Dataset) => void;
     onClose: () => void;
-    onPersist: (ds: Dataset) => void;
+    onDidChange: () => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset = $bindable(), onClose, onPersist, notify }: Props = $props();
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onClose, onDidChange, notify }: Props =
+    $props();
+
+  /** All dataset mutations go through here so the parent workbook stays in sync. */
+  function setDataset(ds: Dataset) {
+    onDatasetChange(ds);
+  }
 
   const ROW_HEIGHT = 38;
   const ROW_NUM_WIDTH = 52;
 
-  /* ---------------- view state ---------------- */
-  let search = $state('');
-  let filters = $state<ColumnFilter[]>([]);
-  let sorts = $state<SortSpec[]>([]);
+  /* ---------------- view state (mirrors the parent-owned SheetViewState) ---------------- */
+  let search = $state(viewState.search);
+  let filters = $state<ColumnFilter[]>(viewState.filters);
+  let sorts = $state<SortSpec[]>(viewState.sorts);
+  // Keep the parent's per-sheet state current on every change (undo history included).
+  $effect(() => {
+    viewState.search = search;
+    viewState.filters = filters;
+    viewState.sorts = sorts;
+    viewState.history = history;
+    viewState.scrollRowIndex = scrollRowIndex;
+  });
   let showFilters = $state(false);
   let showColumns = $state(false);
   let showFindReplace = $state(false);
+  let showTransform = $state(false);
   let highlight = $state<CellRef | null>(null);
   let presets = $state<FilterPreset[]>(loadPresets());
   let presetName = $state('');
   let selectedPresetId = $state('');
   let profiles = $state<CleaningProfile[]>(loadProfiles());
+  let exportTemplates = $state<ExportTemplate[]>(loadExportTemplates());
+  let templatesOpen = $state(false);
+  let exportTemplateId = $state<string | null>(null);
   let profilesOpen = $state(false);
   let cleanOpen = $state(false);
   let exportOpen = $state(false);
@@ -199,27 +238,50 @@
   const virtualItems = $derived($virtualizer.getVirtualItems());
   const virtualTotal = $derived($virtualizer.getTotalSize());
 
-  /* ---------------- persistence (debounced) ---------------- */
+  /* ---------------- persistence (debounced; parent owns the workbook) ---------------- */
   $effect(() => {
-    const ds = dataset;
-    const t = setTimeout(() => onPersist(ds), 700);
+    void dataset;
+    const t = setTimeout(() => onDidChange(), 700);
     return () => clearTimeout(t);
   });
 
-  /* ---------------- undo ---------------- */
-  let history = $state<string[]>([]);
+  /* ---------------- per-sheet scroll position ---------------- */
+  let scrollRowIndex = $state(viewState.scrollRowIndex);
+  $effect(() => {
+    const first = virtualItems[0]?.index;
+    if (first !== undefined && first !== scrollRowIndex) scrollRowIndex = first;
+  });
+  // Restore scroll position once, when this sheet mounts with a saved position.
+  $effect(() => {
+    const target = untrack(() => scrollRowIndex);
+    if (target > 0) get(virtualizer).scrollToIndex(target, { align: 'start' });
+  });
+
+  /* ---------------- undo (per-sheet history lives in viewState) ---------------- */
+  let history = $state<string[]>(viewState.history);
   function snapshot(): string {
     return JSON.stringify({ columns: dataset.columns, rows: dataset.rows });
   }
+  // Bound total retained undo text: one 500k-row snapshot is ~42 MB of
+  // JSON, so 30 uncapped snapshots could retain >1 GB (see
+  // docs/MEMORY-UNDO-0.3.md). Oldest snapshots are dropped first; the
+  // most recent one is always kept.
+  const HISTORY_CHAR_BUDGET = 64_000_000;
   function pushHistory() {
-    history = [...history.slice(-29), snapshot()];
+    let next = [...history.slice(-29), snapshot()];
+    let total = next.reduce((sum, s) => sum + s.length, 0);
+    while (next.length > 1 && total > HISTORY_CHAR_BUDGET) {
+      total -= next[0]!.length;
+      next = next.slice(1);
+    }
+    history = next;
   }
   function undo() {
     const last = history[history.length - 1];
     if (!last) return;
     const parsed = JSON.parse(last) as { columns: Column[]; rows: string[][] };
     history = history.slice(0, -1);
-    dataset = { ...dataset, columns: parsed.columns, rows: parsed.rows };
+    setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
     notify('Undone. Last change reverted.');
   }
   $effect(() => {
@@ -235,7 +297,7 @@
 
   /* ---------------- column operations ---------------- */
   function setColumns(columns: Column[], rows: string[][] = dataset.rows) {
-    dataset = { ...dataset, columns, rows };
+    setDataset({ ...dataset, columns, rows });
   }
 
   function renameColumn(id: string, label: string) {
@@ -304,10 +366,10 @@
     const startW = col.width;
     const onMove = (ev: MouseEvent) => {
       const w = Math.min(520, Math.max(72, startW + (ev.clientX - startX)));
-      dataset = {
+      setDataset({
         ...dataset,
         columns: dataset.columns.map((c) => (c.id === colId ? { ...c, width: w } : c)),
-      };
+      });
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -390,7 +452,7 @@
     const r = [...(rows[row] ?? [])];
     r[col] = value;
     rows[row] = r;
-    dataset = { ...dataset, rows };
+    setDataset({ ...dataset, rows });
   }
 
   /* ---------------- cleaning ---------------- */
@@ -399,62 +461,42 @@
     for (const r of dataset.rows) for (const c of r) if (c !== c.trim()) n++;
     return n;
   }
-  function opChangeText(kind: CleanOpKind): string {
-    switch (kind) {
-      case 'emptyRows':
-        return `${formatCount(stats.emptyRows)} completely empty ${stats.emptyRows === 1 ? 'row' : 'rows'} will be removed`;
-      case 'duplicates':
-        return `${formatCount(stats.duplicateRows)} duplicate ${stats.duplicateRows === 1 ? 'row is' : 'rows are'} removed (the first occurrence is kept)`;
-      case 'trim': {
-        const n = untrimmedCount();
-        return `${formatCount(n)} cells have leading or trailing spaces; they will be trimmed`;
-      }
-      case 'names':
-        return 'column names will be tidied up (extra spaces removed, blanks filled in, duplicates numbered like "Name (2)")';
-      case 'emptyCols':
-        return `${stats.emptyColumns.length} completely empty ${stats.emptyColumns.length === 1 ? 'column' : 'columns'} (${stats.emptyColumns.join(', ')}) will be removed`;
-    }
-  }
-
-  function applyCleanOps(ops: CleanOpKind[]): { columns: Column[]; rows: string[][] } {
-    let cols = dataset.columns;
-    let rows = dataset.rows;
-    for (const op of ops) {
-      if (op === 'emptyRows') rows = removeEmptyRows(rows);
-      else if (op === 'duplicates') rows = removeDuplicateRows(rows);
-      else if (op === 'trim') rows = trimWhitespace(rows);
-      else if (op === 'names') {
-        const labels = normalizeColumnNames(cols.map((c) => c.label));
-        cols = cols.map((c, i) => ({ ...c, label: labels[i] ?? c.label }));
-      } else if (op === 'emptyCols') {
-        const keepIdx = cols
-          .map((c, i) => (rows.every((r) => (r[i] ?? '').trim() === '') ? -1 : i))
-          .filter((i) => i >= 0);
-        cols = keepIdx.map((i) => cols[i]!);
-        rows = rows.map((r) => keepIdx.map((i) => r[i] ?? ''));
-      }
-    }
-    return { columns: cols, rows };
-  }
-
-  function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
+  /**
+   * Applies transformation steps after a confirmation dialog that
+   * previews per-step affected counts and any incompatibilities.
+   * The preview runs the sequence on the current dataset; confirming
+   * applies exactly that computed result under one undo snapshot.
+   */
+  function requestApplySteps(steps: TransformStep[], title: string, confirmLabel: string) {
     cleanOpen = false;
-    const steps = ops.map((op, i) => `${i + 1}. ${CLEAN_OP_LABELS[op]} — ${opChangeText(op)}. `).join(' ');
+    const preview = applyTransformSequence(dataset, steps);
+    const lines = preview.results
+      .map(
+        (r, i) =>
+          `${i + 1}. ${describeTransform(r.step, dataset)}${r.error ? ` — skipped: ${r.error}` : ` (${formatCount(r.affected)} changed)`}. `,
+      )
+      .join(' ');
+    const errorCount = preview.results.filter((r) => r.error).length;
     confirm = {
       title,
-      message: `This will: ${steps}You can undo this afterwards (Ctrl+Z).`,
+      message:
+        `This will: ${lines}You can undo this afterwards (Ctrl+Z).` +
+        (errorCount > 0 ? ` ${errorCount} step${errorCount === 1 ? '' : 's'} will be skipped (see above).` : ''),
       confirmLabel,
       action: () => {
         pushHistory();
-        const next = applyCleanOps(ops);
-        dataset = { ...dataset, columns: next.columns, rows: next.rows };
-        const ids = new Set(next.columns.map((c) => c.id));
+        setDataset(preview.dataset);
+        const ids = new Set(preview.dataset.columns.map((c) => c.id));
         filters = filters.filter((f) => ids.has(f.columnId));
         sorts = sorts.filter((s) => ids.has(s.columnId));
         if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
         notify(`${title} done. Use Undo (Ctrl+Z) to revert.`);
       },
     };
+  }
+
+  function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
+    requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
 
   function requestClean(kind: CleanOpKind) {
@@ -489,7 +531,7 @@
     const r = [...(rows[ref.row] ?? [])];
     r[ref.col] = next;
     rows[ref.row] = r;
-    dataset = { ...dataset, rows };
+    setDataset({ ...dataset, rows });
   }
 
   function replaceAllCells(
@@ -513,7 +555,7 @@
       for (const ci of cols) r[ci] = replaceInCell(r[ci] ?? '', find, replace, caseSensitive);
       rows[ri] = r;
     }
-    dataset = { ...dataset, rows };
+    setDataset({ ...dataset, rows });
     notify(`Replaced "${find}" in ${formatCount(matches.length)} cells. Use Undo (Ctrl+Z) to revert.`);
     return matches.length;
   }
@@ -537,8 +579,8 @@
   }
 
   /* ---------------- cleaning profiles ---------------- */
-  function saveNewProfile(name: string, ops: CleanOpKind[]) {
-    const profile = createProfile(name, ops);
+  function saveNewProfile(name: string, steps: TransformStep[]) {
+    const profile = createProfile(name, steps);
     profiles = addProfile(profiles, profile);
     notify(`Saved cleaning profile "${profile.name}".`);
   }
@@ -555,13 +597,66 @@
     return { columns: dataset.columns, rows: dataset.rows };
   }
 
+  /** Builds the worksheet payloads for an XLSX export per the dialog's scope choices. */
+  function sheetsForExport(config: ExportConfig): { name: string; columns: Column[]; rows: string[][] }[] {
+    const selected =
+      config.sheetScope === 'workbook'
+        ? workbookSheets
+        : config.sheetScope === 'active'
+          ? workbookSheets.filter((s) => s.id === activeSheetId)
+          : workbookSheets.filter((s) => config.selectedSheetIds.includes(s.id));
+    return selected.map((sheet) => {
+      const isActive = sheet.id === activeSheetId;
+      if (config.mode === 'view' && isActive) {
+        const sel = exportSelection('view');
+        return {
+          name: config.sheetScope === 'active' ? config.excel.sheetName : sheet.name,
+          columns: sel.columns,
+          rows: sel.rows,
+        };
+      }
+      if (config.mode === 'view') {
+        // Other sheets: visible columns, all rows (their filters live in their own view state).
+        const cols = sheet.dataset.columns
+          .map((col, idx) => ({ col, idx }))
+          .filter((v) => v.col.visible);
+        return {
+          name: sheet.name,
+          columns: cols.map((v) => v.col),
+          rows: sheet.dataset.rows.map((r) => cols.map((v) => r[v.idx] ?? '')),
+        };
+      }
+      return { name: sheet.name, columns: sheet.dataset.columns, rows: sheet.dataset.rows };
+    });
+  }
+
   async function handleExport(config: ExportConfig) {
     exporting = true;
     exportProgress = null;
     try {
       const sel = exportSelection(config.mode);
+      let exportedRows = sel.rows.length;
+      let templateWarningCount = 0;
       if (config.format === 'xlsx') {
-        const blob = await buildXlsxBlob(sel.columns, sel.rows, config.excel, (p) => (exportProgress = p));
+        let sheets: { name: string; columns: Column[]; rows: string[][] }[];
+        const tpl = config.templateId ? exportTemplates.find((t) => t.id === config.templateId) : undefined;
+        if (tpl) {
+          const resolution = resolveExportTemplate(
+            tpl,
+            workbookSheets.map((s) => ({ name: s.name, columns: s.dataset.columns })),
+          );
+          templateWarningCount = resolution.warnings.length;
+          sheets = templateSheetsToExport(resolution, (sheetName) => {
+            const sheet = workbookSheets.find((s) => s.name === sheetName)!;
+            return sheet.id === activeSheetId && tpl.rowMode === 'view'
+              ? viewRows.map((ri) => sheet.dataset.rows[ri]!)
+              : sheet.dataset.rows;
+          });
+        } else {
+          sheets = sheetsForExport(config);
+        }
+        exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
+        const blob = await buildXlsxWorkbookBlob(sheets, config.excel, (p) => (exportProgress = p));
         downloadBlob(blob, config.fileName);
       } else {
         const text = buildCsvString(sel.columns, sel.rows, { delimiter: config.csvDelimiter });
@@ -569,7 +664,12 @@
         downloadBlob(blob, config.fileName);
       }
       exportOpen = false;
-      notify(`Exported ${config.fileName} (${formatCount(sel.rows.length)} rows).`);
+      notify(
+        `Exported ${config.fileName} (${formatCount(exportedRows)} rows).` +
+          (templateWarningCount > 0
+            ? ` ${templateWarningCount} template item${templateWarningCount === 1 ? '' : 's'} skipped (see template preview).`
+            : ''),
+      );
     } catch (err) {
       if (err instanceof ExportCancelledError) {
         notify('Export cancelled — nothing was downloaded.', 'info');
@@ -643,6 +743,15 @@
     </button>
 
     <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showTransform ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showTransform = !showTransform)}
+      title="Transform this data (split, merge, reformat…)"
+      data-testid="transform-toggle"
+    >
+      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">Transform</span>
+    </button>
+
+    <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFilters || filters.length ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showFilters = !showFilters)}
       data-testid="filters-toggle"
@@ -689,9 +798,9 @@
             <div class="my-1 border-t border-line"></div>
             <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">Profiles</p>
             {#each profiles as p (p.id)}
-              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestCleanOps(p.ops, p.name, 'Apply profile')}>
+              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, 'Apply profile')}>
                 <span class="truncate">{p.name}</span>
-                <span class="ml-2 shrink-0 text-xs text-faint">{p.ops.length} steps</span>
+                <span class="ml-2 shrink-0 text-xs text-faint">{p.steps.length} steps</span>
               </button>
             {/each}
           {/if}
@@ -987,6 +1096,19 @@
       </div>
     </div>
 
+    {#if showTransform}
+      <TransformPanel
+        {dataset}
+        {profiles}
+        onClose={() => (showTransform = false)}
+        onApplySteps={(steps, title) => requestApplySteps(steps, title, 'Apply transformations')}
+        onSaveProfile={saveNewProfile}
+        onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
+        onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
+        onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
+      />
+    {/if}
+
     <!-- Columns panel -->
     {#if showColumns}
       <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
@@ -1067,9 +1189,11 @@
   open={profilesOpen}
   {profiles}
   onClose={() => (profilesOpen = false)}
-  onApply={(p) => { profilesOpen = false; requestCleanOps(p.ops, p.name, 'Apply profile'); }}
+  onApply={(p) => { profilesOpen = false; requestApplySteps(p.steps, p.name, 'Apply profile'); }}
   onDelete={(id) => (profiles = removeProfile(profiles, id))}
-  onSave={saveNewProfile}
+  onRename={(id, name) => (profiles = renameProfile(profiles, id, name))}
+  onDuplicate={(id) => (profiles = duplicateProfile(profiles, id))}
+  onOpenBuilder={() => { profilesOpen = false; showTransform = true; }}
 />
 
 <ExportDialog
@@ -1079,9 +1203,34 @@
   totalRows={dataset.rows.length}
   viewColumns={visibleCols.length}
   totalColumns={dataset.columns.length}
+  sheets={workbookSheets.map((s) => ({
+    id: s.id,
+    name: s.name,
+    rows: s.dataset.rows.length,
+    columns: s.dataset.columns,
+  }))}
+  {activeSheetId}
+  templates={exportTemplates}
+  initialTemplateId={exportTemplateId}
   exporting={exporting}
   progress={exportProgress}
   onClose={() => (exportOpen = false)}
   onExport={handleExport}
   onCancelExport={() => cancelXlsxExport()}
+  onSaveTemplate={(tpl) => (exportTemplates = saveExportTemplate(exportTemplates, tpl))}
+  onManageTemplates={() => (templatesOpen = true)}
+/>
+
+<TemplatesDialog
+  open={templatesOpen}
+  templates={exportTemplates}
+  onClose={() => (templatesOpen = false)}
+  onUse={(id) => {
+    templatesOpen = false;
+    exportTemplateId = id;
+    exportOpen = true;
+  }}
+  onRename={(id, name) => (exportTemplates = renameExportTemplate(exportTemplates, id, name))}
+  onDuplicate={(id) => (exportTemplates = duplicateExportTemplate(exportTemplates, id))}
+  onDelete={(id) => (exportTemplates = removeExportTemplate(exportTemplates, id))}
 />

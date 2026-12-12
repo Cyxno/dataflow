@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { strToU8, zipSync, type Zippable } from 'fflate';
-import { listXlsxSheets, parseXlsxSheet, XlsxImportError } from './xlsx-import.js';
+import { listXlsxSheets, parseXlsxSheet, parseXlsxWorkbook, XlsxImportError } from './xlsx-import.js';
 import { generateXlsx, dateToSerial, DEFAULT_WRITE_OPTIONS } from './xlsx-writer.js';
 import type { Column } from './types.js';
 
@@ -90,6 +90,20 @@ describe('XLSX import', () => {
   it('rejects non-workbook input with a plain-language error', () => {
     expect(() => listXlsxSheets(new TextEncoder().encode('not a zip'))).toThrow(XlsxImportError);
     expect(() => listXlsxSheets(zipSync({ 'readme.txt': strToU8('hi') }))).toThrow(/does not look like/i);
+  });
+
+  it('parses all worksheets sequentially with progress (import-all)', async () => {
+    const progress: [number, number, string][] = [];
+    const wb = await parseXlsxWorkbook(handcraftedWorkbook(), {
+      onProgress: (done, total, name) => progress.push([done, total, name]),
+    });
+    expect(wb.sheets.map((s) => s.name)).toEqual(['Data', 'Tweede blad']);
+    expect(wb.errors).toEqual([]);
+    expect(wb.sheets[0]!.parsed.formulaCells).toBe(2);
+    expect(wb.sheets[1]!.parsed.rows).toEqual([['Alleen dit']]);
+    expect(wb.totalCells).toBeGreaterThanOrEqual(6 * 3 + 1);
+    expect(progress[0]).toEqual([0, 2, 'Data']);
+    expect(progress[progress.length - 1]).toEqual([2, 2, '']);
   });
 
   it('round-trips SheetSlicer exports (writer → importer)', async () => {

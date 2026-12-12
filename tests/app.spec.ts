@@ -15,7 +15,7 @@ test('sample data opens directly in the editor', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Try the sample data/ }).click();
   await expect(page.getByTestId('data-table')).toBeVisible();
-  await expect(page.getByText('Sample orders')).toBeVisible();
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Sample orders' })).toBeVisible();
   await expect(page.getByText('shown')).toBeVisible();
 });
 
@@ -113,7 +113,7 @@ test('double-click cell editing focuses the input and commits on Enter', async (
   await expect(page.getByText('Zed', { exact: true })).toBeVisible();
 });
 
-test('XLSX import: sheet selection, formula warning, editor opens', async ({ page }) => {
+async function makeTwoSheetFixture(suffix: string): Promise<string> {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Mensen');
   ws.addRow(['Naam', 'Leeftijd']);
@@ -122,12 +122,17 @@ test('XLSX import: sheet selection, formula warning, editor opens', async ({ pag
   c.value = { formula: 'SUM(1+1)', result: 2 };
   const ws2 = wb.addWorksheet('Tweede');
   ws2.addRow(['Alleen dit blad']);
-  const fixture = path.join(process.cwd(), 'tests/fixtures/sample.xlsx');
+  const fixture = path.join(process.cwd(), 'tests/fixtures/sample-' + suffix + '.xlsx');
   await wb.xlsx.writeFile(fixture);
+  return fixture;
+}
 
+test('XLSX import single-sheet mode: selection, formula warning, editor opens', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('single');
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
   await expect(page.getByText('Check your Excel file')).toBeVisible();
+  await page.getByTestId('import-mode-single').click();
   await expect(page.getByText(/formula/i)).toBeVisible();
   await page.getByTestId('sheet-select').selectOption({ label: 'Tweede' });
   await expect(page.getByText('Alleen dit blad')).toBeVisible();
@@ -135,6 +140,174 @@ test('XLSX import: sheet selection, formula warning, editor opens', async ({ pag
   await page.getByTestId('open-editor-xlsx').click();
   await expect(page.getByTestId('data-table')).toBeVisible();
   await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+  // single-sheet import → exactly one tab
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(1);
+});
+
+test('XLSX import-all: tabs appear and per-sheet state is isolated', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('all');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await expect(page.getByText('Check your Excel file')).toBeVisible();
+  await page.getByTestId('xlsx-read-all').click();
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('Mensen');
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('Tweede');
+  await page.getByTestId('open-workbook-all').click();
+
+  // two tabs; Mensen active by default
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+
+  // search on Mensen
+  await page.getByTestId('global-search').fill('bob');
+  await expect(page.getByText('1 of 2 rows')).toBeVisible();
+  // edit a cell on Mensen (creates undo history on this sheet only)
+  await page.getByTestId('global-search').fill('');
+  await page.getByText('Ada', { exact: true }).dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Zed');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Zed', { exact: true })).toBeVisible();
+
+  // switch to Tweede: independent (empty) search, no undo available
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Tweede' }).click();
+  await expect(page.getByText('Alleen dit blad')).toBeVisible();
+  await expect(page.getByTestId('global-search')).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+  // back to Mensen: search/edit/undo all retained, undo is isolated to this sheet
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Mensen' }).click();
+  await expect(page.getByText('Zed', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+});
+
+test('multi-sheet export: entire workbook, selected sheets, active only', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('export');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+
+  // 1) Entire workbook (default scope for multi-sheet)
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('scope-workbook')).toBeVisible();
+  const [dlAll] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const allPath = path.join(process.cwd(), 'tests/fixtures/export-all.xlsx');
+  await dlAll.saveAs(allPath);
+  {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(fs.readFileSync(allPath).buffer.slice(0) as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Mensen', 'Tweede']);
+    expect(wb.getWorksheet('Mensen')!.rowCount).toBe(3);
+    expect(wb.getWorksheet('Mensen')!.autoFilter).toBeTruthy();
+    expect(wb.getWorksheet('Tweede')!.rowCount).toBe(2);
+  }
+
+  // 2) Selected worksheets: uncheck Tweede
+  await page.getByTestId('export-open').click();
+  await page.getByTestId('scope-selected').click();
+  await page.getByTestId('sheet-picker').getByText('Tweede').click();
+  const [dlSel] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const selPath = path.join(process.cwd(), 'tests/fixtures/export-selected.xlsx');
+  await dlSel.saveAs(selPath);
+  {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(fs.readFileSync(selPath).buffer.slice(0) as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['Mensen']);
+  }
+
+  // 3) Active worksheet only, with custom worksheet name
+  await page.getByTestId('export-open').click();
+  await page.getByTestId('scope-active').click();
+  await page.locator('input[maxlength="31"]').fill('CustomName');
+  const [dlAct] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const actPath = path.join(process.cwd(), 'tests/fixtures/export-active.xlsx');
+  await dlAct.saveAs(actPath);
+  {
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(fs.readFileSync(actPath).buffer.slice(0) as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toEqual(['CustomName']);
+    expect(wb.getWorksheet('CustomName')!.getRow(2).getCell(1).value).toBe('Ada');
+  }
+});
+
+test('sheet tabs: rename, add blank, delete with confirmation, reorder', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('tabs');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+
+  // rename Mensen → Personen (double-click tab)
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Mensen' }).dblclick();
+  await page.getByTestId('sheet-rename-input').fill('Personen');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Personen' })).toBeVisible();
+
+  // add blank sheet → becomes active, 3 tabs
+  await page.getByTestId('sheet-add').click();
+  await page.getByTestId('sheet-add-blank').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(3);
+  const newTab = page.getByTestId('sheet-tab').last();
+  await expect(newTab).toContainText('Sheet');
+
+  // delete the blank sheet (active) → confirmation → another sheet activates
+  await newTab.hover();
+  await page.getByTestId('sheet-delete').last().click();
+  await page.getByRole('button', { name: 'Delete worksheet', exact: true }).click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Personen' })).toBeVisible();
+
+  // reorder: drag Tweede before Personen via synthetic HTML5 DnD
+  const order = await page.getByTestId('sheet-tab').allInnerTexts();
+  expect(order[0]).toContain('Personen');
+  await page.evaluate(() => {
+    const tabs = document.querySelectorAll('[data-testid="sheet-tab"]');
+    const target = tabs[1]!.closest('div[draggable="true"]') as HTMLElement;
+    const source = tabs[0]!.closest('div[draggable="true"]') as HTMLElement;
+    const fire = (el: HTMLElement, type: string) => {
+      const ev = new DragEvent(type, { bubbles: true, cancelable: true });
+      el.dispatchEvent(ev);
+    };
+    fire(source, 'dragstart');
+    fire(target, 'dragover');
+    fire(target, 'drop');
+    fire(source, 'dragend');
+  });
+  const after = await page.getByTestId('sheet-tab').allInnerTexts();
+  expect(after[0]).toContain('Tweede');
+});
+
+test('import-all handles an empty worksheet', async ({ page }) => {
+  const wb = new ExcelJS.Workbook();
+  wb.addWorksheet('Leeg');
+  const ws = wb.addWorksheet('Data');
+  ws.addRow(['A']);
+  ws.addRow(['1']);
+  const fixture = path.join(process.cwd(), 'tests/fixtures/empty-sheet.xlsx');
+  await wb.xlsx.writeFile(fixture);
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('empty');
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Leeg' }).click();
+  await expect(page.getByText(/no data rows/i)).toBeVisible();
 });
 
 test('find & replace replaces all matches', async ({ page }) => {
@@ -169,12 +342,14 @@ test('cleaning profile applies its steps under one confirmation', async ({ page 
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
   await page.getByTestId('open-editor').click();
-  await page.getByTestId('clean-toggle').click();
-  await page.getByRole('button', { name: 'Cleaning profiles…' }).click();
-  await page.getByTestId('profile-name').fill('Tidy');
-  await page.getByRole('button', { name: /Remove duplicate rows/ }).click();
-  await page.getByTestId('profile-save').click();
-  await page.getByRole('button', { name: 'Close' }).click();
+  // Build a profile in the Transform panel: remove duplicate rows.
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('removeDuplicates');
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-profile-name').fill('Tidy');
+  await page.getByTestId('transform-save-profile').click();
+  await page.getByRole('button', { name: 'Close transformations panel' }).click();
+  // Apply it from the Clean-up menu under one confirmation.
   await page.getByTestId('clean-toggle').click();
   await page.getByRole('button', { name: /^Tidy/ }).click();
   await page.getByRole('button', { name: 'Apply profile' }).click();
@@ -198,6 +373,205 @@ test('large export shows memory warning and can be cancelled', async ({ page }) 
   await page.getByTestId('export-cancel').click();
   await expect(page.getByTestId('export-progress')).toHaveCount(0);
   await expect(page.getByText(/Export cancelled/)).toBeVisible();
+});
+
+test('legacy v1 project in IndexedDB migrates to a workbook and opens', async ({ page }) => {
+  await page.addInitScript(async () => {
+    const record = {
+      id: 'legacy-1',
+      name: 'legacy-people',
+      columns: [{ id: 'c1', label: 'Name', type: 'text', visible: true, width: 120 }],
+      rows: [['Ada'], ['Bob']],
+      updatedAt: Date.now(),
+      rowCount: 2,
+    };
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('sheetslicer', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('projects')) {
+          req.result.createObjectStore('projects', { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => {
+        const tx = req.result.transaction('projects', 'readwrite');
+        tx.objectStore('projects').put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByText('legacy-people')).toBeVisible();
+  await page.getByRole('button', { name: /legacy-people/ }).first().click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 rows · 1 columns')).toBeVisible();
+});
+
+test('combine CSVs: mapping suggestions, dedupe count, new workbook', async ({ page }) => {
+  const jan = path.join(process.cwd(), 'tests/fixtures/orders-jan.csv');
+  const feb = path.join(process.cwd(), 'tests/fixtures/orders-feb.csv');
+  fs.writeFileSync(
+    jan,
+    ['Id,Employee,City', '1,Ada,Berlin', '2,Bob,Paris', '1,Ada,Berlin'].join('\n'),
+  );
+  fs.writeFileSync(
+    feb,
+    ['Stad;Medewerker;Id;Kwinting', 'Rome;Cid;3;10%', 'Paris;Bob;2;5%'].join('\n'),
+  );
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([jan, feb]);
+  await expect(page.getByText('Combine CSV files')).toBeVisible();
+  await expect(page.getByText('orders-jan.csv')).toBeVisible();
+  await expect(page.getByText('orders-feb.csv')).toBeVisible();
+
+  await page.getByTestId('merge-to-mapping').click();
+  // synonym suggestions are shown (Medewerker→Name, Stad→City), not applied silently
+  await expect(page.getByText('synonym')).toHaveCount(2);
+
+  await page.getByTestId('merge-to-options').click();
+  await page.getByRole('radio', { name: /Remove fully identical/ }).click();
+  await expect(page.getByTestId('merge-dup-count')).toContainText('2 duplicate rows will be removed');
+  await page.getByTestId('merge-commit').click();
+
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Cid', { exact: true })).toBeVisible();
+  // jan(3, one exact dup) + feb(2, Bob row aligns identical) − 2 duplicates = 3 rows
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+});
+
+test('combine CSVs from workspace appends as a new worksheet', async ({ page }) => {
+  const a = path.join(process.cwd(), 'tests/fixtures/comb-a.csv');
+  const b = path.join(process.cwd(), 'tests/fixtures/comb-b.csv');
+  fs.writeFileSync(a, ['Id,Val', '1,x'].join('\n'));
+  fs.writeFileSync(b, ['Val,Id', 'y,2'].join('\n'));
+
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(1);
+  await page.getByTestId('sheet-add').click();
+  await page.getByTestId('sheet-combine-csv').click();
+  await page.getByTestId('combine-workspace-input').setInputFiles([a, b]);
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByText('y', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 of 2 rows')).toBeVisible();
+});
+
+test('transform panel: uppercase preview, apply, undo', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Product' });
+  await expect(page.getByTestId('transform-preview')).toContainText('WIRELESS MOUSE');
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-apply-all').click();
+  await page.getByRole('button', { name: 'Apply transformations' }).click();
+  await expect(page.getByText('WIRELESS MOUSE', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Wireless Mouse', { exact: true }).first()).toBeVisible();
+});
+
+test('profile with incompatible column is skipped gracefully on another sheet', async ({ page }) => {
+  const fixture = await makeTwoSheetFixture('profile-compat');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  // On Mensen: save a profile that uppercases Naam.
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Naam' });
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-profile-name').fill('Shout names');
+  await page.getByTestId('transform-save-profile').click();
+  // Switch to Tweede (different columns) and apply the profile from the panel list.
+  await page.keyboard.press('Escape');
+  await page.getByTestId('sheet-tab').filter({ hasText: 'Tweede' }).click();
+  await page.getByTestId('transform-toggle').click();
+  await page.getByRole('button', { name: 'Load profile Shout names steps' }).click();
+  // The incompatible step is explained in the panel and Apply stays disabled
+  // (every step errors on this sheet) — nothing is silently applied or lost.
+  await expect(page.getByTestId('transform-errors')).toContainText('not found in this worksheet');
+  await expect(page.getByTestId('transform-apply-all')).toBeDisabled();
+  await expect(page.getByTestId('data-table').getByText('Alleen dit blad')).toBeVisible();
+});
+
+test('merge then transform: combined sheet can be transformed + undone', async ({ page }) => {
+  const a = path.join(process.cwd(), 'tests/fixtures/mt-a.csv');
+  const b = path.join(process.cwd(), 'tests/fixtures/mt-b.csv');
+  fs.writeFileSync(a, ['Id,Val', '1,alpha'].join('\n'));
+  fs.writeFileSync(b, ['Val,Id', 'beta,2'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([a, b]);
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByText('beta', { exact: true })).toBeVisible();
+  await page.getByTestId('transform-toggle').click();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Val' });
+  await page.getByTestId('transform-add-step').click();
+  await page.getByTestId('transform-apply-all').click();
+  await page.getByRole('button', { name: 'Apply transformations' }).click();
+  await expect(page.getByText('ALPHA', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('alpha', { exact: true })).toBeVisible();
+});
+
+test('join mode: left join with duplicate-key warning, no row multiplication', async ({ page }) => {
+  const customers = path.join(process.cwd(), 'tests/fixtures/join-customers.csv');
+  const orders = path.join(process.cwd(), 'tests/fixtures/join-orders.csv');
+  fs.writeFileSync(customers, ['Id,Name', '1,Ada', '2,Bob', '3,Cid'].join('\n'));
+  fs.writeFileSync(orders, ['CustomerId,Product', '1,Lamp', '1,Mouse', '9,Ghost'].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([customers, orders]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  await expect(page.getByTestId('join-stats')).toContainText('1 of 3 rows matched');
+  await expect(page.getByTestId('join-stats')).toContainText('first match is used');
+  await page.getByTestId('merge-to-options').click();
+  await expect(page.getByTestId('join-summary')).toContainText('never multiplied');
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByText('Lamp', { exact: true })).toBeVisible();
+  await expect(page.getByText('Mouse', { exact: true })).toHaveCount(0);
+});
+
+test('export template: save with hidden column, apply, verify export columns', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  // Hide Price in the editor, then capture that layout as a template.
+  await page.getByTestId('columns-toggle').click();
+  await page.getByRole('button', { name: 'Hide Price' }).click();
+  await page.getByTestId('export-open').click();
+  await page.getByTestId('export-template-name').fill('Finance check');
+  await page.getByTestId('export-template-save').click();
+  await expect(page.getByTestId('template-preview')).toContainText('Sample orders');
+  await expect(page.getByTestId('template-preview')).not.toContainText('Price');
+
+  const [dl] = await Promise.all([
+    page.waitForEvent('download', { timeout: 30000 }),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const outPath = path.join(process.cwd(), 'tests/fixtures/template-export.xlsx');
+  await dl.saveAs(outPath);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(fs.readFileSync(outPath).buffer.slice(0) as ArrayBuffer);
+  const ws = wb.getWorksheet(1)!;
+  const headers = [1, 2, 3, 4, 5, 6, 7].map((c) => String(ws.getRow(1).getCell(c).value ?? ''));
+  expect(headers).toContain('Product');
+  expect(headers).not.toContain('Price');
+  expect(ws.getRow(2).getCell(2).value).toBe('Wireless Mouse');
 });
 
 test('theme toggle switches to dark mode', async ({ page }) => {
