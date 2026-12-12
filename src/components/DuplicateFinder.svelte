@@ -1,4 +1,10 @@
 <script lang="ts">
+  // Fase 6 deviation (documented): this dialog intentionally does NOT use the
+  // generic PreviewDialog. Its preview is interactive — per-group survivor
+  // selection and coalescing choices are live state the generic
+  // before/after table cannot express. Summary counts still come from the
+  // shared preview core (diffDatasets removedRows), and apply remains one
+  // undo step via the parent handler.
   import { untrack } from 'svelte';
   import { X } from 'lucide-svelte';
   import {

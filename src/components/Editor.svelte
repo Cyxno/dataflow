@@ -114,6 +114,8 @@
   import SplitMergeDialog from './SplitMergeDialog.svelte';
   import GroupAggregateDialog from './GroupAggregateDialog.svelte';
   import RecipesPanel from './RecipesPanel.svelte';
+  import PreviewDialog from './PreviewDialog.svelte';
+  import { buildPreviewModel, type PreviewModel } from '../lib/preview';
   import { loadRecipes, type Recipe } from '../lib/recipes';
   import TemplatesDialog from './TemplatesDialog.svelte';
 
@@ -272,6 +274,8 @@
     message: string;
     confirmLabel: string;
     danger?: boolean;
+    /** Fase 6: when present, the generic PreviewDialog renders instead of Dialog. */
+    preview?: PreviewModel;
     action: () => void;
   } | null>(null);
 
@@ -851,6 +855,19 @@
       message:
         t('editor.applyStepsIntro', { lines }) +
         (errorCount > 0 ? t('editor.applyStepsSkipped', { count: errorCount }) : ''),
+      // Fase 6: generic preview over the exact computed result. Skipped
+      // steps stay a non-blocking warning (legacy apply-with-skips behaviour);
+      // row identity is auto (aligned only for same-shape in-place edits).
+      preview: buildPreviewModel({
+        before: dataset,
+        after: preview.dataset,
+        title,
+        description: lines,
+        operation: 'transform',
+        warnings: errorCount > 0
+          ? [{ level: 'warning', message: t('editor.applyStepsSkipped', { count: errorCount }) }]
+          : [],
+      }),
       confirmLabel,
       action: () => {
         pushHistory();
@@ -1856,16 +1873,25 @@
   </div>
 {/if}
 
-<Dialog
-  open={confirm !== null}
-  title={confirm?.title ?? ''}
-  confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
-  danger={confirm?.danger ?? false}
-  onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
-  onCancel={() => (confirm = null)}
->
-  <p>{confirm?.message ?? ''}</p>
-</Dialog>
+{#if confirm?.preview}
+  <PreviewDialog
+    model={confirm.preview}
+    applyLabel={confirm.confirmLabel}
+    onCancel={() => (confirm = null)}
+    onApply={() => { const a = confirm?.action; confirm = null; a?.(); }}
+  />
+{:else}
+  <Dialog
+    open={confirm !== null}
+    title={confirm?.title ?? ''}
+    confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+    danger={confirm?.danger ?? false}
+    onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
+    onCancel={() => (confirm = null)}
+  >
+    <p>{confirm?.message ?? ''}</p>
+  </Dialog>
+{/if}
 
 <ProfilesDialog
   open={profilesOpen}

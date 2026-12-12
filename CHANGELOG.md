@@ -41,6 +41,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   as one undo step) and JSON export/import. Columns resolve by id →
   label → normalized label across files, failing loudly instead of
   guessing. Cleaning profiles keep working unchanged alongside.
+- **Generic preview dialog** (0.4.0 Fase 6): one reusable
+  PreviewDialog over a typed preview model (before/after totals,
+  column additions/removals/changes, capped samples with full-dataset
+  statistics, warnings) now confirms split/merge, group-replace,
+  recipe application and transform/clean operations. Row identity is
+  explicit: aligned diffs only for same-shape in-place edits, opaque
+  output samples for sort/filter/group/join-shaped results.
 
 ## [0.2.0] — 2026-12-12
 

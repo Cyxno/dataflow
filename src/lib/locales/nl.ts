@@ -883,4 +883,20 @@ export const nl: TranslationDict = {
   'recipe.opFindReplace': 'Zoeken & vervangen',
   'recipe.opRemoveDuplicatesRich': 'Duplicaten verwijderen (geavanceerd)',
   'recipe.opGroupAggregate': 'Groeperen & aggregeren',
+
+  // Generic preview dialog (0.4.0 Fase 6)
+  'preview.loading': 'Preview voorbereiden…',
+  'preview.empty': 'Niets om te previewen.',
+  'preview.before': 'Voor',
+  'preview.after': 'Na',
+  'preview.applyDefault': 'Toepassen',
+  'preview.addedColumn': 'Kolom toegevoegd',
+  'preview.removedColumn': 'Kolom verwijderd',
+  'preview.changedColumn': 'Kolom gewijzigd',
+  'preview.addedRows': { one: '{count} rij toegevoegd', other: '{count} rijen toegevoegd' },
+  'preview.removedRows': { one: '{count} rij verwijderd', other: '{count} rijen verwijderd' },
+  'preview.changedRows': { one: '{count} rij gewijzigd', other: '{count} rijen gewijzigd' },
+  'preview.changedCells': { one: '{count} cel gewijzigd', other: '{count} cellen gewijzigd' },
+  'preview.sampleNote': 'Sample-preview — totalen gelden voor alle rijen.',
+  'preview.opaqueNote': 'Rijen verschijnen in hun nieuwe volgorde; een rij-voor-rij-vergelijking is niet zinvol voor deze bewerking.',
 };

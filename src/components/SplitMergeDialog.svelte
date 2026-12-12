@@ -2,11 +2,12 @@
   import { untrack } from 'svelte';
   import { X } from 'lucide-svelte';
   import { applyTransform, type SplitMode, type TransformStep } from '../lib/transform';
+  import PreviewDialog from './PreviewDialog.svelte';
+  import { buildPreviewModel } from '../lib/preview';
   import { formatCount } from '../lib/format';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import type { Dataset } from '../lib/types';
 
-  const SAMPLE_ROWS = 5;
   const DELIMITER_PRESETS = [',', ';', ' ', '-', '/', '|'] as const;
 
   interface Props {
@@ -100,15 +101,20 @@
   const preview = $derived(step ? applyTransform(dataset, step, getLocale()) : null);
   const canApply = $derived(preview !== null && !preview.error);
 
-  const beforeIds = untrack(() => new Set(dataset.columns.map((c) => c.id)));
-  const newColumnIds = $derived(
+  // Fase 6: the generic PreviewDialog is the confirmation surface. It renders
+  // buildPreviewModel over the exact same computed dataset Apply uses below —
+  // no recomputation, no drift between preview and result.
+  let showPreview = $state(false);
+  const previewModel = $derived(
     preview && !preview.error
-      ? preview.dataset.columns.filter((c) => !beforeIds.has(c.id)).map((c) => c.id)
-      : [],
+      ? buildPreviewModel({
+          before: dataset,
+          after: preview.dataset,
+          title: t('sm.title'),
+          operation: 'split-merge',
+        })
+      : null,
   );
-  const sourceIndex = $derived(dataset.columns.findIndex((c) => c.id === sourceColumnId));
-  const mergeIndexes = $derived(mergeIds.map((id) => dataset.columns.findIndex((c) => c.id === id)).filter((i) => i >= 0));
-  const sampleRows = $derived(preview && !preview.error ? preview.dataset.rows.slice(0, SAMPLE_ROWS) : []);
 </script>
 
 <div
@@ -311,24 +317,6 @@
         </div>
         {#if preview?.error}
           <p class="mt-1.5 text-sm text-warning" data-testid="sm-error">{preview.error}</p>
-        {:else if preview}
-          <div class="mt-1.5 space-y-1 font-mono text-xs text-fg">
-            {#each sampleRows as row, ri (ri)}
-              {@const afterValues = newColumnIds.map((id) => row[preview.dataset.columns.findIndex((c) => c.id === id)] ?? '').join(' | ')}
-              <div class="truncate">
-                {#if tab === 'split'}
-                  <span class="text-muted">{dataset.rows[ri]?.[sourceIndex] ?? ''}</span>
-                  <span class="text-faint"> → </span><span>{afterValues}</span>
-                {:else}
-                  <span class="text-muted">{mergeIndexes.map((ci) => dataset.rows[ri]?.[ci] ?? '').join(' + ')}</span>
-                  <span class="text-faint"> → </span><span>{afterValues}</span>
-                {/if}
-              </div>
-            {/each}
-            {#if sampleRows.length === 0}
-              <p class="font-sans text-sm text-muted">—</p>
-            {/if}
-          </div>
         {/if}
       </div>
     </div>
@@ -344,7 +332,7 @@
       <button
         class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         disabled={!canApply}
-        onclick={() => preview && onApply(preview.dataset)}
+        onclick={() => { if (preview) showPreview = true; }}
         data-testid="sm-apply"
       >
         {t('sm.apply')}
@@ -352,3 +340,12 @@
     </div>
   </div>
 </div>
+
+{#if showPreview && preview}
+  <PreviewDialog
+    model={previewModel}
+    applyLabel={t('sm.apply')}
+    onCancel={() => (showPreview = false)}
+    onApply={() => { showPreview = false; onApply(preview!.dataset); }}
+  />
+{/if}

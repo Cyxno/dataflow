@@ -289,6 +289,22 @@ export const fr: Partial<TranslationDict> = {
   'recipe.opRemoveDuplicatesRich': 'Supprimer les doublons (avancé)',
   'recipe.opGroupAggregate': 'Regrouper et agréger',
 
+  // Dialogue d’aperçu générique (0.4.0 Fase 6)
+  'preview.loading': 'Préparation de l’aperçu…',
+  'preview.empty': 'Rien à afficher.',
+  'preview.before': 'Avant',
+  'preview.after': 'Après',
+  'preview.applyDefault': 'Appliquer',
+  'preview.addedColumn': 'Colonne ajoutée',
+  'preview.removedColumn': 'Colonne supprimée',
+  'preview.changedColumn': 'Colonne modifiée',
+  'preview.addedRows': { one: '{count} ligne ajoutée', other: '{count} lignes ajoutées' },
+  'preview.removedRows': { one: '{count} ligne supprimée', other: '{count} lignes supprimées' },
+  'preview.changedRows': { one: '{count} ligne modifiée', other: '{count} lignes modifiées' },
+  'preview.changedCells': { one: '{count} cellule modifiée', other: '{count} cellules modifiées' },
+  'preview.sampleNote': 'Aperçu par échantillon — les totaux portent sur toutes les lignes.',
+  'preview.opaqueNote': 'Les lignes apparaissent dans leur nouvel ordre ; une comparaison ligne par ligne n’a pas de sens pour cette opération.',
+
   'merge.joinModeRight': 'Conserver toutes les lignes du deuxième fichier',
   'merge.joinModeFull': 'Conserver toutes les lignes des deux fichiers',
   'merge.joinMatchMode': 'Quand une clé correspond plusieurs fois',

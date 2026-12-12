@@ -2,6 +2,8 @@
   import { untrack } from 'svelte';
   import { ArrowDown, ArrowUp, ChefHat, Copy, Download, Pencil, Play, Plus, Trash2, Upload, X } from 'lucide-svelte';
   import Dialog from './Dialog.svelte';
+  import PreviewDialog from './PreviewDialog.svelte';
+  import { buildPreviewModel } from '../lib/preview';
   import { downloadBlob } from '../lib/excel';
   import { formatCount } from '../lib/format';
   import { AGGREGATE_FNS, type AggregateFn } from '../lib/group';
@@ -76,6 +78,21 @@
 
   const selected = $derived(recipes.find((r) => r.id === selectedId) ?? null);
   const run = $derived(selected ? runRecipe(selected, dataset, { locale: getLocale() }) : null);
+
+  // Fase 6: applying a recipe confirms through the generic PreviewDialog,
+  // modelled on the exact previewed run result (no recomputation).
+  let showPreview = $state(false);
+  const previewModel = $derived.by(() =>
+    run?.ok && selected
+      ? buildPreviewModel({
+          before: dataset,
+          after: run.dataset,
+          title: t('recipe.title'),
+          description: selected.name,
+          operation: 'recipe',
+        })
+      : null,
+  );
 
   /* ---- step builder ---- */
   let builderOpen = $state(false);
@@ -579,7 +596,7 @@
             type="button"
             class="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={!run?.ok}
-            onclick={() => { if (run?.ok && selected) onApply(run.dataset, selected.name); }}
+            onclick={() => { if (run?.ok) showPreview = true; }}
             data-testid="recipe-apply"
           >
             <Play size={14} /> {t('recipe.apply')}
@@ -607,4 +624,13 @@
   >
     <p>{t('recipe.deleteMsg', { name: deleteTarget.name })}</p>
   </Dialog>
+{/if}
+
+{#if showPreview && run?.ok && selected}
+  <PreviewDialog
+    model={previewModel}
+    applyLabel={t('recipe.apply')}
+    onCancel={() => (showPreview = false)}
+    onApply={() => { showPreview = false; onApply(run!.dataset, selected!.name); }}
+  />
 {/if}

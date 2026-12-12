@@ -289,6 +289,22 @@ export const de: Partial<TranslationDict> = {
   'recipe.opRemoveDuplicatesRich': 'Duplikate entfernen (erweitert)',
   'recipe.opGroupAggregate': 'Gruppieren & aggregieren',
 
+  // Generischer Vorschau-Dialog (0.4.0 Fase 6)
+  'preview.loading': 'Vorschau wird vorbereitet…',
+  'preview.empty': 'Nichts zur Vorschau.',
+  'preview.before': 'Vorher',
+  'preview.after': 'Nachher',
+  'preview.applyDefault': 'Anwenden',
+  'preview.addedColumn': 'Spalte hinzugefügt',
+  'preview.removedColumn': 'Spalte entfernt',
+  'preview.changedColumn': 'Spalte geändert',
+  'preview.addedRows': { one: '{count} Zeile hinzugefügt', other: '{count} Zeilen hinzugefügt' },
+  'preview.removedRows': { one: '{count} Zeile entfernt', other: '{count} Zeilen entfernt' },
+  'preview.changedRows': { one: '{count} Zeile geändert', other: '{count} Zeilen geändert' },
+  'preview.changedCells': { one: '{count} Zelle geändert', other: '{count} Zellen geändert' },
+  'preview.sampleNote': 'Beispielvorschau — die Summen gelten für alle Zeilen.',
+  'preview.opaqueNote': 'Zeilen erscheinen in ihrer neuen Reihenfolge; ein zeilenweiser Vergleich ist für diese Operation nicht sinnvoll.',
+
   'merge.joinModeRight': 'Alle Zeilen aus der zweiten Datei behalten',
   'merge.joinModeFull': 'Alle Zeilen aus beiden Dateien behalten',
   'merge.joinMatchMode': 'Wenn ein Schlüssel mehrfach matcht',

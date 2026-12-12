@@ -906,6 +906,22 @@ export const en = {
   'recipe.opFindReplace': 'Find & replace',
   'recipe.opRemoveDuplicatesRich': 'Remove duplicates (advanced)',
   'recipe.opGroupAggregate': 'Group & aggregate',
+
+  // Generic preview dialog (0.4.0 Fase 6)
+  'preview.loading': 'Preparing preview…',
+  'preview.empty': 'Nothing to preview.',
+  'preview.before': 'Before',
+  'preview.after': 'After',
+  'preview.applyDefault': 'Apply',
+  'preview.addedColumn': 'Added column',
+  'preview.removedColumn': 'Removed column',
+  'preview.changedColumn': 'Changed column',
+  'preview.addedRows': { one: '{count} row added', other: '{count} rows added' },
+  'preview.removedRows': { one: '{count} row removed', other: '{count} rows removed' },
+  'preview.changedRows': { one: '{count} row changed', other: '{count} rows changed' },
+  'preview.changedCells': { one: '{count} cell changed', other: '{count} cells changed' },
+  'preview.sampleNote': 'Sample preview — totals cover all rows.',
+  'preview.opaqueNote': 'Rows appear in their new order; a row-by-row comparison is not meaningful for this operation.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

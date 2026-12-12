@@ -104,8 +104,15 @@ test('split column dialog previews, applies with custom labels, one undo restore
   await page.getByTestId('sm-open').click();
   await expect(page.getByTestId('sm-dialog')).toBeVisible();
   await page.getByTestId('sm-output-labels').fill('First name, Last name');
-  await expect(page.getByTestId('sm-preview')).toContainText('Jansen');
+  // Fase 6: confirmation happens in the generic PreviewDialog over the same computed result.
   await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  await expect(page.getByTestId('preview-dialog')).toContainText('Jansen');
+  await page.getByTestId('preview-cancel').click();
+  await expect(page.getByTestId('preview-dialog')).toHaveCount(0);
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+  await page.getByTestId('sm-apply').click();
+  await page.getByTestId('preview-apply').click();
   await expect(page.getByTestId('data-table').getByText('First name')).toBeVisible();
   await expect(page.getByTestId('data-table').getByText('Jansen', { exact: true })).toBeVisible();
   await expect(page.getByText('Jan Jansen', { exact: true })).toHaveCount(0);
@@ -123,8 +130,9 @@ test('merge columns dialog previews, applies, one undo restores (0.4.0 Fase 2)',
   await page.getByTestId('sm-tab-merge').click();
   await page.getByTestId('sm-new-label').fill('Person');
   await page.getByTestId('sm-skip-empty').check();
-  await expect(page.getByTestId('sm-preview')).toContainText('Amsterdam');
   await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toContainText('Amsterdam');
+  await page.getByTestId('preview-apply').click();
   await expect(page.getByTestId('data-table').getByText('Person')).toBeVisible();
   await expect(page.getByText('Jan Jansen Amsterdam', { exact: true })).toBeVisible();
   await page.keyboard.press('Control+z');
@@ -173,6 +181,10 @@ test('group & aggregate replace-current applies as one undo step (0.4.0 Fase 3)'
   await page.getByTestId('grp-replace-current').check();
   await expect(page.getByTestId('grp-replace-warning')).toBeVisible();
   await page.getByTestId('grp-apply').click();
+  // Fase 6: destructive replace confirms through the generic PreviewDialog.
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  await expect(page.getByTestId('preview-dialog')).toContainText('250');
+  await page.getByTestId('preview-apply').click();
   await expect(page.getByText('250', { exact: true })).toBeVisible();
   await expect(page.getByText('2 of 2 rows')).toBeVisible();
   await page.keyboard.press('Control+z');
@@ -217,6 +229,8 @@ test('recipe: create, add steps, preview, apply as one undo step (0.4.0 Fase 5)'
   await page.getByTestId('recipe-save-step').click();
   await expect(page.getByTestId('recipe-preview-ok')).toBeVisible();
   await page.getByTestId('recipe-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  await page.getByTestId('preview-apply').click();
   await expect(page.getByText('2 of 2 rows')).toBeVisible();
   await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
   // Exactly one undo step restores all three original rows.

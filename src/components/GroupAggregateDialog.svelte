@@ -8,6 +8,8 @@
     type AggregateSpec,
     type GroupResult,
   } from '../lib/group';
+  import PreviewDialog from './PreviewDialog.svelte';
+  import { buildPreviewModel } from '../lib/preview';
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
   import type { TranslationKey } from '../lib/locales/en.js';
@@ -115,9 +117,29 @@
   const sampleRows = $derived(result ? result.dataset.rows.slice(0, SAMPLE_ROWS) : []);
   const skippedTotal = $derived(result ? result.stats.skippedByAggregate.reduce((a, b) => a + b, 0) : 0);
 
+  // Fase 6: replacing the current worksheet is destructive, so it confirms
+  // through the generic PreviewDialog (opaque model: grouped output rows).
+  // The new-sheet path needs no confirmation — the source stays untouched.
+  let showPreview = $state(false);
+  const previewModel = $derived.by(() => {
+    if (!result) return null;
+    const skipped = result.stats.skippedByAggregate.reduce((a, b) => a + b, 0);
+    return buildPreviewModel({
+      before: dataset,
+      after: result.dataset,
+      title: t('grp.title'),
+      operation: 'group',
+      rowIdentity: 'opaque',
+      stats: { removedRows: result.stats.inputRows, addedRows: result.stats.outputRows },
+      warnings: skipped > 0
+        ? [{ level: 'warning' as const, message: t('grp.skippedValues', { count: fc(skipped) }) }]
+        : [],
+    });
+  });
+
   function apply() {
     if (!result) return;
-    if (replaceCurrent) onApplyReplace(result.dataset);
+    if (replaceCurrent) showPreview = true;
     else onApplyNewSheet(outputName.trim() || t('grp.defaultSheetName'), result.dataset);
   }
 </script>
@@ -332,3 +354,12 @@
     </div>
   </div>
 </div>
+
+{#if showPreview && result}
+  <PreviewDialog
+    model={previewModel}
+    applyLabel={t('grp.apply')}
+    onCancel={() => (showPreview = false)}
+    onApply={() => { showPreview = false; onApplyReplace(result!.dataset); }}
+  />
+{/if}

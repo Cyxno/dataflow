@@ -223,6 +223,10 @@
     }
   });
 
+  // Fase 6 deviation (documented): the wizard's step-3 preview table IS the
+  // confirmation surface for both append and join, so the generic
+  // PreviewDialog modal is not forced here (it would break the step flow).
+  // Join safety still comes from countJoinOutput pre-count stats above.
   const previewLabels = $derived(wizardMode === 'join' ? (joinResult?.labels ?? []) : (plan?.labels ?? []));
   const previewRows = $derived(wizardMode === 'join' ? (joinResult?.rows ?? []) : (plan?.rows ?? []));
 
