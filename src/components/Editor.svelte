@@ -23,6 +23,7 @@
     ToggleLeft,
     Trash2,
     Type,
+    Redo2,
     Undo2,
     Wand2,
     X,
@@ -40,6 +41,7 @@
   import { uid } from '../lib/types';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import type { TranslationKey } from '../lib/locales/en.js';
+  import { pushHistorySnapshot, redoSnapshotStep, undoSnapshotStep } from '../lib/workbook';
   import {
     applyView,
     computeStats,
@@ -99,11 +101,12 @@
     workbookSheets: { id: string; name: string; dataset: Dataset }[];
     activeSheetId: string;
     onDatasetChange: (ds: Dataset) => void;
+    onDropFiles: (files: File[]) => void;
     onClose: () => void;
     onDidChange: () => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onClose, onDidChange, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, onClose, onDidChange, notify }: Props =
     $props();
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
@@ -124,6 +127,7 @@
     viewState.filters = filters;
     viewState.sorts = sorts;
     viewState.history = history;
+    viewState.redoStack = redoStack;
     viewState.scrollRowIndex = scrollRowIndex;
   });
   let showFilters = $state(false);
@@ -261,43 +265,99 @@
     if (target > 0) get(virtualizer).scrollToIndex(target, { align: 'start' });
   });
 
-  /* ---------------- undo (per-sheet history lives in viewState) ---------------- */
+  /* ---------------- undo/redo (per-sheet stacks live in viewState) ---------------- */
   let history = $state<string[]>(viewState.history);
+  let redoStack = $state<string[]>(viewState.redoStack);
   function snapshot(): string {
     return JSON.stringify({ columns: dataset.columns, rows: dataset.rows });
   }
-  // Bound total retained undo text: one 500k-row snapshot is ~42 MB of
-  // JSON, so 30 uncapped snapshots could retain >1 GB (see
-  // docs/MEMORY-UNDO-0.3.md). Oldest snapshots are dropped first; the
-  // most recent one is always kept.
-  const HISTORY_CHAR_BUDGET = 64_000_000;
   function pushHistory() {
-    let next = [...history.slice(-29), snapshot()];
-    let total = next.reduce((sum, s) => sum + s.length, 0);
-    while (next.length > 1 && total > HISTORY_CHAR_BUDGET) {
-      total -= next[0]!.length;
-      next = next.slice(1);
-    }
-    history = next;
+    const r = pushHistorySnapshot(history, redoStack, snapshot());
+    history = r.history;
+    redoStack = r.redoStack;
+  }
+  function applySnapshotString(snap: string) {
+    const parsed = JSON.parse(snap) as { columns: Column[]; rows: string[][] };
+    setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
   }
   function undo() {
-    const last = history[history.length - 1];
-    if (!last) return;
-    const parsed = JSON.parse(last) as { columns: Column[]; rows: string[][] };
-    history = history.slice(0, -1);
-    setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
+    const r = undoSnapshotStep(history, redoStack, snapshot());
+    if (!r.restored) return;
+    history = r.history;
+    redoStack = r.redoStack;
+    applySnapshotString(r.restored);
     notify(t('editor.toastUndone'));
   }
+  function redo() {
+    const r = redoSnapshotStep(history, redoStack, snapshot());
+    if (!r.restored) return;
+    history = r.history;
+    redoStack = r.redoStack;
+    applySnapshotString(r.restored);
+    notify(t('editor.toastRedone'));
+  }
+
+  /* ---------------- keyboard shortcuts (context-aware, input-safe) ---------------- */
+  let searchInput = $state<HTMLInputElement | null>(null);
+
+  function isTypingContext(e: KeyboardEvent): boolean {
+    const el = e.target as HTMLElement | null;
+    return !!el?.closest?.('input, textarea, select, [contenteditable="true"]');
+  }
+
+  /** Closes the topmost overlay; returns true when something was closed. */
+  function closeTopOverlay(): boolean {
+    if (confirm) { confirm = null; return true; }
+    if (templatesOpen) { templatesOpen = false; return true; }
+    if (profilesOpen) { profilesOpen = false; return true; }
+    if (exportOpen && !exporting) { exportOpen = false; return true; }
+    if (showTransform) { showTransform = false; return true; }
+    if (showColumns) { showColumns = false; return true; }
+    if (showFindReplace) { showFindReplace = false; return true; }
+    if (showFilters) { showFilters = false; return true; }
+    if (cleanOpen) { cleanOpen = false; return true; }
+    return false;
+  }
+
   $effect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !editing) {
+      // Cell editing owns the keyboard entirely (its input handles Escape/Enter).
+      if (editing) return;
+      if (e.key === 'Escape') {
+        if (closeTopOverlay()) e.preventDefault();
+        return;
+      }
+      if (isTypingContext(e)) return;
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z') {
         e.preventDefault();
-        undo();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (key === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (key === 'f') {
+        e.preventDefault();
+        searchInput?.focus();
+        searchInput?.select();
+      } else if (key === 's') {
+        e.preventDefault();
+        exportOpen = true;
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   });
+
+  /* ---------------- drag & drop files onto the worksheet ---------------- */
+  let dragCounter = $state(0);
+  const draggingFiles = $derived(dragCounter > 0);
+  function dragHasFiles(e: DragEvent): boolean {
+    return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  }
+
 
   /* ---------------- column operations ---------------- */
   function setColumns(columns: Column[], rows: string[][] = dataset.rows) {
@@ -696,7 +756,37 @@
   }
 </script>
 
-<div class="flex h-full flex-col">
+<div
+  class="relative flex h-full flex-col"
+  ondragenter={(e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragCounter++;
+  }}
+  ondragover={(e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  }}
+  ondragleave={(e) => {
+    if (!dragHasFiles(e)) return;
+    dragCounter = Math.max(0, dragCounter - 1);
+  }}
+  ondrop={(e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragCounter = 0;
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length) onDropFiles(files);
+  }}
+>
+  {#if draggingFiles}
+    <div
+      class="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-accentsoft/80"
+      data-testid="drop-overlay"
+    >
+      <p class="px-6 text-center text-base font-semibold text-fg">{t('dnd.dropHint')}</p>
+    </div>
+  {/if}
+
   <!-- Toolbar -->
   <div class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
     <button
@@ -717,6 +807,7 @@
       <Search size={16} class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
       <input
         type="search"
+        bind:this={searchInput}
         bind:value={search}
         placeholder={t('editor.searchPh')}
         class="w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-8 text-sm text-fg placeholder:text-faint"
@@ -812,6 +903,16 @@
       aria-label={t('editor.undoAria')}
     >
       <Undo2 size={16} />
+    </button>
+    <button
+      class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
+      onclick={redo}
+      disabled={redoStack.length === 0}
+      title={t('editor.redoTitle')}
+      aria-label={t('editor.redoAria')}
+      data-testid="redo-button"
+    >
+      <Redo2 size={16} />
     </button>
 
     <button

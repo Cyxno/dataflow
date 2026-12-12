@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { getLocale, getLocaleTag, setLocale, t } from './lib/i18n.svelte';
   import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
-  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info } from 'lucide-svelte';
+  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info, Keyboard } from 'lucide-svelte';
   import Home from './components/Home.svelte';
   import ImportPreview from './components/ImportPreview.svelte';
   import XlsxPreview from './components/XlsxPreview.svelte';
@@ -10,6 +10,7 @@
   import SheetTabs from './components/SheetTabs.svelte';
   import Dialog from './components/Dialog.svelte';
   import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
+  import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
   import {
     listXlsxSheets,
@@ -85,6 +86,7 @@
   let combineWorkspaceInput = $state<HTMLInputElement | null>(null);
   let mergeSources = $state<MergeFileState[]>([]);
   let mergeParsingLabel = $state<string | null>(null);
+  let shortcutsOpen = $state(false);
   let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedLarge = false;
@@ -94,6 +96,25 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = null), 4500);
   }
+
+  // '?' opens the shortcuts overview (never while typing in a field).
+  $effect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (shortcutsOpen && e.key === 'Escape') {
+        shortcutsOpen = false;
+        e.preventDefault();
+        return;
+      }
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        shortcutsOpen = true;
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
 
   function toggleTheme() {
     theme = theme === 'dark' ? 'light' : 'dark';
@@ -441,6 +462,44 @@
     }
   }
 
+  /**
+   * Routes files dropped onto the worksheet (Phase B):
+   *  - 1 CSV -> append-sheet import preview; multiple CSVs -> merge wizard
+   *  - 1 XLSX -> append-sheet preview; multiple XLSX -> first file only
+   *    (never silently merged into one workbook — one at a time)
+   *  - mixed -> CSVs go to the wizard; Excel files are reported, not imported
+   * Existing worksheets are never overwritten (append semantics throughout).
+   */
+  function routeDroppedFiles(files: File[]) {
+    const csvs: File[] = [];
+    const xlsxs: File[] = [];
+    let invalid = 0;
+    for (const f of files) {
+      if (/\.(xlsx|xlsm)$/i.test(f.name) || f.type.includes('spreadsheetml')) xlsxs.push(f);
+      else if (/\.(csv|txt)$/i.test(f.name) || f.type.includes('csv') || f.type === 'text/plain') csvs.push(f);
+      else invalid++;
+    }
+    if (invalid > 0) {
+      notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
+    }
+    if (csvs.length === 0 && xlsxs.length === 0) return;
+    if (xlsxs.length > 0 && csvs.length === 0) {
+      void handleFile(xlsxs[0]!, { append: true });
+      if (xlsxs.length > 1) {
+        notify(t('dnd.xlsxOneAtATime', { count: formatCount(xlsxs.length - 1, getLocaleTag()) }), 'info');
+      }
+      return;
+    }
+    if (csvs.length === 1 && xlsxs.length === 0) {
+      void handleFile(csvs[0]!, { append: true });
+      return;
+    }
+    void openMergeWizard(csvs);
+    if (xlsxs.length > 0) {
+      notify(t('dnd.mixedNote'), 'info');
+    }
+  }
+
   function pickAppendFile(kind: 'csv' | 'xlsx') {
     importAppend = workbook !== null;
     if (kind === 'csv') appendCsvInput?.click();
@@ -469,6 +528,15 @@
     <span class="ml-1 hidden text-sm text-faint sm:inline">{t('app.tagline')}</span>
     <div class="ml-auto flex items-center gap-2">
       <span class="hidden items-center text-xs text-faint md:inline-flex">{t('app.filesStay')}</span>
+      <button
+        class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
+        onclick={() => (shortcutsOpen = true)}
+        aria-label={t('shortcuts.openAria')}
+        title={t('shortcuts.openAria')}
+        data-testid="shortcuts-open"
+      >
+        <Keyboard size={16} />
+      </button>
       <select
         value={getLocale()}
         onchange={(e) => setLocale((e.currentTarget as HTMLSelectElement).value as Locale)}
@@ -562,6 +630,7 @@
               viewState={currentViewState}
               workbookSheets={workbook.sheets}
               activeSheetId={workbook.activeSheetId}
+              onDropFiles={routeDroppedFiles}
               onDatasetChange={(ds) => {
                 const wb = workbook;
                 const sheet = currentSheet;
@@ -620,6 +689,8 @@
     {/if}
   </main>
 </div>
+
+<ShortcutsDialog open={shortcutsOpen} onClose={() => (shortcutsOpen = false)} />
 
 {#if toast}
   <div

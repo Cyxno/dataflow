@@ -24,4 +24,21 @@ export const fr: Partial<TranslationDict> = {
   'common.loading': 'Chargement…',
 
   'dialog.confirm': 'Confirmer',
+
+  'editor.redoTitle': 'Rétablir (Ctrl+Shift+Z)',
+  'editor.redoAria': 'Rétablir',
+  'editor.toastRedone': 'Rétabli.',
+  'dnd.dropHint': 'Déposez des fichiers ici pour les ajouter comme nouvelles feuilles',
+  'dnd.invalidFiles': { one: '{count} fichier a été ignoré — seuls les fichiers CSV et Excel (.xlsx) peuvent être déposés.', other: '{count} fichiers ont été ignorés — seuls les fichiers CSV et Excel (.xlsx) peuvent être déposés.' },
+  'dnd.xlsxOneAtATime': { one: '1 fichier Excel n’a pas été importé — déposez les fichiers Excel un par un.', other: '{count} fichiers Excel n’ont pas été importés — déposez les fichiers Excel un par un.' },
+  'dnd.mixedNote': 'Les fichiers Excel d’un dépôt mixte ne sont pas importés — déposez-les un par un (les fichiers CSV ont été ouverts dans l’assistant de fusion).',
+  'shortcuts.title': 'Raccourcis clavier',
+  'shortcuts.undo': 'Annuler',
+  'shortcuts.redo': 'Rétablir',
+  'shortcuts.find': 'Rechercher dans les données',
+  'shortcuts.export': 'Ouvrir la boîte d’export',
+  'shortcuts.close': 'Fermer la boîte de dialogue ou le panneau',
+  'shortcuts.help': 'Cet aperçu',
+  'shortcuts.openAria': 'Afficher les raccourcis clavier',
+  'shortcuts.note': 'Les raccourcis fonctionnent hors des champs de texte. Ctrl sous Windows/Linux, Cmd (⌘) sous macOS.',
 };

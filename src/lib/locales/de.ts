@@ -24,4 +24,21 @@ export const de: Partial<TranslationDict> = {
   'common.loading': 'Laden…',
 
   'dialog.confirm': 'Bestätigen',
+
+  'editor.redoTitle': 'Wiederholen (Ctrl+Shift+Z)',
+  'editor.redoAria': 'Wiederholen',
+  'editor.toastRedone': 'Wiederholt.',
+  'dnd.dropHint': 'Dateien hier ablegen, um sie als neue Tabellenblätter hinzuzufügen',
+  'dnd.invalidFiles': { one: '{count} Datei wurde ignoriert — nur CSV- und Excel (.xlsx)-Dateien können abgelegt werden.', other: '{count} Dateien wurden ignoriert — nur CSV- und Excel (.xlsx)-Dateien können abgelegt werden.' },
+  'dnd.xlsxOneAtATime': { one: '1 Excel-Datei wurde nicht importiert — lege Excel-Dateien einzeln ab.', other: '{count} Excel-Dateien wurden nicht importiert — lege Excel-Dateien einzeln ab.' },
+  'dnd.mixedNote': 'Excel-Dateien aus einem gemischten Drop werden nicht importiert — lege sie einzeln ab (CSV-Dateien wurden im Kombinieren-Assistenten geöffnet).',
+  'shortcuts.title': 'Tastaturkürzel',
+  'shortcuts.undo': 'Rückgängig',
+  'shortcuts.redo': 'Wiederholen',
+  'shortcuts.find': 'Daten suchen',
+  'shortcuts.export': 'Exportdialog öffnen',
+  'shortcuts.close': 'Dialog oder Bereich schließen',
+  'shortcuts.help': 'Diese Übersicht',
+  'shortcuts.openAria': 'Tastaturkürzel anzeigen',
+  'shortcuts.note': 'Kürzel funktionieren außerhalb von Textfeldern. Ctrl unter Windows/Linux, Cmd (⌘) unter macOS.',
 };

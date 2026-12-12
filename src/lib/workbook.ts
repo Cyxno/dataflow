@@ -207,5 +207,71 @@ export function appendDatasetsToWorkbook(
 }
 
 export function createSheetViewState(): SheetViewState {
-  return { search: '', filters: [], sorts: [], history: [], scrollRowIndex: 0 };
+  return { search: '', filters: [], sorts: [], history: [], redoStack: [], scrollRowIndex: 0 };
+}
+
+/* ------------------------------------------------------------------ */
+/* Undo/redo snapshot stacks (Phase B)                                 */
+/*                                                                     */
+/* Snapshots are JSON strings of { columns, rows } (the 0.2 format).  */
+/* Both stacks share one character budget: a 500k-row snapshot is     */
+/* ~42 MB of JSON, so uncapped stacks could retain gigabytes. The    */
+/* budget drops OLDEST history entries first, then oldest redo       */
+/* entries (furthest future), always keeping the newest undo point.  */
+/* ------------------------------------------------------------------ */
+
+export const HISTORY_CHAR_BUDGET = 64_000_000;
+export const HISTORY_MAX_ENTRIES = 30;
+
+function trimStacks(
+  history: string[],
+  redoStack: string[],
+): { history: string[]; redoStack: string[] } {
+  let h = history;
+  let r = redoStack;
+  let total = h.reduce((s, x) => s + x.length, 0) + r.reduce((s, x) => s + x.length, 0);
+  while (h.length > 1 && total > HISTORY_CHAR_BUDGET) {
+    total -= h[0]!.length;
+    h = h.slice(1);
+  }
+  while (r.length > 1 && total > HISTORY_CHAR_BUDGET) {
+    total -= r[0]!.length;
+    r = r.slice(1);
+  }
+  return { history: h, redoStack: r };
+}
+
+/** Records a new change: pushes the pre-change snapshot and clears redo (a new edit invalidates the forward history). */
+export function pushHistorySnapshot(
+  history: string[],
+  redoStack: string[],
+  snapshot: string,
+): { history: string[]; redoStack: string[] } {
+  void redoStack; // cleared by definition
+  const next = [...history.slice(-(HISTORY_MAX_ENTRIES - 1)), snapshot];
+  return trimStacks(next, []);
+}
+
+/** One undo step: pops the newest history snapshot and pushes the current state onto redo. */
+export function undoSnapshotStep(
+  history: string[],
+  redoStack: string[],
+  currentSnapshot: string,
+): { history: string[]; redoStack: string[]; restored: string | null } {
+  if (history.length === 0) return { history, redoStack, restored: null };
+  const restored = history[history.length - 1]!;
+  const trimmed = trimStacks(history.slice(0, -1), [...redoStack, currentSnapshot]);
+  return { ...trimmed, restored };
+}
+
+/** One redo step (mirror of undo): pops the newest redo snapshot and pushes current state onto history. */
+export function redoSnapshotStep(
+  history: string[],
+  redoStack: string[],
+  currentSnapshot: string,
+): { history: string[]; redoStack: string[]; restored: string | null } {
+  if (redoStack.length === 0) return { history, redoStack, restored: null };
+  const restored = redoStack[redoStack.length - 1]!;
+  const trimmed = trimStacks([...history, currentSnapshot], redoStack.slice(0, -1));
+  return { ...trimmed, restored };
 }

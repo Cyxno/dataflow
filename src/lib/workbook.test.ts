@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  HISTORY_CHAR_BUDGET,
+  pushHistorySnapshot,
+  redoSnapshotStep,
+  undoSnapshotStep,
   addWorksheet,
   appendDatasetsToWorkbook,
   createSheetViewState,
@@ -137,6 +141,73 @@ describe('building sheets from parsed datasets (import-all / add-sheet)', () => 
     const sheets = worksheetsFromDatasets([{ name: 'Leeg', dataset: empty }]);
     expect(sheets[0]!.dataset.columns).toEqual([]);
     expect(sheets[0]!.dataset.rows).toEqual([]);
+  });
+});
+
+describe('undo/redo snapshot stacks (Phase B)', () => {
+  it('push → undo → redo round-trips exactly', () => {
+    let { history, redoStack } = pushHistorySnapshot([], [], 'v0');
+    ({ history, redoStack } = pushHistorySnapshot(history, redoStack, 'v1'));
+    const u = undoSnapshotStep(history, redoStack, 'v2');
+    expect(u.restored).toBe('v1');
+    expect(u.redoStack).toEqual(['v2']);
+    const r = redoSnapshotStep(u.history, u.redoStack, 'v1');
+    expect(r.restored).toBe('v2');
+    expect(r.history[r.history.length - 1]).toBe('v1');
+    expect(r.redoStack).toEqual([]);
+  });
+
+  it('a new change after undo clears the redo forward-history', () => {
+    const u = undoSnapshotStep(['v0'], [], 'v1');
+    expect(u.redoStack).toEqual(['v1']);
+    const pushed = pushHistorySnapshot(u.history, u.redoStack, 'vX');
+    expect(pushed.redoStack).toEqual([]);
+    expect(redoSnapshotStep(pushed.history, pushed.redoStack, 'vY').restored).toBeNull();
+  });
+
+  it('multiple undo/redo steps walk the whole stack', () => {
+    let h: string[] = [];
+    let r: string[] = [];
+    for (const v of ['a', 'b', 'c']) {
+      const res = pushHistorySnapshot(h, r, v);
+      h = res.history; r = res.redoStack;
+    }
+    const seq: (string | null)[] = [];
+    let cur = 'd';
+    for (let i = 0; i < 3; i++) {
+      const u = undoSnapshotStep(h, r, cur);
+      seq.push(u.restored);
+      h = u.history; r = u.redoStack;
+      cur = u.restored ?? cur;
+    }
+    expect(seq).toEqual(['c', 'b', 'a']);
+    for (let i = 0; i < 3; i++) {
+      const rd = redoSnapshotStep(h, r, cur);
+      cur = rd.restored ?? cur;
+      h = rd.history; r = rd.redoStack;
+    }
+    expect(cur).toBe('d');
+  });
+
+  it('byte budget bounds combined stacks, newest undo point always kept', () => {
+    const big = 'x'.repeat(40_000_000); // 40M chars per snapshot
+    let h: string[] = [];
+    let r: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const res = pushHistorySnapshot(h, r, big + i);
+      h = res.history; r = res.redoStack;
+    }
+    const total = h.reduce((s, x) => s + x.length, 0);
+    expect(total).toBeLessThanOrEqual(HISTORY_CHAR_BUDGET);
+    expect(h[h.length - 1]).toContain('x'.repeat(10) + '3');
+    // a single oversized snapshot is still kept (one undo level)
+    const single = pushHistorySnapshot([], [], 'y'.repeat(HISTORY_CHAR_BUDGET + 5));
+    expect(single.history).toHaveLength(1);
+  });
+
+  it('undo/redo on empty stacks are no-ops', () => {
+    expect(undoSnapshotStep([], [], 'cur').restored).toBeNull();
+    expect(redoSnapshotStep([], [], 'cur').restored).toBeNull();
   });
 });
 

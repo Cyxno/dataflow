@@ -613,6 +613,24 @@ export const en = {
   'panel.convertParam': 'Convert',
   'panel.formatParam': 'Format',
   'panel.partParam': 'Part',
+
+  // Phase B: redo, shortcuts, drag-and-drop
+  'editor.redoTitle': 'Redo (Ctrl+Shift+Z)',
+  'editor.redoAria': 'Redo',
+  'editor.toastRedone': 'Redone.',
+  'dnd.dropHint': 'Drop files here to add them as new worksheets',
+  'dnd.invalidFiles': { one: '{count} file was ignored — only CSV and Excel (.xlsx) files can be dropped.', other: '{count} files were ignored — only CSV and Excel (.xlsx) files can be dropped.' },
+  'dnd.xlsxOneAtATime': { one: '1 Excel file was not imported — drop Excel files one at a time.', other: '{count} Excel files were not imported — drop Excel files one at a time.' },
+  'dnd.mixedNote': 'Excel files from a mixed drop are not imported — drop them one at a time (CSV files were opened in the combine wizard).',
+  'shortcuts.title': 'Keyboard shortcuts',
+  'shortcuts.undo': 'Undo',
+  'shortcuts.redo': 'Redo',
+  'shortcuts.find': 'Search data',
+  'shortcuts.export': 'Open export dialog',
+  'shortcuts.close': 'Close dialog or panel',
+  'shortcuts.help': 'This overview',
+  'shortcuts.openAria': 'Show keyboard shortcuts',
+  'shortcuts.note': 'Shortcuts work outside text fields. Ctrl on Windows/Linux, Cmd (⌘) on macOS.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

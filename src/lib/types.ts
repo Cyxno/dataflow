@@ -94,6 +94,8 @@ export interface SheetViewState {
   sorts: SortSpec[];
   /** Undo snapshot stack (per sheet — never shared across sheets). */
   history: string[];
+  /** Redo snapshot stack: futures captured by undo, cleared by any new change. */
+  redoStack: string[];
   /** First visible row index in the current view (scroll restore). */
   scrollRowIndex: number;
 }
