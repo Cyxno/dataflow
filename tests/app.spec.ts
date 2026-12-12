@@ -711,6 +711,63 @@ test('drag and drop: multiple CSVs open the merge wizard; invalid files rejected
   await expect(page.getByText('a.csv')).toBeVisible();
 });
 
+test('autosave status: edit → dirty/saving → saved, persists across refresh', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Saved Mouse');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => page.getByTestId('save-status').getAttribute('data-status'), { timeout: 10000 }).toBe('saved');
+  await page.reload();
+  await page.getByRole('button', { name: /Sample orders/ }).first().click();
+  await expect(page.getByText('Saved Mouse', { exact: true })).toBeVisible();
+});
+
+test('autosave status: simulated IndexedDB failure shows error, retry recovers', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.indexedDB;
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        if ((window as unknown as { __failIdb?: boolean }).__failIdb) throw new Error('idb unavailable');
+        return real;
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+  await page.evaluate(() => {
+    (window as unknown as { __failIdb: boolean }).__failIdb = true;
+  });
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Retry Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status-error')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('save-status-error')).toContainText('Save failed');
+  // recover: allow IDB again and retry from the indicator
+  await page.evaluate(() => {
+    (window as unknown as { __failIdb: boolean }).__failIdb = false;
+  });
+  await page.getByTestId('save-status-error').click();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+});
+
+test('autosave status follows the UI language (nl)', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sheetslicer-locale', 'nl'));
+  await page.goto('/');
+  await page.getByRole('button', { name: /voorbeelddata/i }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('NL Mouse');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => page.getByTestId('save-status').innerText(), { timeout: 10000 }).toContain('Opgeslagen');
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();

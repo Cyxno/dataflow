@@ -247,9 +247,17 @@
   const virtualTotal = $derived($virtualizer.getTotalSize());
 
   /* ---------------- persistence signal (debounce + status live in App) ---------------- */
+  let firstPersistSignal = true;
   $effect(() => {
     void dataset;
-    onDidChange();
+    // Skip the mount-time run: opening a sheet is not a change.
+    if (firstPersistSignal) {
+      firstPersistSignal = false;
+      return;
+    }
+    // untrack: scheduleSave reads App workbook state — subscribing this
+    // effect to it would re-trigger on every App render (update loop).
+    untrack(() => onDidChange());
   });
 
   /* ---------------- per-sheet scroll position ---------------- */

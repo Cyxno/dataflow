@@ -135,14 +135,24 @@ export function storedRecordToWorkbook(record: unknown): StoredWorkbook | null {
   return null;
 }
 
-/** Converts a Workbook to the stored v2 record shape (strips nothing else — view state is never stored). */
+/**
+ * Converts a Workbook to the stored v2 record shape (strips nothing else — view state is never stored).
+ * Columns/rows are copied into plain objects/arrays: the live workbook
+ * may be behind Svelte $state proxies, which IndexedDB cannot
+ * structured-clone (writes would silently fail — found in Phase C).
+ */
 export function workbookToStored(workbook: Workbook): StoredWorkbook {
   return {
     version: 2,
     id: workbook.id,
     name: workbook.name,
     sheets: workbook.sheets.map((s) =>
-      toStoredSheet(s.id, s.name, s.dataset.columns, s.dataset.rows),
+      toStoredSheet(
+        s.id,
+        s.name,
+        s.dataset.columns.map((c) => ({ ...c })),
+        s.dataset.rows.map((r) => [...r]),
+      ),
     ),
     activeSheetId: workbook.activeSheetId,
     createdAt: workbook.createdAt,
