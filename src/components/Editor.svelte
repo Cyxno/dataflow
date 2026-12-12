@@ -21,6 +21,7 @@
     LayoutGrid,
     Plus,
     Replace,
+    Scissors,
     Search,
     SlidersHorizontal,
     ToggleLeft,
@@ -108,6 +109,7 @@
   import ProfilesDialog from './ProfilesDialog.svelte';
   import TransformPanel from './TransformPanel.svelte';
   import DuplicateFinder from './DuplicateFinder.svelte';
+  import SplitMergeDialog from './SplitMergeDialog.svelte';
   import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
@@ -155,6 +157,7 @@
   let showTransform = $state(false);
   let transformPreset = $state<TransformStep[] | null>(null);
   let showDuplicates = $state(false);
+  let showSplitMerge = $state(false);
 
   /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
   let qualityOpen = $state(false);
@@ -438,6 +441,7 @@
     if (exportOpen && !exporting) { exportOpen = false; return true; }
     if (showTransform) { showTransform = false; transformPreset = null; return true; }
     if (showDuplicates) { showDuplicates = false; return true; }
+    if (showSplitMerge) { showSplitMerge = false; return true; }
     if (qualityOpen) { qualityOpen = false; return true; }
     if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
@@ -862,6 +866,22 @@
     notify(t('dup.toastRemoved', { count: fc(removedCount) }));
   }
 
+  /**
+   * Split/Merge dialog apply (0.4.0 Fase 2): receives the exact dataset
+   * the dialog previewed; applying is precisely one undo step. Filters,
+   * sorts and the highlight are pruned when their column disappeared.
+   */
+  function applySplitMerge(next: Dataset) {
+    pushHistory();
+    setDataset(next);
+    const ids = new Set(next.columns.map((c) => c.id));
+    filters = filters.filter((f) => ids.has(f.columnId));
+    sorts = sorts.filter((s) => ids.has(s.columnId));
+    if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
+    showSplitMerge = false;
+    notify(t('editor.toastStepsDone', { title: t('sm.title') }));
+  }
+
   function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
     requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
@@ -1156,6 +1176,15 @@
       data-testid="dup-open"
     >
       <Copy size={15} /> <span class="hidden sm:inline">{t('dup.openButton')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showSplitMerge ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showSplitMerge = !showSplitMerge)}
+      title={t('sm.openTitle')}
+      data-testid="sm-open"
+    >
+      <Scissors size={15} /> <span class="hidden sm:inline">{t('sm.openButton')}</span>
     </button>
 
     <button
@@ -1631,6 +1660,14 @@
         {dataset}
         onClose={() => (showDuplicates = false)}
         onApply={applyDuplicateRemoval}
+      />
+    {/if}
+
+    {#if showSplitMerge}
+      <SplitMergeDialog
+        {dataset}
+        onClose={() => (showSplitMerge = false)}
+        onApply={applySplitMerge}
       />
     {/if}
 

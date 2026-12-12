@@ -13,6 +13,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   optionally fill missing values from duplicates, then remove as a
   single undoable step. Frozen columns now also survive a workbook
   reload (0.4.0 D8 fix).
+- **Split & merge columns** (0.4.0 Fase 2): split a column by delimiter,
+  first/last delimiter, fixed width or validated regex, optionally
+  keeping the source and naming the outputs; merge columns in a chosen
+  order with a custom separator, prefix/suffix, and optional
+  trim/skip-empty/keep-sources — with a live preview on the exact
+  result and one undo step per application. Existing profiles and
+  transform sequences keep working unchanged.
 
 ## [0.2.0] — 2026-12-12
 

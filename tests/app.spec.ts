@@ -95,6 +95,54 @@ test('duplicate finder cancel leaves data untouched (0.4.0 Fase 1)', async ({ pa
   await expect(page.getByText('4 of 4 rows')).toBeVisible();
 });
 
+test('split column dialog previews, applies with custom labels, one undo restores (0.4.0 Fase 2)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/sm-names.csv');
+  fs.writeFileSync(file, ['FullName;City', 'Jan Jansen;Amsterdam', 'Piet Pietersen;Utrecht'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('sm-open').click();
+  await expect(page.getByTestId('sm-dialog')).toBeVisible();
+  await page.getByTestId('sm-output-labels').fill('First name, Last name');
+  await expect(page.getByTestId('sm-preview')).toContainText('Jansen');
+  await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('data-table').getByText('First name')).toBeVisible();
+  await expect(page.getByTestId('data-table').getByText('Jansen', { exact: true })).toBeVisible();
+  await expect(page.getByText('Jan Jansen', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+});
+
+test('merge columns dialog previews, applies, one undo restores (0.4.0 Fase 2)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/sm-names.csv');
+  fs.writeFileSync(file, ['FullName;City', 'Jan Jansen;Amsterdam', 'Piet Pietersen;Utrecht'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('sm-open').click();
+  await page.getByTestId('sm-tab-merge').click();
+  await page.getByTestId('sm-new-label').fill('Person');
+  await page.getByTestId('sm-skip-empty').check();
+  await expect(page.getByTestId('sm-preview')).toContainText('Amsterdam');
+  await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('data-table').getByText('Person')).toBeVisible();
+  await expect(page.getByText('Jan Jansen Amsterdam', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Jan Jansen Amsterdam', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+});
+
+test('split/merge dialog cancel leaves data untouched (0.4.0 Fase 2)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('sm-open').click();
+  await expect(page.getByTestId('sm-dialog')).toBeVisible();
+  await page.getByTestId('sm-cancel').click();
+  await expect(page.getByTestId('sm-dialog')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
 test('column panel can hide a column', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);

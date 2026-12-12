@@ -106,6 +106,195 @@ describe('column transforms', () => {
   });
 });
 
+describe('splitColumn modes (Fase 2)', () => {
+  const oneCol = (rows: string[][], label = 'V'): Dataset => ({
+    id: uid(),
+    name: 't',
+    columns: [{ id: 'v', label, type: 'text', visible: true, width: 140 }],
+    rows,
+  });
+
+  it('first/last split at the first/last delimiter occurrence only', () => {
+    const d = oneCol([['A-B-C'], ['plain']]);
+    const first = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: '-', into: 2, mode: 'first' });
+    expect(first.error).toBeUndefined();
+    expect(first.dataset.columns).toHaveLength(2);
+    expect(first.dataset.rows).toEqual([
+      ['A', 'B-C'],
+      ['plain', ''],
+    ]);
+    const last = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: '-', into: 2, mode: 'last' });
+    expect(last.dataset.rows).toEqual([
+      ['A-B', 'C'],
+      ['plain', ''],
+    ]);
+  });
+
+  it('fixedWidth slices by cumulative widths, last part takes the remainder', () => {
+    const r = applyTransform(oneCol([['ABCDEFGHIJ'], ['xy']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'fixedWidth', widths: [3, 4],
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.dataset.rows).toEqual([
+      ['ABC', 'DEFG', 'HIJ'],
+      ['xy', '', ''],
+    ]);
+    const bad = applyTransform(oneCol([['abc']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'fixedWidth', widths: [0],
+    });
+    expect(bad.error).toBeTruthy();
+    const empty = applyTransform(oneCol([['abc']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'fixedWidth', widths: [],
+    });
+    expect(empty.error).toBeTruthy();
+  });
+
+  it('regex splits on matches, surplus rejoined with the matched text', () => {
+    const r = applyTransform(oneCol([['Jan Jansen extra']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'regex', pattern: '\\s+',
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.dataset.rows).toEqual([['Jan', 'Jansen extra']]);
+  });
+
+  it('regex capture groups never leak into cells (unlike String.split)', () => {
+    const r = applyTransform(oneCol([['a1b22c']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '', into: 3, mode: 'regex', pattern: '(\\d+)',
+    });
+    expect(r.dataset.rows).toEqual([['a', 'b', 'c']]);
+  });
+
+  it('regex empty matches terminate and preserve the value in the last cell', () => {
+    const r = applyTransform(oneCol([['ab']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'regex', pattern: 'x*',
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.dataset.rows).toEqual([['', 'ab']]);
+  });
+
+  it('invalid regex pattern, flags and oversized patterns are safe errors with unchanged dataset', () => {
+    const d = oneCol([['abc']]);
+    const invalid = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'regex', pattern: '(' });
+    expect(invalid.error).toBeTruthy();
+    expect(invalid.dataset).toBe(d);
+    const badFlags = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'regex', pattern: 'a', flags: 'z' });
+    expect(badFlags.error).toBeTruthy();
+    const tooLong = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'regex', pattern: 'a'.repeat(201) });
+    expect(tooLong.error).toBeTruthy();
+    const missing = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: '', into: 2, mode: 'regex', pattern: '' });
+    expect(missing.error).toBeTruthy();
+  });
+
+  it('outputLabels name the new columns; count mismatch errors; duplicates are normalized unique', () => {
+    const d = oneCol([['Jan Jansen']], 'Name');
+    const r = applyTransform(d, {
+      kind: 'splitColumn', columnId: 'v', delimiter: ' ', into: 2, outputLabels: ['Voornaam', 'Achternaam'],
+    });
+    expect(r.dataset.columns.map((c) => c.label)).toEqual(['Voornaam', 'Achternaam']);
+    const mismatch = applyTransform(d, {
+      kind: 'splitColumn', columnId: 'v', delimiter: ' ', into: 2, outputLabels: ['only'],
+    });
+    expect(mismatch.error).toBeTruthy();
+    const dup = applyTransform(d, {
+      kind: 'splitColumn', columnId: 'v', delimiter: ' ', into: 2, outputLabels: ['X', 'X'],
+    });
+    expect(dup.dataset.columns.map((c) => c.label)).toEqual(['X', 'X (2)']);
+  });
+
+  it('keepSource retains the original column before the new ones', () => {
+    const r = applyTransform(oneCol([['A-B']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '-', into: 2, keepSource: true,
+    });
+    expect(r.dataset.columns.map((c) => c.label)).toEqual(['V', 'V 1', 'V 2']);
+    expect(r.dataset.rows).toEqual([['A-B', 'A', 'B']]);
+  });
+
+  it('empty values split to empty cells and do not count as affected', () => {
+    const r = applyTransform(oneCol([[''], ['x']]), {
+      kind: 'splitColumn', columnId: 'v', delimiter: '-', into: 2,
+    });
+    expect(r.dataset.rows).toEqual([
+      ['', ''],
+      ['x', ''],
+    ]);
+    expect(r.affected).toBe(1);
+  });
+
+  it('legacy step JSON without any Fase 2 fields behaves exactly as before', () => {
+    const legacy = JSON.parse(JSON.stringify({ kind: 'splitColumn', columnId: 'code', delimiter: '-', into: 3 })) as TransformStep;
+    const r = applyTransform(makeDs(), legacy);
+    expect(r.error).toBeUndefined();
+    expect(r.dataset.columns.map((c) => c.label)).toEqual(['Name', 'Prijs', 'Datum', 'Code 1', 'Code 2', 'Code 3']);
+    expect(r.dataset.rows[0]).toEqual(['  Ada  Lovelace ', '€ 1.234,567', '03-04-2026', 'AB', '12', 'XL']);
+  });
+
+  it('splits 250,000 rows quickly', () => {
+    const rows = Array.from({ length: 250_000 }, (_, i) => [`user${i} example ${i}`]);
+    const d = oneCol(rows);
+    const t0 = performance.now();
+    const r = applyTransform(d, { kind: 'splitColumn', columnId: 'v', delimiter: ' ', into: 2 });
+    const elapsed = performance.now() - t0;
+    // eslint-disable-next-line no-console
+    console.log(`[split 250k] ${Math.round(elapsed)}ms`);
+    expect(r.affected).toBe(250_000);
+    expect(r.dataset.rows[249_999]).toEqual(['user249999', 'example 249999']);
+    expect(elapsed).toBeLessThan(5_000);
+  });
+});
+
+describe('mergeColumns options (Fase 2)', () => {
+  it('skipEmpty + trimValues drops padded empties instead of leaving stray separators', () => {
+    const d = makeDs();
+    const plain = applyTransform(d, { kind: 'mergeColumns', columnIds: ['name', 'code'], separator: ' ', newLabel: 'X' });
+    expect(plain.dataset.rows[2]![0]).toBe(' '); // legacy: both empty → separator remains
+    const trimmed = applyTransform(d, {
+      kind: 'mergeColumns', columnIds: ['name', 'code'], separator: ' ', newLabel: 'X',
+      trimValues: true, skipEmpty: true,
+    });
+    expect(trimmed.dataset.rows[0]![0]).toBe('Ada  Lovelace AB-12-XL');
+    expect(trimmed.dataset.rows[2]![0]).toBe('');
+  });
+
+  it('prefix/suffix wrap non-empty results only', () => {
+    const d = makeDs();
+    const r = applyTransform(d, {
+      kind: 'mergeColumns', columnIds: ['name', 'code'], separator: ' · ', newLabel: 'X', prefix: '[', suffix: ']',
+    });
+    expect(r.dataset.rows[1]![0]).toBe('[bob · CD-34]');
+    expect(r.dataset.rows[2]![0]).toBe('[ · ]'); // legacy join of two empties is ' · ' (non-empty) → wrapped
+    const skipped = applyTransform(d, {
+      kind: 'mergeColumns', columnIds: ['name', 'code'], separator: ' · ', newLabel: 'X',
+      prefix: '[', suffix: ']', skipEmpty: true,
+    });
+    expect(skipped.dataset.rows[2]![0]).toBe(''); // nothing left → no prefix/suffix
+  });
+
+  it('keepSources inserts the merged column before the first source and keeps sources intact', () => {
+    const r = applyTransform(makeDs(), {
+      kind: 'mergeColumns', columnIds: ['code', 'name'], separator: ' ', newLabel: 'Full', keepSources: true,
+    });
+    expect(r.dataset.columns.map((c) => c.label)).toEqual(['Full', 'Name', 'Prijs', 'Datum', 'Code']);
+    expect(r.dataset.rows[1]![0]).toBe('CD-34 bob');
+    expect(r.dataset.rows[1]![1]).toBe('bob');
+    expect(r.dataset.rows[1]![4]).toBe('CD-34');
+  });
+
+  it('columnIds order is the join order (configurable sequence)', () => {
+    const r = applyTransform(makeDs(), { kind: 'mergeColumns', columnIds: ['code', 'name'], separator: '-', newLabel: 'R' });
+    expect(r.dataset.rows[1]![0]).toBe('CD-34-bob');
+    const custom = applyTransform(makeDs(), { kind: 'mergeColumns', columnIds: ['name', 'code'], separator: '\t', newLabel: 'R' });
+    expect(custom.dataset.rows[1]![0]).toBe('bob\tCD-34');
+  });
+
+  it('legacy merge step JSON without Fase 2 fields behaves exactly as before', () => {
+    const legacy = JSON.parse(JSON.stringify({ kind: 'mergeColumns', columnIds: ['name', 'code'], separator: ' · ', newLabel: 'Full' })) as TransformStep;
+    const r = applyTransform(makeDs(), legacy);
+    expect(r.dataset.columns.map((c) => c.label)).toEqual(['Full', 'Prijs', 'Datum']);
+    expect(r.dataset.rows[1]![0]).toBe('bob · CD-34');
+    expect(r.dataset.rows[2]![0]).toBe(' · ');
+  });
+});
+
 describe('numeric transforms (European formats)', () => {
   it('round preserves currency symbol', () => {
     const r = applyTransform(makeDs(), { kind: 'roundNumber', columnId: 'price', decimals: 2 });

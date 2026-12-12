@@ -9,6 +9,7 @@ import {
   removeProfile,
   renameProfile,
 } from './profiles.js';
+import type { TransformStep } from './transform.js';
 
 // Minimal localStorage stub for Node test env.
 const store = new Map<string, string>();
@@ -78,6 +79,27 @@ describe('cleaning profiles (v2 steps + v1 migration)', () => {
       { kind: 'trimWhitespace' },
       { kind: 'upperCase', columnId: 'c1' },
     ]);
+  });
+
+  it('Fase 2 extended split/merge steps round-trip through profile storage unchanged', () => {
+    const steps: TransformStep[] = [
+      {
+        kind: 'splitColumn', columnId: 'c1', delimiter: ' ', into: 2,
+        mode: 'first', keepSource: true, outputLabels: ['First', 'Rest'],
+      },
+      {
+        kind: 'mergeColumns', columnIds: ['c1', 'c2'], separator: ' · ', newLabel: 'Full',
+        skipEmpty: true, trimValues: true, prefix: '[', suffix: ']', keepSources: true,
+      },
+      {
+        kind: 'splitColumn', columnId: 'c3', delimiter: '', into: 2, mode: 'regex', pattern: '\\s+',
+      },
+    ];
+    const profile = createProfile('Split & merge', [...steps]);
+    addProfile([], profile);
+    const loaded = loadProfiles();
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0]!.steps).toEqual(steps);
   });
 
   it('migrates v1 profiles (bare op strings) to steps', () => {
