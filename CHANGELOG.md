@@ -28,6 +28,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   replace the current sheet after confirmation as one undo step.
   Non-numeric values are skipped and reported, never treated as zero;
   currency metadata carries over to aggregate columns.
+- **Advanced joins** (0.4.0 Fase 4): multi-column key pairs, inner,
+  left, right and full outer joins, first-match (legacy default) or
+  all-matches with an explicit many-to-many confirmation. Expected
+  output is pre-counted before building: a warning above 250,000
+  rows and refusal above 1,000,000. Right-column selection and
+  prefixes are configurable; existing single-key joins are unchanged.
 
 ## [0.2.0] — 2026-12-12
 

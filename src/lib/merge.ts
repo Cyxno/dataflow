@@ -227,6 +227,8 @@ export interface AppendResult {
   duplicatesRemoved: number;
   perSourceRows: number[];
   typeWarnings: TypeWarning[];
+  /** Fase 4: present when this result came from a join (carried through the commit route). */
+  joinStats?: JoinPreCount;
 }
 
 const DEFAULT_SOURCE_LABEL = '_Source file';
@@ -306,9 +308,10 @@ export function buildAppend(plan: AppendPlan): AppendResult {
 }
 
 /* ------------------------------------------------------------------ */
-/* Join (left / inner on one key pair) — never multiplies rows         */
+/* Join — legacy single-key (0.3) plus advanced multi-key (0.4.0)      */
 /* ------------------------------------------------------------------ */
 
+/** Legacy join plan (0.3): single key pair, left/inner, first-match. Kept working unchanged. */
 export interface JoinPlan {
   left: MergeSource;
   right: MergeSource;
@@ -318,6 +321,50 @@ export interface JoinPlan {
   caseSensitive?: boolean;
 }
 
+export type JoinMode = 'inner' | 'left' | 'right' | 'full';
+export type JoinMatchMode = 'first' | 'all';
+
+export interface JoinKeyPair {
+  leftIndex: number;
+  rightIndex: number;
+}
+
+/** Advanced join plan (0.4.0 Fase 4): multi-key, four modes, first/all matching. */
+export interface JoinPlanV2 {
+  left: MergeSource;
+  right: MergeSource;
+  keyPairs: JoinKeyPair[];
+  mode: JoinMode;
+  /** 'first' (default): at most one match per left row — the legacy behaviour. */
+  matchMode?: JoinMatchMode;
+  caseSensitive?: boolean;
+  /** Selected right-side output columns (indexes into right.labels); default depends on mode (see buildJoinV2). */
+  rightColumnIndexes?: number[];
+  /** Prepended to every right-side output label before collision suffixing. */
+  rightLabelPrefix?: string;
+  /**
+   * Explicit many-to-many opt-in. Required when matchMode is 'all' and the
+   * pre-count shows actual row multiplication (see countJoinOutput).
+   */
+  allowManyToMany?: boolean;
+}
+
+/** Expected output size and match statistics, computed BEFORE building any rows. */
+export interface JoinPreCount {
+  outputRows: number;
+  matchedLeftRows: number;
+  leftOnlyRows: number;
+  rightOnlyRows: number;
+  matchedPairs: number;
+  duplicateRightKeyCount: number;
+  /** True when matchMode 'all' would actually multiply rows. */
+  requiresOptIn: boolean;
+  /** outputRows > JOIN_WARNING_ROWS — warn before building. */
+  exceedsWarning: boolean;
+  /** outputRows > JOIN_MAX_ROWS — refuse to build. */
+  exceedsLimit: boolean;
+}
+
 export interface JoinResult {
   labels: string[];
   rows: string[][];
@@ -325,80 +372,282 @@ export interface JoinResult {
   leftUnmatched: number;
   /** Distinct right-side keys never matched by any left row. */
   rightUnmatchedKeys: number;
-  /** Right-side keys occurring more than once (first occurrence wins). */
+  /** Right-side keys occurring more than once (first occurrence wins in 'first' mode). */
   duplicateRightKeys: { key: string; count: number }[];
+  /** Fase 4 additions (superset — legacy fields above keep their 0.3 meaning). */
+  mode: JoinMode;
+  matchMode: JoinMatchMode;
+  matchedPairs: number;
+  rightOnlyRows: number;
+  outputRows: number;
+  preCount: JoinPreCount;
 }
+
+/** Above this many expected output rows the UI must warn. */
+export const JOIN_WARNING_ROWS = 250_000;
+/** Above this many expected output rows the join is refused (no partial result). */
+export const JOIN_MAX_ROWS = 1_000_000;
 
 function joinKey(value: string, caseSensitive: boolean): string {
   const v = value ?? '';
   return caseSensitive ? v.trim() : v.trim().toLowerCase();
 }
 
-/**
- * Builds a left or inner join on a single key pair.
- *
- * Safety rules (never silently misleading):
- *  - Right-side duplicate keys: the FIRST right row wins; every
- *    duplicated key is reported with its count. Rows are never
- *    multiplied (no many-to-many explosion).
- *  - Empty keys never match (left rows with empty keys are unmatched;
- *    inner join drops them).
- *  - Colliding right column names are suffixed with the right file
- *    name so nothing is silently overwritten.
- *  - Source rows are referenced only where untouched; output rows are
- *    new arrays (result is a new dataset by design).
- */
-export function buildJoin(plan: JoinPlan): JoinResult {
-  const caseSensitive = plan.caseSensitive ?? false;
-  const { left, right } = plan;
+/** Adapts a legacy single-pair plan to v2 (first-match, same mode/case handling). */
+export function joinPlanFromLegacy(plan: JoinPlan): JoinPlanV2 {
+  return {
+    left: plan.left,
+    right: plan.right,
+    keyPairs: [{ leftIndex: plan.leftKeyIndex, rightIndex: plan.rightKeyIndex }],
+    mode: plan.mode,
+    matchMode: 'first',
+    ...(plan.caseSensitive !== undefined ? { caseSensitive: plan.caseSensitive } : {}),
+  };
+}
 
-  const rightIndexByKey = new Map<string, number>();
-  const rightKeyCounts = new Map<string, number>();
-  right.rows.forEach((row, ri) => {
-    const key = joinKey(row[plan.rightKeyIndex] ?? '', caseSensitive);
-    if (key === '') return;
-    rightKeyCounts.set(key, (rightKeyCounts.get(key) ?? 0) + 1);
-    if (!rightIndexByKey.has(key)) rightIndexByKey.set(key, ri);
+function validateJoinPlanV2(plan: JoinPlanV2): { caseSensitive: boolean; matchMode: JoinMatchMode } {
+  if (plan.keyPairs.length === 0) throw new Error('Join requires at least one key pair.');
+  const seenLeft = new Set<number>();
+  const seenRight = new Set<number>();
+  for (const pair of plan.keyPairs) {
+    if (pair.leftIndex < 0 || pair.leftIndex >= plan.left.labels.length) {
+      throw new Error(`Left key index out of range: ${pair.leftIndex}`);
+    }
+    if (pair.rightIndex < 0 || pair.rightIndex >= plan.right.labels.length) {
+      throw new Error(`Right key index out of range: ${pair.rightIndex}`);
+    }
+    if (seenLeft.has(pair.leftIndex) || seenRight.has(pair.rightIndex)) {
+      throw new Error('Each column can be used in at most one key pair.');
+    }
+    seenLeft.add(pair.leftIndex);
+    seenRight.add(pair.rightIndex);
+  }
+  if (plan.rightColumnIndexes) {
+    const seen = new Set<number>();
+    for (const idx of plan.rightColumnIndexes) {
+      if (idx < 0 || idx >= plan.right.labels.length) throw new Error(`Right output column out of range: ${idx}`);
+      if (seen.has(idx)) throw new Error(`Right output column repeated: ${idx}`);
+      seen.add(idx);
+    }
+  }
+  return {
+    caseSensitive: plan.caseSensitive ?? false,
+    matchMode: plan.matchMode ?? 'first',
+  };
+}
+
+interface RightIndex {
+  byEncodedKey: Map<string, { values: string[]; rowIndexes: number[] }>;
+}
+
+/** Normalized composite key values for a row; matchable only when every component is non-empty. */
+function compositeKey(
+  row: string[],
+  indexes: number[],
+  caseSensitive: boolean,
+): { values: string[]; matchable: boolean } {
+  const values = indexes.map((i) => joinKey(row[i] ?? '', caseSensitive));
+  return { values, matchable: values.every((v) => v !== '') };
+}
+
+function buildRightIndex(plan: JoinPlanV2, caseSensitive: boolean): RightIndex {
+  const rightKeyIndexes = plan.keyPairs.map((p) => p.rightIndex);
+  const byEncodedKey = new Map<string, { values: string[]; rowIndexes: number[] }>();
+  plan.right.rows.forEach((row, ri) => {
+    const { values, matchable } = compositeKey(row, rightKeyIndexes, caseSensitive);
+    if (!matchable) return;
+    const encoded = JSON.stringify(values);
+    const existing = byEncodedKey.get(encoded);
+    if (existing) existing.rowIndexes.push(ri);
+    else byEncodedKey.set(encoded, { values, rowIndexes: [ri] });
   });
-  const duplicateRightKeys = [...rightKeyCounts.entries()]
-    .filter(([, count]) => count > 1)
-    .map(([key, count]) => ({ key, count }))
-    .sort((a, b) => b.count - a.count);
+  return { byEncodedKey };
+}
 
-  const rightValueIndexes = right.labels
-    .map((_, i) => i)
-    .filter((i) => i !== plan.rightKeyIndex);
+/**
+ * Computes the expected join output size and match statistics without
+ * building result rows. This is the safety gate for many-to-many:
+ * callers must check exceedsLimit (refuse) and exceedsWarning (warn)
+ * and, for actual multiplication under matchMode 'all', require the
+ * explicit allowManyToMany opt-in before building.
+ */
+export function countJoinOutput(plan: JoinPlanV2): JoinPreCount {
+  const { caseSensitive, matchMode } = validateJoinPlanV2(plan);
+  const { byEncodedKey } = buildRightIndex(plan, caseSensitive);
+  const leftKeyIndexes = plan.keyPairs.map((p) => p.leftIndex);
+
+  let matchedLeftRows = 0;
+  let matchedPairs = 0;
+  const usedRightRows = new Set<number>();
+  const matchedKeys = new Set<string>();
+
+  for (const lrow of plan.left.rows) {
+    const { values, matchable } = compositeKey(lrow, leftKeyIndexes, caseSensitive);
+    if (!matchable) continue;
+    const encoded = JSON.stringify(values);
+    const entry = byEncodedKey.get(encoded);
+    if (!entry) continue;
+    matchedLeftRows++;
+    matchedKeys.add(encoded);
+    if (matchMode === 'first') {
+      matchedPairs++;
+      usedRightRows.add(entry.rowIndexes[0]!);
+    } else {
+      matchedPairs += entry.rowIndexes.length;
+      for (const ri of entry.rowIndexes) usedRightRows.add(ri);
+    }
+  }
+
+  const leftOnlyRows = plan.left.rows.length - matchedLeftRows;
+  const rightOnlyRows = plan.right.rows.length - usedRightRows.size;
+  let outputRows: number;
+  switch (plan.mode) {
+    case 'inner':
+      outputRows = matchedPairs;
+      break;
+    case 'left':
+      outputRows = matchedPairs + leftOnlyRows;
+      break;
+    case 'right':
+      outputRows = matchedPairs + rightOnlyRows;
+      break;
+    case 'full':
+      outputRows = matchedPairs + leftOnlyRows + rightOnlyRows;
+      break;
+  }
+  const duplicateRightKeyCount = [...byEncodedKey.values()].filter((e) => e.rowIndexes.length > 1).length;
+  return {
+    outputRows,
+    matchedLeftRows,
+    leftOnlyRows,
+    rightOnlyRows,
+    matchedPairs,
+    duplicateRightKeyCount,
+    requiresOptIn: matchMode === 'all' && matchedPairs > matchedLeftRows,
+    exceedsWarning: outputRows > JOIN_WARNING_ROWS,
+    exceedsLimit: outputRows > JOIN_MAX_ROWS,
+  };
+}
+
+/**
+ * Builds a join result from a v2 plan.
+ *
+ * Deterministic order: left rows in original order (each followed by
+ * its matches in right-row order under matchMode 'all'), then — for
+ * right/full — unmatched right rows in original order with coalesced
+ * key values in the left key columns.
+ *
+ * Output columns: all left columns, then the selected right columns.
+ * By default the right key columns are excluded for inner/left
+ * (legacy behaviour) and included for right/full (their values would
+ * otherwise be lost for unmatched right rows). Colliding right labels
+ * are suffixed with the right source name; rightLabelPrefix is applied
+ * before that check. Empty keys (any component empty) never match.
+ *
+ * Throws instead of returning a partial result when the pre-count
+ * exceeds JOIN_MAX_ROWS, or when many-to-many multiplication would
+ * occur without allowManyToMany.
+ */
+export function buildJoinV2(plan: JoinPlanV2): JoinResult {
+  const { caseSensitive, matchMode } = validateJoinPlanV2(plan);
+  const preCount = countJoinOutput(plan);
+  if (preCount.exceedsLimit) {
+    throw new Error(
+      `Join would produce ${preCount.outputRows} rows, exceeding the limit of ${JOIN_MAX_ROWS}. Refine the keys or filters first.`,
+    );
+  }
+  if (preCount.requiresOptIn && plan.allowManyToMany !== true) {
+    throw new Error('Many-to-many join requires explicit opt-in (allowManyToMany).');
+  }
+  const { left, right } = plan;
+  const { byEncodedKey } = buildRightIndex(plan, caseSensitive);
+  const leftKeyIndexes = plan.keyPairs.map((p) => p.leftIndex);
+  const rightKeyIndexes = plan.keyPairs.map((p) => p.rightIndex);
+  const rightKeySet = new Set(rightKeyIndexes);
+
+  const rightValueIndexes = plan.rightColumnIndexes
+    ? [...plan.rightColumnIndexes]
+    : right.labels.map((_, i) => i).filter((i) => plan.mode === 'right' || plan.mode === 'full' || !rightKeySet.has(i));
+  const prefix = plan.rightLabelPrefix ?? '';
   const leftLabelSet = new Set(left.labels.map((l) => l.toLowerCase()));
   const rightLabels = rightValueIndexes.map((i) => {
-    const label = right.labels[i]!;
+    const label = `${prefix}${right.labels[i]!}`;
     return leftLabelSet.has(label.toLowerCase()) ? `${label} (${right.name})` : label;
   });
   const labels = normalizeColumnNames([...left.labels, ...rightLabels]);
 
+  const duplicateRightKeys = [...byEncodedKey.values()]
+    .filter((e) => e.rowIndexes.length > 1)
+    .map((e) => ({ key: e.values.join(' · '), count: e.rowIndexes.length }))
+    .sort((a, b) => b.count - a.count);
+
   const rows: string[][] = [];
+  const usedRightRows = new Set<number>();
+  const matchedKeys = new Set<string>();
   let matched = 0;
   let leftUnmatched = 0;
-  const matchedRightKeys = new Set<string>();
+  let matchedPairs = 0;
 
   for (const lrow of left.rows) {
-    const key = joinKey(lrow[plan.leftKeyIndex] ?? '', caseSensitive);
-    const hitIdx = key === '' ? undefined : rightIndexByKey.get(key);
-    if (hitIdx === undefined) {
+    const { values, matchable } = compositeKey(lrow, leftKeyIndexes, caseSensitive);
+    const entry = matchable ? byEncodedKey.get(JSON.stringify(values)) : undefined;
+    if (!entry) {
       leftUnmatched++;
-      if (plan.mode === 'left') {
+      if (plan.mode === 'left' || plan.mode === 'full') {
         rows.push([...lrow, ...rightValueIndexes.map(() => '')]);
       }
       continue;
     }
     matched++;
-    matchedRightKeys.add(key);
-    const rrow = right.rows[hitIdx]!;
-    rows.push([...lrow, ...rightValueIndexes.map((i) => rrow[i] ?? '')]);
+    matchedKeys.add(JSON.stringify(values));
+    const selected = matchMode === 'first' ? [entry.rowIndexes[0]!] : entry.rowIndexes;
+    matchedPairs += selected.length;
+    for (const ri of selected) {
+      usedRightRows.add(ri);
+      const rrow = right.rows[ri]!;
+      rows.push([...lrow, ...rightValueIndexes.map((i) => rrow[i] ?? '')]);
+    }
   }
 
-  const rightUnmatchedKeys = [...rightIndexByKey.keys()].filter((k) => !matchedRightKeys.has(k)).length;
+  let rightOnlyRows = 0;
+  if (plan.mode === 'right' || plan.mode === 'full') {
+    right.rows.forEach((rrow, ri) => {
+      if (usedRightRows.has(ri)) return;
+      rightOnlyRows++;
+      const leftPart = left.labels.map(() => '');
+      plan.keyPairs.forEach((pair) => {
+        leftPart[pair.leftIndex] = rrow[pair.rightIndex] ?? '';
+      });
+      rows.push([...leftPart, ...rightValueIndexes.map((i) => rrow[i] ?? '')]);
+    });
+  }
 
-  return { labels, rows, matched, leftUnmatched, rightUnmatchedKeys, duplicateRightKeys };
+  const rightUnmatchedKeys = [...byEncodedKey.keys()].filter((k) => !matchedKeys.has(k)).length;
+
+  return {
+    labels,
+    rows,
+    matched,
+    leftUnmatched,
+    rightUnmatchedKeys,
+    duplicateRightKeys,
+    mode: plan.mode,
+    matchMode,
+    matchedPairs,
+    rightOnlyRows,
+    outputRows: rows.length,
+    preCount,
+  };
+}
+
+/**
+ * Legacy entry point (0.3 behaviour frozen): single key pair,
+ * left/inner, first-match-wins, rows never multiply, empty keys
+ * never match, colliding right labels suffixed with the right name.
+ * Delegates to buildJoinV2 via joinPlanFromLegacy.
+ */
+export function buildJoin(plan: JoinPlan): JoinResult {
+  return buildJoinV2(joinPlanFromLegacy(plan));
 }
 
 /** Counts rows that WOULD be removed for a duplicate mode (preview, no build). */

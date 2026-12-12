@@ -686,6 +686,73 @@ test('join mode: left join with duplicate-key warning, no row multiplication', a
   await expect(page.getByText('Mouse', { exact: true })).toHaveCount(0);
 });
 
+test('advanced join: multi-key full join keeps left-only and right-only rows (0.4.0 Fase 4)', async ({ page }) => {
+  const customers = path.join(process.cwd(), 'tests/fixtures/join4-customers.csv');
+  const orders = path.join(process.cwd(), 'tests/fixtures/join4-orders.csv');
+  fs.writeFileSync(customers, ['Id,Region,Name', '1,EU,Ada', '1,US,AdaUS', '2,EU,Bob'].join('\n'));
+  fs.writeFileSync(orders, ['Id,Region,Item', '1,EU,Lamp', '3,EU,Ghost'].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([customers, orders]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  // Second key pair: Region ↔ Region (both files' second column, index 1).
+  await page.getByTestId('join-add-pair').click();
+  await page.getByTestId('join-left-key-2').selectOption('1');
+  await page.getByTestId('join-right-key-2').selectOption('1');
+  await page.getByRole('radio', { name: 'Keep all rows from both files' }).check();
+  await expect(page.getByTestId('join-stats')).toContainText('Expected result: 4 rows');
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+  await expect(page.getByText('Lamp', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ghost', { exact: true })).toBeVisible();
+  await expect(page.getByText('AdaUS', { exact: true })).toBeVisible();
+});
+
+test('advanced join: many-to-many requires explicit opt-in before building (0.4.0 Fase 4)', async ({ page }) => {
+  const left = path.join(process.cwd(), 'tests/fixtures/join4-left.csv');
+  const right = path.join(process.cwd(), 'tests/fixtures/join4-right.csv');
+  fs.writeFileSync(left, ['Id,Name', '1,Ada'].join('\n'));
+  fs.writeFileSync(right, ['Id,Item', '1,Lamp', '1,Mouse', '1,Cable'].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([left, right]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByTestId('join-match-all').check();
+  await expect(page.getByTestId('join-optin-required')).toBeVisible();
+  await page.getByTestId('merge-to-options').click();
+  await expect(page.getByTestId('merge-commit')).toBeDisabled();
+  await page.locator('button').filter({ hasText: /^Back$/ }).click();
+  await page.getByTestId('join-allow-many').check();
+  await expect(page.getByTestId('join-optin-required')).toHaveCount(0);
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByText('Mouse', { exact: true })).toBeVisible();
+  await expect(page.getByText('Cable', { exact: true })).toBeVisible();
+});
+
+test('advanced join: expected output over 1M rows is refused in preview (0.4.0 Fase 4)', async ({ page }) => {
+  const left = path.join(process.cwd(), 'tests/fixtures/join4-big-left.csv');
+  const right = path.join(process.cwd(), 'tests/fixtures/join4-big-right.csv');
+  fs.writeFileSync(left, ['K,V', ...Array.from({ length: 1001 }, () => 'k,x')].join('\n'));
+  fs.writeFileSync(right, ['K,W', ...Array.from({ length: 1000 }, () => 'k,y')].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([left, right]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByRole('radio', { name: 'Only rows that match' }).check();
+  await page.getByTestId('join-match-all').check();
+  await page.getByTestId('join-allow-many').check();
+  await expect(page.getByTestId('join-limit-exceeded')).toContainText('1,000,000');
+  await page.getByTestId('merge-to-options').click();
+  await expect(page.getByTestId('merge-commit')).toBeDisabled();
+});
+
 test('export template: save with hidden column, apply, verify export columns', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /Try the sample data/ }).click();
