@@ -192,6 +192,52 @@ test('group & aggregate cancel leaves data untouched (0.4.0 Fase 3)', async ({ p
   await expect(page.getByText('4 of 4 rows')).toBeVisible();
 });
 
+test('recipe: create, add steps, preview, apply as one undo step (0.4.0 Fase 5)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/recipe-people.csv');
+  fs.writeFileSync(file, [
+    'Name;Email',
+    '  Jan Jansen  ;TEST@example.com',
+    'Piet;test@example.com',
+    'Klaas;klaas@example.com',
+  ].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('recipe-open').click();
+  await expect(page.getByTestId('recipe-panel')).toBeVisible();
+  await page.getByTestId('recipe-new-name').fill('Tidy');
+  await page.getByTestId('recipe-create').click();
+  // Step 1: trim whitespace (builder default kind).
+  await page.getByTestId('recipe-add-step').click();
+  await page.getByTestId('recipe-save-step').click();
+  // Step 2: advanced remove-duplicates on the Email column (index 1).
+  await page.getByTestId('recipe-add-step').click();
+  await page.getByTestId('recipe-builder-kind').selectOption('removeDuplicates');
+  await page.getByTestId('recipe-dup-key-1').check();
+  await page.getByTestId('recipe-save-step').click();
+  await expect(page.getByTestId('recipe-preview-ok')).toBeVisible();
+  await page.getByTestId('recipe-apply').click();
+  await expect(page.getByText('2 of 2 rows')).toBeVisible();
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+  // Exactly one undo step restores all three original rows.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  // The recipe persists in the panel list.
+  await page.getByTestId('recipe-open').click();
+  await expect(page.getByTestId('recipe-panel')).toContainText('Tidy');
+});
+
+test('recipe: closing the panel without applying leaves data untouched (0.4.0 Fase 5)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('recipe-open').click();
+  await expect(page.getByTestId('recipe-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('recipe-panel')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
 test('column panel can hide a column', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);

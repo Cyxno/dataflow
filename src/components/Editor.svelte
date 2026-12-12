@@ -8,6 +8,7 @@
     Calendar,
     ChevronDown,
     Check,
+    ChefHat,
     Copy,
     DollarSign,
     Download,
@@ -112,6 +113,8 @@
   import DuplicateFinder from './DuplicateFinder.svelte';
   import SplitMergeDialog from './SplitMergeDialog.svelte';
   import GroupAggregateDialog from './GroupAggregateDialog.svelte';
+  import RecipesPanel from './RecipesPanel.svelte';
+  import { loadRecipes, type Recipe } from '../lib/recipes';
   import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
@@ -163,6 +166,8 @@
   let showDuplicates = $state(false);
   let showSplitMerge = $state(false);
   let showGroup = $state(false);
+  let showRecipes = $state(false);
+  let recipes = $state<Recipe[]>(loadRecipes());
 
   /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
   let qualityOpen = $state(false);
@@ -448,6 +453,7 @@
     if (showDuplicates) { showDuplicates = false; return true; }
     if (showSplitMerge) { showSplitMerge = false; return true; }
     if (showGroup) { showGroup = false; return true; }
+    if (showRecipes) { showRecipes = false; return true; }
     if (qualityOpen) { qualityOpen = false; return true; }
     if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
@@ -911,6 +917,23 @@
     notify(t('grp.toastReplaced'));
   }
 
+  /**
+   * Recipe apply (0.4.0 Fase 5): the panel previewed the exact result
+   * (all-or-nothing run); applying is precisely one undo step. Filters,
+   * sorts and the highlight are pruned when their column disappeared.
+   */
+  function applyRecipeResult(next: Dataset, recipeName: string) {
+    const highlightedId = highlight ? (dataset.columns[highlight.col]?.id ?? '') : '';
+    pushHistory();
+    setDataset(next);
+    const ids = new Set(next.columns.map((c) => c.id));
+    filters = filters.filter((f) => ids.has(f.columnId));
+    sorts = sorts.filter((s) => ids.has(s.columnId));
+    if (highlight && !ids.has(highlightedId)) highlight = null;
+    showRecipes = false;
+    notify(t('recipe.toastApplied', { name: recipeName }));
+  }
+
   function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
     requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
@@ -1223,6 +1246,15 @@
       data-testid="grp-open"
     >
       <Group size={15} /> <span class="hidden sm:inline">{t('grp.openButton')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showRecipes ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showRecipes = !showRecipes)}
+      title={t('recipe.openTitle')}
+      data-testid="recipe-open"
+    >
+      <ChefHat size={15} /> <span class="hidden sm:inline">{t('recipe.openButton')}</span>
     </button>
 
     <button
@@ -1715,6 +1747,16 @@
         onClose={() => (showGroup = false)}
         onApplyNewSheet={applyGroupNewSheet}
         onApplyReplace={applyGroupReplace}
+      />
+    {/if}
+
+    {#if showRecipes}
+      <RecipesPanel
+        {dataset}
+        {recipes}
+        onClose={() => (showRecipes = false)}
+        onRecipesChange={(list) => (recipes = list)}
+        onApply={applyRecipeResult}
       />
     {/if}
 

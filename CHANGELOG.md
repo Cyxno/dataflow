@@ -34,6 +34,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   output is pre-counted before building: a warning above 250,000
   rows and refusal above 1,000,000. Right-column selection and
   prefixes are configurable; existing single-key joins are unchanged.
+- **Transformation Recipes** (0.4.0 Fase 5): reusable, versioned step
+  sequences (all transforms, filter/sort rows, find & replace,
+  advanced duplicate removal and group & aggregate) stored locally,
+  with a Recipe Manager (create, reorder/edit steps, preview, apply
+  as one undo step) and JSON export/import. Columns resolve by id →
+  label → normalized label across files, failing loudly instead of
+  guessing. Cleaning profiles keep working unchanged alongside.
 
 ## [0.2.0] — 2026-12-12
 
