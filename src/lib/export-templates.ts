@@ -17,6 +17,7 @@ import { DEFAULT_WRITE_OPTIONS } from './xlsx-writer.js';
 import type { Column, DataType } from './types.js';
 import { uid } from './types.js';
 import { sanitizeSheetName } from './workbook.js';
+import { translate, type Locale } from './i18n.js';
 
 export interface ExportTemplateColumn {
   label: string;
@@ -194,6 +195,7 @@ function matchColumn(
 export function resolveExportTemplate(
   template: ExportTemplate,
   workbookSheets: { name: string; columns: Column[] }[],
+  locale: Locale = 'en',
 ): TemplateResolution {
   const warnings: string[] = [];
   const sheets: ResolvedSheet[] = [];
@@ -202,7 +204,7 @@ export function resolveExportTemplate(
     const wanted = sanitizeSheetName(tsheet.sheetName).toLowerCase();
     const actual = workbookSheets.find((s) => sanitizeSheetName(s.name).toLowerCase() === wanted);
     if (!actual) {
-      warnings.push(`Worksheet “${tsheet.sheetName}” was not found in this workbook — skipped.`);
+      warnings.push(translate(locale, 'tplwarn.sheetMissing', { name: tsheet.sheetName }));
       continue;
     }
     const columns: Column[] = [];
@@ -212,11 +214,11 @@ export function resolveExportTemplate(
       if (!tcol.visible) continue;
       const idx = matchColumn(tcol, actual.columns);
       if (idx < 0) {
-        warnings.push(`Column “${tcol.label}” was not found in worksheet “${actual.name}” — skipped.`);
+        warnings.push(translate(locale, 'tplwarn.columnMissing', { label: tcol.label, sheet: actual.name }));
         continue;
       }
       if (used.has(idx)) {
-        warnings.push(`Column “${tcol.label}” appears twice in the template for worksheet “${actual.name}” — kept once.`);
+        warnings.push(translate(locale, 'tplwarn.columnDup', { label: tcol.label, sheet: actual.name }));
         continue;
       }
       used.add(idx);

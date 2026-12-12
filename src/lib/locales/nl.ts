@@ -514,4 +514,13 @@ export const nl: TranslationDict = {
   'export.separator': 'Scheidingsteken',
   'export.cancelExport': 'Export annuleren',
   'export.exportBtn': 'Exporteren',
+
+  'tplwarn.sheetMissing': 'Werkblad “{name}” is niet gevonden in deze werkmap — overgeslagen.',
+  'tplwarn.columnMissing': 'Kolom “{label}” is niet gevonden in werkblad “{sheet}” — overgeslagen.',
+  'tplwarn.columnDup': 'Kolom “{label}” komt tweemaal voor in de template voor werkblad “{sheet}” — één keer behouden.',
+  'delim.comma': 'Komma ( , )',
+  'delim.semicolon': 'Puntkomma ( ; )',
+  'delim.tab': 'Tab',
+  'delim.pipe': 'Pipe ( | )',
+  'export.rowsWill': { one: '{count} rij wordt geëxporteerd', other: '{count} rijen worden geëxporteerd' },
 };

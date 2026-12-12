@@ -535,6 +535,16 @@ export const en = {
   'export.separator': 'Separator',
   'export.cancelExport': 'Cancel export',
   'export.exportBtn': 'Export',
+
+  // Template resolution warnings + delimiters
+  'tplwarn.sheetMissing': 'Worksheet “{name}” was not found in this workbook — skipped.',
+  'tplwarn.columnMissing': 'Column “{label}” was not found in worksheet “{sheet}” — skipped.',
+  'tplwarn.columnDup': 'Column “{label}” appears twice in the template for worksheet “{sheet}” — kept once.',
+  'delim.comma': 'Comma ( , )',
+  'delim.semicolon': 'Semicolon ( ; )',
+  'delim.tab': 'Tab',
+  'delim.pipe': 'Pipe ( | )',
+  'export.rowsWill': { one: '{count} row will be exported', other: '{count} rows will be exported' },
 } as const;
 
 export type TranslationKey = keyof typeof en;

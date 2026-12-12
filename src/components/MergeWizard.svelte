@@ -17,8 +17,7 @@
     type DuplicateMode,
     type JoinResult,
   } from '../lib/merge';
-  import { delimiterName } from '../lib/csv';
-  import { formatCount } from '../lib/format';
+    import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
 
   export interface MergeWizardSource {
@@ -283,10 +282,10 @@
                 class="ml-1 rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg"
                 aria-label={t('merge.separatorAria', { name: s.name })}
               >
-                <option value=",">{delimiterName(',')}</option>
-                <option value=";">{delimiterName(';')}</option>
-                <option value="\t">{delimiterName('\t')}</option>
-                <option value="|">{delimiterName('|')}</option>
+                <option value=",">{t('delim.comma')}</option>
+                <option value=";">{t('delim.semicolon')}</option>
+                <option value="\t">{t('delim.tab')}</option>
+                <option value="|">{t('delim.pipe')}</option>
               </select>
             </label>
             <label class="flex cursor-pointer items-center gap-1.5 text-xs text-fg">

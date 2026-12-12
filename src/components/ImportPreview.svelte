@@ -1,6 +1,6 @@
 <script lang="ts">
   import { ArrowLeft, ArrowRight, AlertTriangle, Info } from 'lucide-svelte';
-  import { delimiterName, guessHasHeader, parseCsvText, splitHeader } from '../lib/csv';
+  import { guessHasHeader, parseCsvText, splitHeader } from '../lib/csv';
   import { formatCount } from '../lib/format';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
 
@@ -55,10 +55,10 @@
         class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
         data-testid="delimiter-select"
       >
-        <option value=",">{delimiterName(',')}</option>
-        <option value=";">{delimiterName(';')}</option>
-        <option value="\t">{delimiterName('\t')}</option>
-        <option value="|">{delimiterName('|')}</option>
+        <option value=",">{t('delim.comma')}</option>
+        <option value=";">{t('delim.semicolon')}</option>
+        <option value="\t">{t('delim.tab')}</option>
+        <option value="|">{t('delim.pipe')}</option>
       </select>
     </label>
     <label class="flex cursor-pointer items-center gap-2 pb-2 text-sm text-fg">
