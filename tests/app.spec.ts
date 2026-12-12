@@ -418,7 +418,7 @@ test('legacy v1 project in IndexedDB migrates to a workbook and opens', async ({
   await page.getByRole('button', { name: /legacy-people/ }).first().click();
   await expect(page.getByTestId('data-table')).toBeVisible();
   await expect(page.getByText('Ada', { exact: true })).toBeVisible();
-  await expect(page.getByText('2 rows · 1 columns')).toBeVisible();
+  await expect(page.getByText('2 rows · 1 column')).toBeVisible();
 });
 
 test('combine CSVs: mapping suggestions, dedupe count, new workbook', async ({ page }) => {
