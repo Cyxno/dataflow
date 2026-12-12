@@ -2,6 +2,7 @@
   import { ArrowLeft, ArrowRight, AlertTriangle, Info } from 'lucide-svelte';
   import { delimiterName, guessHasHeader, parseCsvText, splitHeader } from '../lib/csv';
   import { formatCount } from '../lib/format';
+  import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
 
   interface Props {
     fileName: string;
@@ -11,11 +12,11 @@
   }
   let { fileName, text, onOpen, onBack }: Props = $props();
 
-  const initial = parseCsvText(text);
+  const initial = parseCsvText(text, { locale: getLocale() });
   let delimiter = $state(initial.delimiter);
   let hasHeader = $state(guessHasHeader(initial.rows));
 
-  const parsed = $derived(parseCsvText(text, { delimiter }));
+  const parsed = $derived(parseCsvText(text, { delimiter, locale: getLocale() }));
   const { labels, dataRows } = $derived(splitHeader(parsed.rows, hasHeader));
   const previewRows = $derived(dataRows.slice(0, 8));
   const colCount = $derived(labels.length);
@@ -25,18 +26,17 @@
 <div class="mx-auto w-full max-w-5xl px-4 pb-16 sm:px-6">
   <div class="pt-8 animate-fade-up">
     <button class="inline-flex items-center gap-1.5 text-sm font-medium text-muted hover:text-fg" onclick={onBack}>
-      <ArrowLeft size={16} /> Choose a different file
+      <ArrowLeft size={16} /> {t('preview.chooseDifferent')}
     </button>
-    <h1 class="mt-3 text-2xl font-bold tracking-tight text-fg">Check your file</h1>
+    <h1 class="mt-3 text-2xl font-bold tracking-tight text-fg">{t('preview.checkFile')}</h1>
     <p class="mt-1 text-sm text-muted">
-      <span class="font-medium text-fg">{fileName}</span> — {formatCount(dataRows.length)} rows, {colCount} columns detected.
-      Adjust anything below before opening.
+      <span class="font-medium text-fg">{fileName}</span> {t('preview.detectedRest', { rows: formatCount(dataRows.length, getLocaleTag()), cols: formatCount(colCount, getLocaleTag()) })}
     </p>
   </div>
 
   {#if parsed.errors.length > 0}
     <div class="mt-6 rounded-xl border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
-      <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> This file could not be read</p>
+      <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('preview.unreadable')}</p>
       {#each parsed.errors as e}<p class="mt-1">{e}</p>{/each}
     </div>
   {/if}
@@ -49,7 +49,7 @@
   <!-- Options -->
   <div class="mt-6 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
     <label class="text-sm">
-      <span class="mb-1 block font-medium text-fg">Column separator</span>
+      <span class="mb-1 block font-medium text-fg">{t('preview.separator')}</span>
       <select
         bind:value={delimiter}
         class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
@@ -63,7 +63,7 @@
     </label>
     <label class="flex cursor-pointer items-center gap-2 pb-2 text-sm text-fg">
       <input type="checkbox" bind:checked={hasHeader} class="h-4 w-4 accent-accent" />
-      First row contains column names
+      {t('preview.hasHeader')}
     </label>
   </div>
 
@@ -75,7 +75,7 @@
           <th class="border-b border-line px-3 py-2 text-right text-xs font-medium text-faint">#</th>
           {#each labels as label, i (i)}
             <th class="border-b border-line px-3 py-2 text-left font-semibold whitespace-nowrap text-fg">
-              {hasHeader ? label : `Column ${i + 1}`}
+              {hasHeader ? label : t('preview.columnN', { n: i + 1 })}
             </th>
           {/each}
         </tr>
@@ -94,7 +94,7 @@
       </tbody>
     </table>
     {#if dataRows.length > previewRows.length}
-      <p class="px-4 py-2.5 text-xs text-faint">Showing first {previewRows.length} of {formatCount(dataRows.length)} rows</p>
+      <p class="px-4 py-2.5 text-xs text-faint">{t('preview.showingFirst', { shown: previewRows.length, total: formatCount(dataRows.length, getLocaleTag()) })}</p>
     {/if}
   </div>
 
@@ -103,7 +103,7 @@
       class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2"
       onclick={onBack}
     >
-      Back
+      {t('common.back')}
     </button>
     <button
       class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
@@ -111,7 +111,7 @@
       onclick={() => onOpen({ labels, dataRows })}
       data-testid="open-editor"
     >
-      Open in editor <ArrowRight size={16} />
+      {t('preview.openInEditor')} <ArrowRight size={16} />
     </button>
   </div>
 </div>

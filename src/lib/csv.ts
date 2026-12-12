@@ -5,6 +5,7 @@
 import Papa from 'papaparse';
 import { dedupeLabels, sanitizeForSpreadsheet } from './data-engine.js';
 import type { Column } from './types.js';
+import { translate, type Locale } from './i18n.js';
 
 export interface ParseResult {
   /** All rows including a possible header row as row 0. */
@@ -43,8 +44,9 @@ export function detectDelimiter(text: string): string {
 
 export function parseCsvText(
   text: string,
-  opts: { delimiter?: string } = {},
+  opts: { delimiter?: string; locale?: Locale } = {},
 ): ParseResult {
+  const locale: Locale = opts.locale ?? 'en';
   const clean = text.replace(/^\uFEFF/, '');
   const delimiter = opts.delimiter ?? detectDelimiter(clean);
   const warnings: string[] = [];
@@ -61,11 +63,11 @@ export function parseCsvText(
     if (e.code === 'TooManyFields' || e.code === 'TooFewFields') {
       if (warnings.length < 3) {
         warnings.push(
-          `Line ${(e.row ?? 0) + 1} has a different number of columns than the first line. It will be padded or trimmed so nothing shifts.`,
+          translate(locale, 'csv.raggedLine', { line: (e.row ?? 0) + 1 }),
         );
       }
     } else if (warnings.length < 3) {
-      warnings.push(`Line ${(e.row ?? 0) + 1}: ${e.message}`);
+      warnings.push(translate(locale, 'csv.lineProblem', { line: (e.row ?? 0) + 1, message: e.message }));
     }
   }
 
@@ -74,7 +76,7 @@ export function parseCsvText(
   while (rows.length > 0 && rows[rows.length - 1]!.every((c) => c.trim() === '')) rows.pop();
 
   if (rows.length === 0) {
-    errors.push('This file appears to be empty. Choose a CSV file with at least one row of data.');
+    errors.push(translate(locale, 'csv.emptyFile'));
     return { rows, delimiter, warnings, errors };
   }
 
@@ -83,7 +85,7 @@ export function parseCsvText(
   for (const r of rows) if (r.length > width) width = r.length;
   if (width <= 1 && rows.length > 1) {
     warnings.push(
-      'Only one column was found. If your file uses a different separator (such as “;”), pick it above.',
+      translate(locale, 'csv.oneColumn'),
     );
   }
   rows = rows.map((r) => {

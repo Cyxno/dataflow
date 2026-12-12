@@ -48,6 +48,7 @@ export const en = {
   'home.recent': 'Recently opened',
   'home.recentNote': 'Recent files are stored only in this browser, on this device.',
   'home.removeRecent': 'Remove from this device',
+  'home.removeAria': 'Remove {name} from recent projects',
   'home.rows': { one: '{count} row', other: '{count} rows' },
   'home.columns': { one: '{count} column', other: '{count} columns' },
   'home.sheets': { one: '{count} sheet', other: '{count} sheets' },
@@ -128,6 +129,22 @@ export const en = {
   'tabs.combineCsv': 'Combine CSV files…',
   'tabs.worksheetLabel': 'Worksheets',
   'tabs.title': 'Drag to reorder · double-click to rename',
+
+  // Import preview + CSV parser messages
+  'preview.chooseDifferent': 'Choose a different file',
+  'preview.checkFile': 'Check your file',
+  'preview.detected': '{name} — {rows} rows, {cols} columns detected. Adjust anything below before opening.',
+  'preview.detectedRest': '— {rows} rows, {cols} columns detected. Adjust anything below before opening.',
+  'preview.unreadable': 'This file could not be read',
+  'preview.separator': 'Column separator',
+  'preview.hasHeader': 'First row contains column names',
+  'preview.columnN': 'Column {n}',
+  'preview.showingFirst': 'Showing first {shown} of {total} rows',
+  'preview.openInEditor': 'Open in editor',
+  'csv.emptyFile': 'This file appears to be empty. Choose a CSV file with at least one row of data.',
+  'csv.raggedLine': 'Line {line} has a different number of columns than the first line. It will be padded or trimmed so nothing shifts.',
+  'csv.lineProblem': 'Line {line}: {message}',
+  'csv.oneColumn': 'Only one column was found. If your file uses a different separator (such as “;”), pick it above.',
 } as const;
 
 export type TranslationKey = keyof typeof en;
