@@ -66,6 +66,12 @@ export interface Worksheet {
   /** Excel-safe display name (≤31 chars, unique within the workbook). */
   name: string;
   dataset: Dataset;
+  /**
+   * Frozen column ids (Phase G): the prefix of visible columns pinned
+   * during horizontal scroll. Worksheet-level view config persisted
+   * with the workbook — NOT part of the dataset itself.
+   */
+  frozenColumnIds: string[];
 }
 
 /**

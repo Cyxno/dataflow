@@ -6,7 +6,11 @@ import {
   storedToWorkbook,
   workbookToStored,
 } from './storage.js';
-import { workbookFromDataset, workbookCellCount } from './workbook.js';
+import {
+  setWorksheetFrozenColumnIds,
+  workbookFromDataset,
+  workbookCellCount,
+} from './workbook.js';
 import type { Column, Dataset } from './types.js';
 import { uid } from './types.js';
 
@@ -128,5 +132,28 @@ describe('per-workbook persistence cap', () => {
     expect(stored.version).toBe(2);
     expect(stored.totalCells).toBe(30);
     expect(stored.sheets[0]!.id).toBe(wb.sheets[0]!.id);
+  });
+});
+
+describe('frozenColumnIds persistence (Phase G)', () => {
+  it('round-trips frozen ids and prunes ids of deleted columns', () => {
+    const wb = workbookFromDataset('F', { id: uid(), name: 'F', columns: cols, rows: [['Ada', '36']] });
+    const sheetId = wb.sheets[0]!.id;
+    const frozen = setWorksheetFrozenColumnIds(wb, sheetId, ['c1', 'ghost']);
+    const stored = workbookToStored(frozen);
+    expect(stored.sheets[0]!.frozenColumnIds).toEqual(['c1']);
+    const back = storedToWorkbook(stored);
+    expect(back.sheets[0]!.frozenColumnIds).toEqual(['c1']);
+  });
+
+  it('older records without the field (or with junk) load as unfrozen', () => {
+    const wb = workbookFromDataset('F2', { id: uid(), name: 'F2', columns: cols, rows: [['Ada', '36']] });
+    const stored = workbookToStored(wb) as unknown as { sheets: Record<string, unknown>[] };
+    delete stored.sheets[0]!.frozenColumnIds;
+    expect(storedToWorkbook(stored as never).sheets[0]!.frozenColumnIds).toEqual([]);
+    stored.sheets[0]!.frozenColumnIds = 'not-an-array';
+    expect(storedToWorkbook(stored as never).sheets[0]!.frozenColumnIds).toEqual([]);
+    stored.sheets[0]!.frozenColumnIds = ['c1', 42, null];
+    expect(storedToWorkbook(stored as never).sheets[0]!.frozenColumnIds).toEqual(['c1']);
   });
 });

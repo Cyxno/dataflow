@@ -8,7 +8,7 @@
  * must satisfy Excel's rules (≤31 chars, no []:*?/\ , unique
  * case-insensitively within the workbook).
  */
-import type { Dataset, SheetViewState, Workbook, Worksheet } from './types.js';
+import type { Column, Dataset, SheetViewState, Workbook, Worksheet } from './types.js';
 import { uid } from './types.js';
 
 export const EXCEL_SHEET_NAME_MAX = 31;
@@ -55,6 +55,52 @@ export function createWorksheet(name: string, dataset: Dataset, existing: Worksh
     id: uid(),
     name: uniqueSheetName(name, existing),
     dataset,
+    frozenColumnIds: [],
+  };
+}
+
+/**
+ * Effective frozen prefix (Phase G): walks the VISIBLE columns in
+ * order and collects ids while they are in `frozenIds`, stopping at
+ * the first visible non-frozen column. Hidden frozen columns don't
+ * break the prefix (not rendered); unknown ids are ignored. This
+ * guarantees "contiguous prefix from the first visible data column"
+ * regardless of reorder/hide/delete history.
+ */
+export function effectiveFrozenIds(columns: Column[], frozenIds: string[]): string[] {
+  const set = new Set(frozenIds);
+  const out: string[] = [];
+  for (const col of columns) {
+    if (!col.visible) continue;
+    if (!set.has(col.id)) break;
+    out.push(col.id);
+  }
+  return out;
+}
+
+/** Freezes every visible column up to and including `targetId`. No-op (returns input) when target is not visible. */
+export function freezeThroughColumn(
+  columns: Column[],
+  frozenIds: string[],
+  targetId: string,
+): string[] {
+  const visible = columns.filter((c) => c.visible);
+  const idx = visible.findIndex((c) => c.id === targetId);
+  if (idx < 0) return frozenIds;
+  return visible.slice(0, idx + 1).map((c) => c.id);
+}
+
+/** Returns a copy of the workbook with one sheet's frozen-column config replaced. */
+export function setWorksheetFrozenColumnIds(
+  workbook: Workbook,
+  sheetId: string,
+  ids: string[],
+): Workbook {
+  return {
+    ...workbook,
+    sheets: workbook.sheets.map((s) =>
+      s.id === sheetId ? { ...s, frozenColumnIds: [...ids] } : s,
+    ),
   };
 }
 
@@ -69,6 +115,7 @@ export function workbookFromDataset(
     id: uid(),
     name: uniqueSheetName(sheetName ?? name, []),
     dataset,
+    frozenColumnIds: [],
   };
   return {
     id: uid(),
@@ -172,6 +219,7 @@ export function worksheetsFromDatasets(entries: { name: string; dataset: Dataset
       id: uid(),
       name: uniqueSheetName(entry.name, sheets),
       dataset: entry.dataset,
+      frozenColumnIds: [],
     });
   }
   return sheets;
@@ -193,6 +241,7 @@ export function appendDatasetsToWorkbook(
       id: uid(),
       name: uniqueSheetName(entry.name, taken),
       dataset: entry.dataset,
+      frozenColumnIds: [],
     };
     taken.push(sheet);
     added.push(sheet);

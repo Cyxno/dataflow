@@ -19,6 +19,8 @@ export interface StoredSheet {
   name: string;
   columns: Column[];
   rows: string[][];
+  /** Frozen column ids (Phase G); optional for backward compatibility with older v2 records. */
+  frozenColumnIds?: string[];
 }
 
 export interface StoredWorkbook {
@@ -71,8 +73,14 @@ function isRows(v: unknown): v is string[][] {
   return Array.isArray(v) && v.every((r) => Array.isArray(r) && r.every((c) => typeof c === 'string'));
 }
 
-function toStoredSheet(id: string, name: string, columns: Column[], rows: string[][]): StoredSheet {
-  return { id, name, columns, rows };
+function toStoredSheet(
+  id: string,
+  name: string,
+  columns: Column[],
+  rows: string[][],
+  frozenColumnIds: string[] = [],
+): StoredSheet {
+  return { id, name, columns, rows, frozenColumnIds };
 }
 
 /**
@@ -152,6 +160,8 @@ export function workbookToStored(workbook: Workbook): StoredWorkbook {
         s.name,
         s.dataset.columns.map((c) => ({ ...c })),
         s.dataset.rows.map((r) => [...r]),
+        // prune ids of columns that no longer exist
+        (s.frozenColumnIds ?? []).filter((id) => s.dataset.columns.some((c) => c.id === id)),
       ),
     ),
     activeSheetId: workbook.activeSheetId,
@@ -167,6 +177,9 @@ export function storedToWorkbook(stored: StoredWorkbook): Workbook {
     id: s.id,
     name: s.name,
     dataset: { id: s.id, name: stored.name, columns: s.columns, rows: s.rows },
+    frozenColumnIds: Array.isArray(s.frozenColumnIds)
+      ? s.frozenColumnIds.filter((x): x is string => typeof x === 'string')
+      : [],
   }));
   return {
     id: stored.id,
