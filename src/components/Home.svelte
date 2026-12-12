@@ -81,14 +81,14 @@
     >
       <UploadCloud size={40} strokeWidth={1.5} class="mx-auto text-accent" />
       <p class="mt-4 text-lg font-medium text-fg">
-        {dragging ? 'Drop the file to open it' : 'Drag & drop your CSV file here'}
+        {dragging ? 'Drop the file to open it' : 'Drag & drop your CSV or Excel file here'}
       </p>
       <p class="mt-1 text-sm text-muted">or</p>
       <span class="mt-3 inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop">
         <FileSpreadsheet size={17} /> Choose a file
       </span>
-      <p class="mt-4 text-xs text-faint">Supports comma, semicolon and tab separated files (.csv)</p>
-      <input bind:this={fileInput} type="file" accept=".csv,.txt,text/csv,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
+      <p class="mt-4 text-xs text-faint">Supports comma, semicolon and tab separated CSV files, and Excel (.xlsx) workbooks</p>
+      <input bind:this={fileInput} type="file" accept=".csv,.txt,.xlsx,.xlsm,text/csv,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
     </div>
 
     <div class="mt-5 flex flex-wrap items-center justify-center gap-3">

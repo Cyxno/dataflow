@@ -1,0 +1,350 @@
+/**
+ * XLSX import — workbook/sheet listing and cell extraction.
+ *
+ * Implemented as a small purpose-built XML tokenizer over the zip
+ * entries (fflate) instead of DOMParser so it works identically in
+ * the browser and in Node tests, and stays fast on large sheets.
+ *
+ * Formula policy (explicit, never silent): formula cells are imported
+ * using their last calculated (cached) value, counted, and surfaced to
+ * the user in the import preview. Cells with a formula but no cached
+ * value import as empty and are counted separately. Formulas
+ * themselves are never preserved — SheetSlicer's model is values only.
+ */
+import { unzipSync, type Unzipped } from 'fflate';
+
+export interface XlsxSheetInfo {
+  name: string;
+  target: string;
+}
+
+export interface ParsedSheet {
+  rows: string[][];
+  formulaCells: number;
+  formulaWithoutValue: number;
+  errorCells: number;
+}
+
+export class XlsxImportError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'XlsxImportError';
+  }
+}
+
+const MAX_ROWS = 1_000_000;
+const decoder = new TextDecoder();
+
+/* ------------------------------------------------------------------ */
+/* Small XML helpers                                                   */
+/* ------------------------------------------------------------------ */
+
+export function decodeEntities(s: string): string {
+  if (!s.includes('&')) return s;
+  return s
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(parseInt(d, 10)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+}
+
+function attr(tag: string, name: string): string | undefined {
+  const m =
+    tag.match(new RegExp(`\\b${name.replace(':', '\\:')}="([^"]*)"`)) ??
+    tag.match(new RegExp(`\\b${name.replace(':', '\\:')}='([^']*)'`));
+  return m ? decodeEntities(m[1]!) : undefined;
+}
+
+function textOf(xml: string, tag: string): string | undefined {
+  const m = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`));
+  return m ? decodeEntities(m[1]!) : undefined;
+}
+
+/** Concatenated text of all <t> runs inside an <si>/<is> fragment. */
+function richText(fragment: string): string {
+  let out = '';
+  for (const m of fragment.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)) {
+    out += decodeEntities(m[1]!);
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Workbook structure                                                  */
+/* ------------------------------------------------------------------ */
+
+interface OpenWorkbook {
+  files: Unzipped;
+  sheets: XlsxSheetInfo[];
+}
+
+function openWorkbook(data: Uint8Array): OpenWorkbook {
+  let files: Unzipped;
+  try {
+    files = unzipSync(data);
+  } catch {
+    throw new XlsxImportError(
+      'This file could not be read as an Excel workbook. Make sure it is a real .xlsx file (not renamed), then try again.',
+    );
+  }
+  const workbookXml = files['xl/workbook.xml'];
+  if (!workbookXml) {
+    throw new XlsxImportError(
+      'This does not look like an Excel (.xlsx) workbook — no workbook part was found inside the file.',
+    );
+  }
+  const wbText = decoder.decode(workbookXml);
+
+  // Relationships: Id → Target
+  const rels = new Map<string, string>();
+  const relsFile = files['xl/_rels/workbook.xml.rels'];
+  if (relsFile) {
+    const relsText = decoder.decode(relsFile);
+    for (const m of relsText.matchAll(/<Relationship\b[^>]*>/g)) {
+      const id = attr(m[0], 'Id');
+      const target = attr(m[0], 'Target');
+      if (id && target) rels.set(id, normalizeTarget(target));
+    }
+  }
+
+  const sheets: XlsxSheetInfo[] = [];
+  for (const m of wbText.matchAll(/<sheet\b[^>]*>/g)) {
+    const name = attr(m[0], 'name') ?? 'Sheet';
+    const rid = attr(m[0], 'r:id');
+    const target = (rid ? rels.get(rid) : undefined) ?? 'xl/worksheets/sheet1.xml';
+    sheets.push({ name, target });
+  }
+  if (sheets.length === 0) {
+    throw new XlsxImportError('This workbook contains no worksheets to import.');
+  }
+  return { files, sheets };
+}
+
+function normalizeTarget(target: string): string {
+  let t = target.replace(/\\/g, '/');
+  if (t.startsWith('/')) t = t.slice(1);
+  if (!t.startsWith('xl/')) t = `xl/${t}`;
+  return t;
+}
+
+/** Lists the worksheets of an .xlsx/.xlsm file (without parsing cell data). */
+export function listXlsxSheets(data: Uint8Array): XlsxSheetInfo[] {
+  return openWorkbook(data).sheets;
+}
+
+/* ------------------------------------------------------------------ */
+/* Styles: which number formats are dates / percents                   */
+/* ------------------------------------------------------------------ */
+
+const BUILTIN_DATE_IDS = new Set([
+  14, 15, 16, 17, 18, 19, 20, 21, 22, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 45, 46, 47, 50, 57,
+]);
+const BUILTIN_PERCENT_IDS = new Set([9, 10, 48, 49]);
+
+function codeIsDate(code: string): boolean {
+  // Strip quoted literals and bracketed annotations ([$-409], [Red], …)
+  const clean = code.replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]/g, '').toLowerCase();
+  if (/[yd]/.test(clean) || /mmm/.test(clean)) return true;
+  // Time-only formats like h:mm:ss carry no y/d.
+  return /\bh{1,2}\s*:/.test(clean) || /^h+:/.test(clean);
+}
+
+interface StyleInfo {
+  isDate: boolean[];
+  isPercent: boolean[];
+}
+
+function parseStyles(files: Unzipped): StyleInfo {
+  const isDate: boolean[] = [];
+  const isPercent: boolean[] = [];
+  const file = files['xl/styles.xml'];
+  if (!file) return { isDate, isPercent };
+  const xml = decoder.decode(file);
+
+  const custom = new Map<number, string>();
+  for (const m of xml.matchAll(/<numFmt\b[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"[^>]*>/g)) {
+    custom.set(Number(m[1]), decodeEntities(m[2]!));
+  }
+  const flagFor = (id: number): { date: boolean; pct: boolean } => {
+    if (BUILTIN_DATE_IDS.has(id)) return { date: true, pct: false };
+    if (BUILTIN_PERCENT_IDS.has(id)) return { date: false, pct: true };
+    const code = custom.get(id);
+    if (!code) return { date: false, pct: false };
+    return { date: codeIsDate(code), pct: code.includes('%') };
+  };
+
+  const xfsBlock = xml.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? '';
+  for (const m of xfsBlock.matchAll(/<xf\b[^>]*>/g)) {
+    const id = Number(attr(m[0], 'numFmtId') ?? '0');
+    const f = flagFor(id);
+    isDate.push(f.date);
+    isPercent.push(f.pct);
+  }
+  return { isDate, isPercent };
+}
+
+/* ------------------------------------------------------------------ */
+/* Shared strings                                                      */
+/* ------------------------------------------------------------------ */
+
+function parseSharedStrings(files: Unzipped): string[] {
+  const file = files['xl/sharedStrings.xml'];
+  if (!file) return [];
+  const xml = decoder.decode(file);
+  const out: string[] = [];
+  for (const m of xml.matchAll(/<si>([\s\S]*?)<\/si>/g)) {
+    out.push(richText(m[1]!));
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Sheet parsing                                                       */
+/* ------------------------------------------------------------------ */
+
+function colIndexFromRef(ref: string): number {
+  const letters = ref.match(/^[A-Z]+/)?.[0] ?? 'A';
+  let n = 0;
+  for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+function serialToIso(serial: number): string {
+  const ms = Date.UTC(1899, 11, 30) + serial * 86400000;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return String(serial);
+  const iso = d.toISOString();
+  return serial % 1 === 0 ? iso.slice(0, 10) : iso.slice(0, 19);
+}
+
+function trimNumber(n: number): string {
+  return String(Math.round(n * 1e10) / 1e10);
+}
+
+function convertCell(
+  content: string,
+  t: string | undefined,
+  styleIdx: number | undefined,
+  shared: string[],
+  styles: StyleInfo,
+  counters: { formula: number; formulaNoValue: number; errors: number },
+): string {
+  const hasFormula = /<f(?:\s[^>]*)?(?:\/>|>)/.test(content);
+  const vText = textOf(content, 'v');
+  if (hasFormula) {
+    counters.formula++;
+    if (vText === undefined && t !== 'inlineStr') counters.formulaNoValue++;
+  }
+  if (t === 'e') {
+    counters.errors++;
+    return '';
+  }
+  if (t === 'inlineStr') {
+    const is = content.match(/<is>([\s\S]*?)<\/is>/)?.[1] ?? '';
+    return richText(is);
+  }
+  if (vText === undefined) return '';
+  if (t === 's') return shared[Number(vText)] ?? '';
+  if (t === 'b') return vText === '1' || vText.toLowerCase() === 'true' ? 'true' : 'false';
+  if (t === 'str') return vText;
+  if (t === 'd') {
+    // ISO-8601 serialised date (newer Excel writers)
+    const d = new Date(vText);
+    return Number.isNaN(d.getTime()) ? vText : d.toISOString().slice(0, 19);
+  }
+  // Numeric (default). Honour date/percent style formats.
+  if (styleIdx !== undefined && styles.isDate[styleIdx]) {
+    const n = Number(vText);
+    return Number.isFinite(n) ? serialToIso(n) : vText;
+  }
+  if (styleIdx !== undefined && styles.isPercent[styleIdx]) {
+    const n = Number(vText);
+    return Number.isFinite(n) ? `${trimNumber(n * 100)}%` : vText;
+  }
+  return vText;
+}
+
+function parseSheetFromFiles(files: Unzipped, target: string): ParsedSheet {
+  const file = files[target];
+  if (!file) {
+    throw new XlsxImportError(`Worksheet "${target}" was not found inside the workbook.`);
+  }
+  const xml = decoder.decode(file);
+  const shared = parseSharedStrings(files);
+  const styles = parseStyles(files);
+  const counters = { formula: 0, formulaNoValue: 0, errors: 0 };
+
+  const sheetData = xml.match(/<sheetData[^>]*>([\s\S]*?)<\/sheetData>/)?.[1] ?? xml;
+  const sparseRows = new Map<number, Map<number, string>>();
+  let maxRowSeen = -1;
+
+  let sequentialRow = 0;
+  for (const rowMatch of sheetData.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+    sequentialRow++;
+    const rowAttr = attr(rowMatch[0], 'r');
+    const rowNum = rowAttr ? Number(rowAttr) : sequentialRow;
+    if (!Number.isFinite(rowNum) || rowNum < 1) continue;
+    if (rowNum > MAX_ROWS) {
+      throw new XlsxImportError(
+        `This worksheet is larger than SheetSlicer's limit (${MAX_ROWS.toLocaleString()} rows). Split it into smaller sheets first.`,
+      );
+    }
+    const inner = rowMatch[2] ?? '';
+    if (!inner) continue;
+    const cells = new Map<number, string>();
+    for (const cellMatch of inner.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+      const attrs = cellMatch[1] ?? '';
+      const ref = attr(attrs, 'r');
+      const ci = ref ? colIndexFromRef(ref.toUpperCase()) : cells.size;
+      const t = attr(attrs, 't');
+      const sAttr = attr(attrs, 's');
+      const styleIdx = sAttr !== undefined ? Number(sAttr) : undefined;
+      cells.set(ci, convertCell(cellMatch[2] ?? '', t, styleIdx, shared, styles, counters));
+    }
+    if (cells.size > 0) {
+      sparseRows.set(rowNum - 1, cells);
+      if (rowNum - 1 > maxRowSeen) maxRowSeen = rowNum - 1;
+    }
+  }
+
+  if (sparseRows.size === 0) {
+    return { rows: [], formulaCells: counters.formula, formulaWithoutValue: counters.formulaNoValue, errorCells: counters.errors };
+  }
+
+  // Trim trailing empty rows/columns; keep internal empty rows faithfully.
+  let lastRow = maxRowSeen;
+  while (lastRow >= 0) {
+    const cells = sparseRows.get(lastRow);
+    if (cells && [...cells.values()].some((v) => v !== '')) break;
+    lastRow--;
+  }
+  let lastCol = 0;
+  for (let r = 0; r <= lastRow; r++) {
+    const cells = sparseRows.get(r);
+    if (!cells) continue;
+    for (const [ci, v] of cells) if (v !== '' && ci > lastCol) lastCol = ci;
+  }
+  const width = lastCol + 1;
+  const rows: string[][] = [];
+  for (let r = 0; r <= lastRow; r++) {
+    const cells = sparseRows.get(r);
+    const row: string[] = new Array<string>(width).fill('');
+    if (cells) for (const [ci, v] of cells) if (ci < width) row[ci] = v;
+    rows.push(row);
+  }
+  return {
+    rows,
+    formulaCells: counters.formula,
+    formulaWithoutValue: counters.formulaNoValue,
+    errorCells: counters.errors,
+  };
+}
+
+/** Parses one worksheet of an in-memory .xlsx/.xlsm file. */
+export function parseXlsxSheet(data: Uint8Array, target: string): ParsedSheet {
+  const { files } = openWorkbook(data);
+  return parseSheetFromFiles(files, target);
+}
