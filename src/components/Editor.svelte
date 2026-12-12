@@ -16,6 +16,8 @@
     EyeOff,
     Filter,
     Hash,
+    AlertTriangle,
+    ClipboardCheck,
     LayoutGrid,
     Plus,
     Replace,
@@ -74,6 +76,12 @@
     type CleaningProfile,
   } from '../lib/profiles';
   import { applyTransform, applyTransformSequence, clearColumnValues, describeTransform, type TransformStep } from '../lib/transform';
+  import {
+    columnFindings,
+    computeQualityChunked,
+    type QualityFinding,
+    type QualityReport,
+  } from '../lib/quality';
   import {
     duplicateExportTemplate,
     loadExportTemplates,
@@ -144,6 +152,88 @@
   let showColumns = $state(false);
   let showFindReplace = $state(false);
   let showTransform = $state(false);
+  let transformPreset = $state<TransformStep[] | null>(null);
+
+  /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
+  let qualityOpen = $state(false);
+  let qualityReport = $state<QualityReport | null>(null);
+  let highlightColId = $state<string | null>(null);
+  let qualityToken = 0;
+  $effect(() => {
+    void dataset;
+    const token = ++qualityToken;
+    const ds = dataset;
+    const timer = setTimeout(() => {
+      void computeQualityChunked(ds, () => token !== qualityToken).then((r) => {
+        if (r && token === qualityToken) qualityReport = r;
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+
+  const qualityGroups = $derived.by(() => {
+    if (!qualityReport) return [];
+    return qualityReport.columns
+      .map((q) => ({ q, findings: columnFindings(q) }))
+      .filter((g) => g.findings.length > 0);
+  });
+
+  const QUALITY_KIND_KEYS: Record<QualityFinding['kind'], TranslationKey> = {
+    empty: 'quality.empty',
+    whitespace: 'quality.whitespace',
+    padded: 'quality.padded',
+    duplicates: 'quality.duplicates',
+    invalidDates: 'quality.invalidDates',
+    mixedDateFormats: 'quality.mixedDateFormats',
+    numbers: 'quality.numbers',
+    deviating: 'quality.deviating',
+    caseVariants: 'quality.caseVariants',
+  };
+
+  function qualityAction(f: QualityFinding): { label: string; run: () => void } | null {
+    switch (f.kind) {
+      case 'padded':
+      case 'whitespace':
+        return { label: t('quality.actionOpenTransform'), run: () => openTransformWith([{ kind: 'trimWhitespace' }]) };
+      case 'duplicates':
+        return { label: t('quality.actionDedupe'), run: () => openTransformWith([{ kind: 'removeDuplicates', keyColumnIds: [f.columnId] }]) };
+      case 'invalidDates':
+      case 'mixedDateFormats':
+        return { label: t('quality.actionOpenTransform'), run: () => openTransformWith([{ kind: 'normalizeDates', columnId: f.columnId }]) };
+      case 'numbers':
+      case 'deviating':
+        return { label: t('quality.actionReviewType'), run: () => (showColumns = true) };
+      case 'caseVariants':
+        return { label: t('quality.actionLowercase'), run: () => openTransformWith([{ kind: 'lowerCase', columnId: f.columnId }]) };
+      default:
+        return null;
+    }
+  }
+
+  function selectQualityColumn(columnId: string) {
+    const col = dataset.columns.find((c) => c.id === columnId);
+    if (!col) return;
+    if (!col.visible) {
+      setColumns(dataset.columns.map((c) => (c.id === columnId ? { ...c, visible: true } : c)));
+    }
+    highlightColId = columnId;
+    setTimeout(() => {
+      if (highlightColId === columnId) highlightColId = null;
+    }, 1800);
+    if (scrollEl) {
+      let left = 0;
+      for (const { col: c, dWidth } of displayCols) {
+        if (c.id === columnId) break;
+        left += dWidth;
+      }
+      scrollEl.scrollLeft = Math.max(0, left - 8);
+    }
+  }
+
+  function openTransformWith(steps: TransformStep[]) {
+    transformPreset = steps;
+    showTransform = true;
+  }
   let highlight = $state<CellRef | null>(null);
   let presets = $state<FilterPreset[]>(loadPresets());
   let presetName = $state('');
@@ -344,7 +434,8 @@
     if (templatesOpen) { templatesOpen = false; return true; }
     if (profilesOpen) { profilesOpen = false; return true; }
     if (exportOpen && !exporting) { exportOpen = false; return true; }
-    if (showTransform) { showTransform = false; return true; }
+    if (showTransform) { showTransform = false; transformPreset = null; return true; }
+    if (qualityOpen) { qualityOpen = false; return true; }
     if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
     if (showFilters) { showFilters = false; return true; }
@@ -1058,6 +1149,19 @@
       <LayoutGrid size={15} /> {t('editor.columns')}
     </button>
 
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {qualityOpen ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (qualityOpen = !qualityOpen)}
+      aria-label={t('quality.openAria')}
+      title={t('quality.openAria')}
+      data-testid="quality-toggle"
+    >
+      <ClipboardCheck size={15} /> <span class="hidden sm:inline">{t('quality.title')}</span>
+      {#if qualityReport && qualityReport.issueCount > 0}
+        <span class="rounded-full bg-warning px-1.5 text-xs font-bold text-white">{qualityReport.issueCount}</span>
+      {/if}
+    </button>
+
     <div class="relative">
       <button
         class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
@@ -1273,7 +1377,7 @@
                 {@const si = sortIndex(col.id)}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class="group relative shrink-0 border-r border-line select-none {frozenCells.has(col.id) ? 'sticky z-30 bg-surface2' : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''}"
+                  class="group relative shrink-0 border-r border-line select-none {frozenCells.has(col.id) ? 'sticky z-30 bg-surface2' : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''} {highlightColId === col.id ? 'shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
                   style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                   draggable={renamingId !== col.id}
                   ondragstart={() => (dragColId = col.id)}
@@ -1400,6 +1504,15 @@
         {#if stats.duplicateRows > 0}<span class="text-warning">{t('editor.duplicateRows', { count: stats.duplicateRows })}</span>{/if}
         {#if stats.emptyRows > 0}<span class="text-warning">{t('editor.emptyRows', { count: stats.emptyRows })}</span>{/if}
         {#if stats.emptyColumns.length > 0}<span class="text-warning">{t('editor.emptyColumns', { count: stats.emptyColumns.length })}</span>{/if}
+        {#if qualityReport && qualityReport.issueCount > 0}
+          <button
+            class="inline-flex items-center gap-1 font-medium text-warning hover:underline"
+            onclick={() => (qualityOpen = true)}
+            data-testid="quality-chip"
+          >
+            <AlertTriangle size={12} /> {t('quality.issues', { count: qualityReport.issueCount })}
+          </button>
+        {/if}
         <span class="ml-auto hidden items-center gap-2 lg:flex">
           {#each ['text', 'number', 'currency', 'date', 'boolean'] as const as dt (dt)}
             {#if stats.typeCounts[dt] > 0}
@@ -1412,11 +1525,73 @@
       </div>
     </div>
 
+    {#if qualityOpen}
+      <aside
+        class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card"
+        aria-label={t('quality.title')}
+        data-testid="quality-panel"
+      >
+        <div class="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 class="text-sm font-semibold text-fg">{t('quality.title')}</h2>
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (qualityOpen = false)} aria-label={t('common.close')}>
+            <X size={16} />
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {#if !qualityReport}
+            <p class="text-sm text-muted">{t('common.loading')}</p>
+          {:else if qualityGroups.length === 0}
+            <p class="flex items-center gap-2 text-sm text-success"><Check size={15} /> {t('quality.clean')}</p>
+          {:else}
+            {#if qualityReport.sampled}
+              <p class="mb-3 text-xs text-muted">{t('quality.sampledNote', { count: fc(qualityReport.scannedRows) })}</p>
+            {/if}
+            {#snippet findingRows(certain: boolean)}
+              {#each qualityGroups as g (g.q.columnId)}
+                {@const rows = g.findings.filter((f) => f.certain === certain)}
+                {#if rows.length > 0}
+                  <button
+                    class="mt-3 mb-1 flex w-full items-center gap-2 text-left text-sm font-semibold text-fg hover:text-accent"
+                    onclick={() => selectQualityColumn(g.q.columnId)}
+                    data-testid="quality-column-{g.q.columnId}"
+                  >
+                    <span class="min-w-0 flex-1 truncate">{g.q.label}</span>
+                    <span class="rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-medium text-muted">{t(`types.${g.q.type}` as TranslationKey)}</span>
+                  </button>
+                  {#each rows as f (f.kind)}
+                    {@const act = qualityAction(f)}
+                    <div class="flex items-center gap-2 py-1 pl-3 text-sm">
+                      <span class="h-2 w-2 shrink-0 rounded-full {f.certain ? 'bg-warning' : 'border border-accent bg-transparent'}" aria-hidden="true"></span>
+                      <span class="min-w-0 flex-1 text-muted">
+                        {t(QUALITY_KIND_KEYS[f.kind])}
+                        <span class="font-medium text-fg">{fc(f.count)}</span>
+                        {#if qualityReport && qualityReport.scannedRows > 0}
+                          <span class="text-xs text-faint">({fc(Math.round((f.count / qualityReport.scannedRows) * 100))}%)</span>
+                        {/if}
+                      </span>
+                      {#if act}
+                        <button class="shrink-0 text-xs font-medium text-accent hover:underline" onclick={act.run}>{act.label}</button>
+                      {/if}
+                    </div>
+                  {/each}
+                {/if}
+              {/each}
+            {/snippet}
+            <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('quality.factsNote')}</h3>
+            {@render findingRows(true)}
+            <h3 class="mt-4 text-xs font-semibold tracking-wide text-faint uppercase">{t('quality.likelyNote')}</h3>
+            {@render findingRows(false)}
+          {/if}
+        </div>
+      </aside>
+    {/if}
+
     {#if showTransform}
       <TransformPanel
         {dataset}
         {profiles}
-        onClose={() => (showTransform = false)}
+        initialSteps={transformPreset ?? undefined}
+        onClose={() => { showTransform = false; transformPreset = null; }}
         onApplySteps={(steps, title) => requestApplySteps(steps, title, 'Apply transformations')}
         onSaveProfile={saveNewProfile}
         onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}

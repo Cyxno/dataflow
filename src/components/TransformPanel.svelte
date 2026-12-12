@@ -16,6 +16,8 @@
   interface Props {
     dataset: Dataset;
     profiles: CleaningProfile[];
+    /** Pre-filled pipeline when opened from the data-quality panel (Phase E). */
+    initialSteps?: TransformStep[] | undefined;
     onClose: () => void;
     onApplySteps: (steps: TransformStep[], title: string) => void;
     onSaveProfile: (name: string, steps: TransformStep[]) => void;
@@ -23,13 +25,13 @@
     onRenameProfile: (id: string, name: string) => void;
     onDuplicateProfile: (id: string) => void;
   }
-  let { dataset, profiles, onClose, onApplySteps, onSaveProfile, onDeleteProfile, onRenameProfile, onDuplicateProfile }: Props = $props();
+  let { dataset, profiles, initialSteps = [], onClose, onApplySteps, onSaveProfile, onDeleteProfile, onRenameProfile, onDuplicateProfile }: Props = $props();
 
   const GROUPS = ['Text', 'Columns', 'Numbers', 'Dates', 'Cleaning'] as const;
 
   let draftKind = $state<string>('upperCase');
   let draftParams = $state<Record<string, string | number | boolean | string[]>>({});
-  let pipeline = $state<TransformStep[]>([]);
+  let pipeline = $state<TransformStep[]>(initialSteps);
   let profileName = $state('');
   let editingProfileId = $state<string | null>(null);
   let editProfileName = $state('');

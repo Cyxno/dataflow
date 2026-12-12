@@ -652,6 +652,27 @@ export const en = {
 
   'contextmenu.freezeThrough': 'Freeze through this column',
   'contextmenu.unfreeze': 'Unfreeze columns',
+
+  'quality.title': 'Data quality',
+  'quality.openAria': 'Show data quality',
+  'quality.issues': { one: '{count} issue', other: '{count} issues' },
+  'quality.clean': 'No issues found',
+  'quality.sampledNote': 'Based on the first {count} rows.',
+  'quality.factsNote': 'Certain findings',
+  'quality.likelyNote': 'Likely issues — check before acting',
+  'quality.empty': 'Empty cells',
+  'quality.whitespace': 'Whitespace-only cells',
+  'quality.padded': 'Leading/trailing spaces',
+  'quality.duplicates': 'Duplicate values',
+  'quality.invalidDates': 'Unparseable dates',
+  'quality.mixedDateFormats': 'Mixed date formats',
+  'quality.numbers': 'Not numbers',
+  'quality.deviating': 'Deviates from column type',
+  'quality.caseVariants': 'Casing variants',
+  'quality.actionOpenTransform': 'Fix in Transform…',
+  'quality.actionDedupe': 'Remove duplicates…',
+  'quality.actionReviewType': 'Review type…',
+  'quality.actionLowercase': 'Make lowercase…',
 } as const;
 
 export type TranslationKey = keyof typeof en;
