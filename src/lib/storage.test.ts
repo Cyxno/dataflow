@@ -1,6 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   PERSIST_CELL_CAP,
+  loadWorkbook,
+  saveWorkbook,
   shouldPersistWorkbook,
   storedRecordToWorkbook,
   storedToWorkbook,
@@ -135,6 +137,77 @@ describe('per-workbook persistence cap', () => {
   });
 });
 
+/**
+ * Minimal in-memory IndexedDB stub covering only what storage.ts uses:
+ * open (+upgrade creating the store), transaction, put/get/getAll/delete,
+ * request onsuccess and transaction oncomplete. Lets the frozen-column
+ * regression test exercise the real saveWorkbook → loadWorkbook route
+ * (loadWorkbook reads via storedRecordToWorkbook, unlike the direct
+ * storedToWorkbook shortcut used by the older tests below).
+ */
+function installFakeIndexedDB(): void {
+  const stores = new Map<string, Map<string, unknown>>();
+  interface FakeRequest {
+    result: unknown;
+    error: unknown;
+    onsuccess: (() => void) | null;
+    onerror: (() => void) | null;
+    onupgradeneeded: (() => void) | null;
+  }
+  function makeRequest(produce: () => unknown, tx?: FakeTx): FakeRequest {
+    const req: FakeRequest = { result: undefined, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    queueMicrotask(() => {
+      req.result = produce();
+      req.onsuccess?.();
+      if (tx) queueMicrotask(() => tx.oncomplete?.());
+    });
+    return req;
+  }
+  interface FakeTx {
+    oncomplete: (() => void) | null;
+    objectStore: (name: string) => unknown;
+  }
+  const db = {
+    objectStoreNames: { contains: (name: string) => stores.has(name) },
+    createObjectStore: (name: string) => {
+      if (!stores.has(name)) stores.set(name, new Map());
+      return {};
+    },
+    transaction: (_storeName: string, _mode: string) => {
+      const tx: FakeTx = {
+        oncomplete: null,
+        objectStore: (name: string) => {
+          if (!stores.has(name)) stores.set(name, new Map());
+          const data = stores.get(name)!;
+          return {
+            put: (record: { id: string }) => makeRequest(() => { data.set(record.id, record); return record.id; }, tx),
+            get: (id: string) => makeRequest(() => data.get(id), tx),
+            getAll: () => makeRequest(() => [...data.values()], tx),
+            delete: (id: string) => makeRequest(() => { data.delete(id); return undefined; }, tx),
+          };
+        },
+      };
+      return tx;
+    },
+    close: () => {},
+  };
+  const fake = {
+    open: (_name: string, _version: number) => {
+      const req: FakeRequest = { result: db, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+      queueMicrotask(() => {
+        if (!stores.has('projects')) req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+  (globalThis as { indexedDB?: unknown }).indexedDB = fake;
+}
+
+afterEach(() => {
+  delete (globalThis as { indexedDB?: unknown }).indexedDB;
+});
+
 describe('frozenColumnIds persistence (Phase G)', () => {
   it('round-trips frozen ids and prunes ids of deleted columns', () => {
     const wb = workbookFromDataset('F', { id: uid(), name: 'F', columns: cols, rows: [['Ada', '36']] });
@@ -155,5 +228,48 @@ describe('frozenColumnIds persistence (Phase G)', () => {
     expect(storedToWorkbook(stored as never).sheets[0]!.frozenColumnIds).toEqual([]);
     stored.sheets[0]!.frozenColumnIds = ['c1', 42, null];
     expect(storedToWorkbook(stored as never).sheets[0]!.frozenColumnIds).toEqual(['c1']);
+  });
+
+  // Regression (0.4.0 D8): loadWorkbook reads records through
+  // storedRecordToWorkbook, which used to drop frozenColumnIds — the
+  // direct storedToWorkbook round-trip above bypassed that path, so the
+  // bug shipped unnoticed. These tests go through the real read route.
+  it('storedRecordToWorkbook preserves frozenColumnIds on the v2 read path', () => {
+    const wb = workbookFromDataset('F3', { id: uid(), name: 'F3', columns: cols, rows: [['Ada', '36']] });
+    const sheetId = wb.sheets[0]!.id;
+    const frozen = setWorksheetFrozenColumnIds(wb, sheetId, ['c1', 'ghost']);
+    const stored = workbookToStored(frozen);
+    expect(stored.sheets[0]!.frozenColumnIds).toEqual(['c1']); // write side prunes ghosts
+
+    const migrated = storedRecordToWorkbook(stored)!;
+    expect(migrated.sheets[0]!.frozenColumnIds).toEqual(['c1']);
+    expect(storedToWorkbook(migrated).sheets[0]!.frozenColumnIds).toEqual(['c1']);
+  });
+
+  it('storedRecordToWorkbook sanitizes junk frozenColumnIds (missing/non-array/non-string)', () => {
+    const wb = workbookFromDataset('F4', { id: uid(), name: 'F4', columns: cols, rows: [['Ada', '36']] });
+    const stored = workbookToStored(wb) as unknown as { sheets: Record<string, unknown>[] };
+
+    delete stored.sheets[0]!.frozenColumnIds;
+    expect(storedRecordToWorkbook(stored)!.sheets[0]!.frozenColumnIds).toEqual([]);
+
+    stored.sheets[0]!.frozenColumnIds = 'not-an-array';
+    expect(storedRecordToWorkbook(stored)!.sheets[0]!.frozenColumnIds).toEqual([]);
+
+    stored.sheets[0]!.frozenColumnIds = ['c1', 42, null, 'c2'];
+    expect(storedRecordToWorkbook(stored)!.sheets[0]!.frozenColumnIds).toEqual(['c1', 'c2']);
+  });
+
+  it('frozen columns survive a real saveWorkbook → loadWorkbook round-trip', async () => {
+    installFakeIndexedDB();
+    const wb = workbookFromDataset('F5', { id: uid(), name: 'F5', columns: cols, rows: [['Ada', '36']] });
+    const sheetId = wb.sheets[0]!.id;
+    const frozen = setWorksheetFrozenColumnIds(wb, sheetId, ['c1']);
+
+    expect(await saveWorkbook(frozen)).toBe(true);
+    const loaded = await loadWorkbook(frozen.id);
+    expect(loaded).not.toBeNull();
+    expect(loaded!.sheets[0]!.frozenColumnIds).toEqual(['c1']);
+    expect(loaded!.sheets[0]!.id).toBe(sheetId);
   });
 });

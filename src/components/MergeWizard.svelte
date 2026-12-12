@@ -11,10 +11,17 @@
   } from 'lucide-svelte';
   import {
     buildAppend,
-    buildJoin,
+    buildJoinV2,
+    countJoinOutput,
     suggestMapping,
+    JOIN_MAX_ROWS,
+    JOIN_WARNING_ROWS,
     type AppendResult,
     type DuplicateMode,
+    type JoinMode,
+    type JoinMatchMode,
+    type JoinPlanV2,
+    type JoinPreCount,
     type JoinResult,
   } from '../lib/merge';
     import { formatCount } from '../lib/format';
@@ -61,13 +68,26 @@
 
   let step = $state<1 | 2 | 3>(1);
   let wizardMode = $state<'append' | 'join'>('append');
-  // Join state
+  // Join state (0.4.0 Fase 4: multiple key pairs, four modes, first/all matching)
   let joinLeftId = $state<string | null>(null);
   let joinRightId = $state<string | null>(null);
-  let joinLeftKey = $state(0);
-  let joinRightKey = $state(0);
-  let joinMode = $state<'left' | 'inner'>('left');
+  interface JoinPairDraft { uid: number; left: number; right: number }
+  let joinPairs = $state<JoinPairDraft[]>([{ uid: 1, left: 0, right: 0 }]);
+  let nextPairUid = 2;
+  let joinMode = $state<JoinMode>('left');
+  let joinMatchMode = $state<JoinMatchMode>('first');
+  let joinAllowMany = $state(false);
   let joinCaseSensitive = $state(false);
+  let joinRightPrefix = $state('');
+  let joinRightChoices = $state<Record<string, boolean>>({});
+
+  function addJoinPair(leftLabels: number, rightLabels: number) {
+    const usedLeft = new Set(joinPairs.map((p) => p.left));
+    const usedRight = new Set(joinPairs.map((p) => p.right));
+    const left = Array.from({ length: leftLabels }, (_, i) => i).find((i) => !usedLeft.has(i)) ?? 0;
+    const right = Array.from({ length: rightLabels }, (_, i) => i).find((i) => !usedRight.has(i)) ?? 0;
+    joinPairs = [...joinPairs, { uid: nextPairUid++, left, right }];
+  }
   let baseId = $state<string | null>(null);
   let outputColumns = $state<string[]>([]);
   let mappings = $state<Record<string, number[]>>({});
@@ -157,18 +177,56 @@
       included.find((s) => s.id !== joinLeft?.id) ??
       null,
   );
-  const joinResult: JoinResult | null = $derived.by(() => {
+  const joinPlan: JoinPlanV2 | null = $derived.by(() => {
     if (wizardMode !== 'join' || !joinLeft || !joinRight) return null;
-    return buildJoin({
+    const clamp = (v: number, len: number) => Math.min(Math.max(0, v), Math.max(0, len - 1));
+    const keyPairs = joinPairs.map((p) => ({
+      leftIndex: clamp(p.left, joinLeft.labels.length),
+      rightIndex: clamp(p.right, joinRight.labels.length),
+    }));
+    const rightKeySet = new Set(keyPairs.map((p) => p.rightIndex));
+    const rightColumnIndexes = joinRight.labels
+      .map((_, i) => i)
+      .filter((i) => {
+        const choice = joinRightChoices[`${joinRight.id}:${i}`];
+        return choice ?? (rightKeySet.has(i) ? joinMode === 'right' || joinMode === 'full' : true);
+      });
+    return {
       left: { id: joinLeft.id, name: joinLeft.name, labels: joinLeft.labels, rows: joinLeft.rows },
       right: { id: joinRight.id, name: joinRight.name, labels: joinRight.labels, rows: joinRight.rows },
-      leftKeyIndex: Math.min(joinLeftKey, Math.max(0, joinLeft.labels.length - 1)),
-      rightKeyIndex: Math.min(joinRightKey, Math.max(0, joinRight.labels.length - 1)),
+      keyPairs,
       mode: joinMode,
+      matchMode: joinMatchMode,
       caseSensitive: joinCaseSensitive,
-    });
+      rightColumnIndexes,
+      ...(joinRightPrefix.trim() !== '' ? { rightLabelPrefix: joinRightPrefix } : {}),
+      allowManyToMany: joinAllowMany,
+    };
   });
 
+  /** Pre-count gate: computed before building; drives warnings, the opt-in demand and the hard refusal. */
+  const joinPreCount: JoinPreCount | null = $derived.by(() => {
+    if (!joinPlan) return null;
+    try {
+      return countJoinOutput(joinPlan);
+    } catch {
+      return null;
+    }
+  });
+
+  const joinResult: JoinResult | null = $derived.by(() => {
+    if (!joinPlan) return null;
+    try {
+      return buildJoinV2(joinPlan);
+    } catch {
+      return null; // exceeds limit or many-to-many without opt-in — stats box explains via joinPreCount
+    }
+  });
+
+  // Fase 6 deviation (documented): the wizard's step-3 preview table IS the
+  // confirmation surface for both append and join, so the generic
+  // PreviewDialog modal is not forced here (it would break the step flow).
+  // Join safety still comes from countJoinOutput pre-count stats above.
   const previewLabels = $derived(wizardMode === 'join' ? (joinResult?.labels ?? []) : (plan?.labels ?? []));
   const previewRows = $derived(wizardMode === 'join' ? (joinResult?.rows ?? []) : (plan?.rows ?? []));
 
@@ -183,6 +241,7 @@
         duplicatesRemoved: 0,
         perSourceRows: [joinLeft.rows.length, joinRight.rows.length],
         typeWarnings: [],
+        joinStats: joinResult.preCount,
       };
       onCommit({ name: resultName.trim() || t('merge.defaultNameJoined'), result: asAppend, appendToWorkbook: destination === 'append' && canAppendToWorkbook });
       return;
@@ -379,34 +438,57 @@
               {/each}
             </select>
           </label>
-          <label class="text-sm">
-            <span class="mb-1 block font-medium text-fg">{t('merge.joinLeftKey')}</span>
-            <select
-              value={String(joinLeftKey)}
-              onchange={(e) => (joinLeftKey = Number((e.currentTarget as HTMLSelectElement).value))}
-              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
-              aria-label={t('merge.joinLeftKeyAria')}
-              data-testid="join-left-key"
-            >
-              {#each joinLeft?.labels ?? [] as label, i (i)}
-                <option value={String(i)}>{label}</option>
-              {/each}
-            </select>
-          </label>
-          <label class="text-sm">
-            <span class="mb-1 block font-medium text-fg">{t('merge.joinRightKey')}</span>
-            <select
-              value={String(joinRightKey)}
-              onchange={(e) => (joinRightKey = Number((e.currentTarget as HTMLSelectElement).value))}
-              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
-              aria-label={t('merge.joinRightKeyAria')}
-              data-testid="join-right-key"
-            >
-              {#each joinRight?.labels ?? [] as label, i (i)}
-                <option value={String(i)}>{label}</option>
-              {/each}
-            </select>
-          </label>
+        </div>
+        <div class="mt-3">
+          <span class="mb-1 block text-sm font-medium text-fg">{t('merge.joinKeyPairs')}</span>
+          <div class="space-y-1.5">
+            {#each joinPairs as pair (pair.uid)}
+              <div class="flex items-center gap-2">
+                <select
+                  value={String(pair.left)}
+                  onchange={(e) => { const v = Number((e.currentTarget as HTMLSelectElement).value); joinPairs = joinPairs.map((p) => (p.uid === pair.uid ? { ...p, left: v } : p)); }}
+                  class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                  aria-label={t('merge.joinLeftKeyAria')}
+                  data-testid={pair.uid === joinPairs[0]?.uid ? 'join-left-key' : `join-left-key-${pair.uid}`}
+                >
+                  {#each joinLeft?.labels ?? [] as label, i (i)}
+                    <option value={String(i)}>{label}</option>
+                  {/each}
+                </select>
+                <span class="text-faint" aria-hidden="true">→</span>
+                <select
+                  value={String(pair.right)}
+                  onchange={(e) => { const v = Number((e.currentTarget as HTMLSelectElement).value); joinPairs = joinPairs.map((p) => (p.uid === pair.uid ? { ...p, right: v } : p)); }}
+                  class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                  aria-label={t('merge.joinRightKeyAria')}
+                  data-testid={pair.uid === joinPairs[0]?.uid ? 'join-right-key' : `join-right-key-${pair.uid}`}
+                >
+                  {#each joinRight?.labels ?? [] as label, i (i)}
+                    <option value={String(i)}>{label}</option>
+                  {/each}
+                </select>
+                <button
+                  type="button"
+                  class="rounded-md border border-line p-1.5 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40"
+                  disabled={joinPairs.length === 1}
+                  onclick={() => { joinPairs = joinPairs.filter((p) => p.uid !== pair.uid); }}
+                  aria-label={t('merge.joinRemovePair')}
+                  data-testid="join-remove-pair-{pair.uid}"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            {/each}
+          </div>
+          <button
+            type="button"
+            class="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2 disabled:opacity-40"
+            disabled={joinPairs.length >= Math.min(joinLeft?.labels.length ?? 0, joinRight?.labels.length ?? 0)}
+            onclick={() => addJoinPair(joinLeft?.labels.length ?? 0, joinRight?.labels.length ?? 0)}
+            data-testid="join-add-pair"
+          >
+            <Plus size={14} /> {t('merge.joinAddPair')}
+          </button>
         </div>
         <div class="mt-3 flex flex-wrap items-center gap-4 text-sm">
           <label class="flex cursor-pointer items-center gap-2 text-fg">
@@ -418,20 +500,88 @@
             {t('merge.joinOnlyMatching')}
           </label>
           <label class="flex cursor-pointer items-center gap-2 text-fg">
+            <input type="radio" bind:group={joinMode} value="right" class="accent-accent" />
+            {t('merge.joinModeRight')}
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-fg">
+            <input type="radio" bind:group={joinMode} value="full" class="accent-accent" />
+            {t('merge.joinModeFull')}
+          </label>
+          <label class="flex cursor-pointer items-center gap-2 text-fg">
             <input type="checkbox" bind:checked={joinCaseSensitive} class="h-4 w-4 accent-accent" />
             {t('merge.joinMatchCase')}
           </label>
         </div>
-        {#if joinResult}
+        <div class="mt-2 text-sm">
+          <span class="font-medium text-fg">{t('merge.joinMatchMode')}</span>
+          <div class="mt-1 flex flex-wrap items-center gap-4">
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="radio" bind:group={joinMatchMode} value="first" class="accent-accent" data-testid="join-match-first" />
+              {t('merge.joinMatchFirst')}
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="radio" bind:group={joinMatchMode} value="all" class="accent-accent" data-testid="join-match-all" />
+              {t('merge.joinMatchAll')}
+            </label>
+          </div>
+          {#if joinMatchMode === 'all'}
+            <label class="mt-1.5 flex cursor-pointer items-center gap-2 font-medium text-warning">
+              <input type="checkbox" bind:checked={joinAllowMany} class="h-4 w-4 accent-accent" data-testid="join-allow-many" />
+              {t('merge.joinOptIn')}
+            </label>
+          {/if}
+        </div>
+        <div class="mt-3">
+          <span class="mb-1 block text-sm font-medium text-fg">{t('merge.joinRightColumns')}</span>
+          <div class="flex flex-wrap gap-x-4 gap-y-1.5">
+            {#each joinRight?.labels ?? [] as label, i (i)}
+              {@const isKey = joinPairs.some((p) => p.right === i)}
+              {@const choice = joinRight ? joinRightChoices[`${joinRight.id}:${i}`] : undefined}
+              {@const checked = choice ?? (isKey ? joinMode === 'right' || joinMode === 'full' : true)}
+              <label class="inline-flex items-center gap-1.5 text-sm text-fg">
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onchange={(e) => { if (joinRight) joinRightChoices = { ...joinRightChoices, [`${joinRight.id}:${i}`]: (e.currentTarget as HTMLInputElement).checked }; }}
+                  data-testid="join-right-col-{i}"
+                />
+                {label}
+              </label>
+            {/each}
+          </div>
+          <label class="mt-2 block max-w-xs text-sm">
+            <span class="mb-1 block font-medium text-fg">{t('merge.joinRightPrefix')}</span>
+            <input bind:value={joinRightPrefix} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="join-right-prefix" />
+          </label>
+        </div>
+        {#if joinPreCount}
           <div class="mt-3 rounded-lg bg-surface2 p-3 text-xs" data-testid="join-stats">
-            <p class="font-medium text-fg">
-              {t(joinMode === 'inner' ? 'merge.joinStatsInner' : 'merge.joinStatsLeft', {
-                matched: formatCount(joinResult.matched, getLocaleTag()),
-                total: formatCount(joinLeft?.rows.length ?? 0, getLocaleTag()),
-                unmatched: formatCount(joinResult.leftUnmatched, getLocaleTag()),
-              })}
+            {#if joinResult && (joinMode === 'inner' || joinMode === 'left')}
+              <p class="font-medium text-fg">
+                {t(joinMode === 'inner' ? 'merge.joinStatsInner' : 'merge.joinStatsLeft', {
+                  matched: formatCount(joinResult.matched, getLocaleTag()),
+                  total: formatCount(joinLeft?.rows.length ?? 0, getLocaleTag()),
+                  unmatched: formatCount(joinResult.leftUnmatched, getLocaleTag()),
+                })}
+              </p>
+            {/if}
+            <p class="mt-1 text-fg" data-testid="join-expected">
+              {t('merge.joinExpectedRows', { count: formatCount(joinPreCount.outputRows, getLocaleTag()) })}
+              {#if joinMode === 'right' || joinMode === 'full'}
+                · {t('merge.joinStatsLeft', {
+                  matched: formatCount(joinPreCount.matchedLeftRows, getLocaleTag()),
+                  total: formatCount(joinLeft?.rows.length ?? 0, getLocaleTag()),
+                  unmatched: formatCount(joinPreCount.leftOnlyRows, getLocaleTag()),
+                })}
+              {/if}
+              {#if joinPreCount.rightOnlyRows > 0}
+                · {t('merge.joinRightOnly', { count: formatCount(joinPreCount.rightOnlyRows, getLocaleTag()) })}
+              {/if}
+              {#if joinMatchMode === 'all'}
+                · {t('merge.joinMatchedPairs', { count: formatCount(joinPreCount.matchedPairs, getLocaleTag()) })}
+              {/if}
             </p>
-            {#if joinResult.duplicateRightKeys.length > 0}
+            {#if joinResult && joinMatchMode === 'first' && joinResult.duplicateRightKeys.length > 0}
               <p class="mt-1 flex items-center gap-1.5 text-warning">
                 <AlertTriangle size={12} />
                 {t('merge.joinDupWarning', {
@@ -442,6 +592,23 @@
                     .map((d) => `“${d.key}” ×${d.count}`)
                     .join(', '),
                 })}
+              </p>
+            {/if}
+            {#if joinPreCount.exceedsLimit}
+              <p class="mt-1 flex items-center gap-1.5 font-medium text-danger" data-testid="join-limit-exceeded">
+                <AlertTriangle size={12} />
+                {t('merge.joinLimitExceeded', { limit: formatCount(JOIN_MAX_ROWS, getLocaleTag()) })}
+              </p>
+            {:else if joinPreCount.exceedsWarning}
+              <p class="mt-1 flex items-center gap-1.5 text-warning" data-testid="join-limit-warning">
+                <AlertTriangle size={12} />
+                {t('merge.joinLimitWarning', { limit: formatCount(JOIN_WARNING_ROWS, getLocaleTag()) })}
+              </p>
+            {/if}
+            {#if joinPreCount.requiresOptIn && !joinAllowMany}
+              <p class="mt-1 flex items-center gap-1.5 font-medium text-warning" data-testid="join-optin-required">
+                <AlertTriangle size={12} />
+                {t('merge.joinOptInRequired')}
               </p>
             {/if}
           </div>
@@ -589,14 +756,42 @@
         <div class="rounded-xl border border-line bg-surface p-4 shadow-pop" data-testid="join-summary">
           <h3 class="text-sm font-semibold text-fg">{t('merge.joinSummaryTitle')}</h3>
           <p class="mt-1.5 text-sm text-muted">
-            {t(joinMode === 'inner' ? 'merge.joinSummaryInner' : 'merge.joinSummaryLeft', {
-              matched: formatCount(joinResult.matched, getLocaleTag()),
-              total: formatCount(joinLeft.rows.length, getLocaleTag()),
-              left: joinLeft.name,
-              right: joinRight.name,
-              unmatched: formatCount(joinResult.leftUnmatched, getLocaleTag()),
-              rightUnmatched: formatCount(joinResult.rightUnmatchedKeys, getLocaleTag()),
-            })}
+            {#if joinMode === 'inner'}
+              {t('merge.joinSummaryInner', {
+                matched: formatCount(joinResult.matched, getLocaleTag()),
+                total: formatCount(joinLeft.rows.length, getLocaleTag()),
+                left: joinLeft.name,
+                right: joinRight.name,
+                unmatched: formatCount(joinResult.leftUnmatched, getLocaleTag()),
+                rightUnmatched: formatCount(joinResult.rightUnmatchedKeys, getLocaleTag()),
+              })}
+            {:else if joinMode === 'right'}
+              {t('merge.joinSummaryRight', {
+                matched: formatCount(joinResult.matched, getLocaleTag()),
+                total: formatCount(joinLeft.rows.length, getLocaleTag()),
+                left: joinLeft.name,
+                right: joinRight.name,
+                rightOnly: formatCount(joinResult.rightOnlyRows, getLocaleTag()),
+              })}
+            {:else if joinMode === 'full'}
+              {t('merge.joinSummaryFull', {
+                matched: formatCount(joinResult.matched, getLocaleTag()),
+                total: formatCount(joinLeft.rows.length, getLocaleTag()),
+                left: joinLeft.name,
+                right: joinRight.name,
+                unmatched: formatCount(joinResult.leftUnmatched, getLocaleTag()),
+                rightOnly: formatCount(joinResult.rightOnlyRows, getLocaleTag()),
+              })}
+            {:else}
+              {t('merge.joinSummaryLeft', {
+                matched: formatCount(joinResult.matched, getLocaleTag()),
+                total: formatCount(joinLeft.rows.length, getLocaleTag()),
+                left: joinLeft.name,
+                right: joinRight.name,
+                unmatched: formatCount(joinResult.leftUnmatched, getLocaleTag()),
+                rightUnmatched: formatCount(joinResult.rightUnmatchedKeys, getLocaleTag()),
+              })}
+            {/if}
           </p>
           {#if joinResult.duplicateRightKeys.length > 0}
             <p class="mt-2 flex items-center gap-1.5 text-xs text-warning">
@@ -674,7 +869,7 @@
       <button class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => (step = 2)}>{t('common.back')}</button>
       <button
         class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:opacity-40"
-        disabled={previewRows.length === 0 || (wizardMode === 'append' && plan !== null && (plan.outputRows === 0 || (duplicateMode === 'keys' && keyIndexes.size === 0)))}
+        disabled={previewRows.length === 0 || (wizardMode === 'join' && !joinResult) || (wizardMode === 'append' && plan !== null && (plan.outputRows === 0 || (duplicateMode === 'keys' && keyIndexes.size === 0)))}
         onclick={commit}
         data-testid="merge-commit"
       >

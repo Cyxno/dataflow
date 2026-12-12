@@ -5,6 +5,55 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Advanced duplicate detection** (0.4.0 Fase 1): find duplicate rows
+  on one or more key columns with exact, case-insensitive,
+  whitespace-normalized or normalized-text (NFKC + accents) comparison;
+  preview groups, keep first/last or choose a survivor per group,
+  optionally fill missing values from duplicates, then remove as a
+  single undoable step. Frozen columns now also survive a workbook
+  reload (0.4.0 D8 fix).
+- **Split & merge columns** (0.4.0 Fase 2): split a column by delimiter,
+  first/last delimiter, fixed width or validated regex, optionally
+  keeping the source and naming the outputs; merge columns in a chosen
+  order with a custom separator, prefix/suffix, and optional
+  trim/skip-empty/keep-sources — with a live preview on the exact
+  result and one undo step per application. Existing profiles and
+  transform sequences keep working unchanged.
+- **Group & aggregate** (0.4.0 Fase 3): group by one or more columns
+  (blank keys form their own group by default) with count, count
+  non-empty, sum, average, min, max, median, distinct count, first and
+  last — multiple at once, sorted by group key or aggregate value.
+  Results land on a new worksheet by default (original untouched) or
+  replace the current sheet after confirmation as one undo step.
+  Non-numeric values are skipped and reported, never treated as zero;
+  currency metadata carries over to aggregate columns.
+- **Advanced joins** (0.4.0 Fase 4): multi-column key pairs, inner,
+  left, right and full outer joins, first-match (legacy default) or
+  all-matches with an explicit many-to-many confirmation. Expected
+  output is pre-counted before building: a warning above 250,000
+  rows and refusal above 1,000,000. Right-column selection and
+  prefixes are configurable; existing single-key joins are unchanged.
+- **Transformation Recipes** (0.4.0 Fase 5): reusable, versioned step
+  sequences (all transforms, filter/sort rows, find & replace,
+  advanced duplicate removal and group & aggregate) stored locally,
+  with a Recipe Manager (create, reorder/edit steps, preview, apply
+  as one undo step) and JSON export/import. Columns resolve by id →
+  label → normalized label across files, failing loudly instead of
+  guessing. Cleaning profiles keep working unchanged alongside.
+- **Generic preview dialog** (0.4.0 Fase 6): one reusable
+  PreviewDialog over a typed preview model (before/after totals,
+  column additions/removals/changes, capped samples with full-dataset
+  statistics, warnings) now confirms split/merge, group-replace,
+  recipe application and transform/clean operations. Row identity is
+  explicit: aligned diffs only for same-shape in-place edits, opaque
+  output samples for sort/filter/group/join-shaped results.
+- **Polish & full localisation** (0.4.0 Fase 7): Deutsch and Français
+  now cover all 816 UI keys at parity with English (compiler-enforced,
+  no silent English fallback for known strings); dialog focus
+  management with focus restoration, nested-Escape handling, and a
+  remaining set of hardcoded UI strings moved to the catalogues.
+
 ## [0.2.0] — 2026-12-12
 
 Export Engine 2.0, XLSX import and productivity features.

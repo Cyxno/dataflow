@@ -64,6 +64,230 @@ test('clean up removes duplicate rows after confirmation', async ({ page }) => {
   await expect(page.getByText('3 of 3 rows')).toBeVisible();
 });
 
+test('duplicate finder previews groups and removes as one undo step (0.4.0 Fase 1)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('dup-open').click();
+  await expect(page.getByTestId('dup-dialog')).toBeVisible();
+  await expect(page.getByTestId('dup-summary')).toContainText('1 duplicate group');
+  await expect(page.getByTestId('dup-summary')).toContainText('1 row will be removed');
+  await expect(page.getByTestId('dup-group-0')).toBeVisible();
+  // Default survivor is the first Ada row (dataset row 1 → index 0).
+  await expect(page.getByTestId('dup-survivor-0-0')).toBeChecked();
+  // Choose the second Ada row (index 2) as survivor instead.
+  await page.getByTestId('dup-survivor-0-2').check();
+  await page.getByTestId('dup-apply').click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  // Exactly one undo step restores the removed row.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('duplicate finder cancel leaves data untouched (0.4.0 Fase 1)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('dup-open').click();
+  await expect(page.getByTestId('dup-dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dup-dialog')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('split column dialog previews, applies with custom labels, one undo restores (0.4.0 Fase 2)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/sm-names.csv');
+  fs.writeFileSync(file, ['FullName;City', 'Jan Jansen;Amsterdam', 'Piet Pietersen;Utrecht'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('sm-open').click();
+  await expect(page.getByTestId('sm-dialog')).toBeVisible();
+  await page.getByTestId('sm-output-labels').fill('First name, Last name');
+  // Fase 6: confirmation happens in the generic PreviewDialog over the same computed result.
+  await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  await expect(page.getByTestId('preview-dialog')).toContainText('Jansen');
+  await page.getByTestId('preview-cancel').click();
+  await expect(page.getByTestId('preview-dialog')).toHaveCount(0);
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+  // Fase 7 a11y: reopening moves focus into the preview dialog, and Escape
+  // closes only the preview (the split dialog underneath stays open).
+  await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  const focusInsidePreview = await page.evaluate(() =>
+    document.activeElement?.closest('[data-testid="preview-dialog"]')?.getAttribute('data-testid') ?? null,
+  );
+  expect(focusInsidePreview).toBe('preview-dialog');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('preview-dialog')).toHaveCount(0);
+  await expect(page.getByTestId('sm-dialog')).toBeVisible();
+  await page.getByTestId('sm-apply').click();
+  await page.getByTestId('preview-apply').click();
+  await expect(page.getByTestId('data-table').getByText('First name')).toBeVisible();
+  await expect(page.getByTestId('data-table').getByText('Jansen', { exact: true })).toBeVisible();
+  await expect(page.getByText('Jan Jansen', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+});
+
+test('merge columns dialog previews, applies, one undo restores (0.4.0 Fase 2)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/sm-names.csv');
+  fs.writeFileSync(file, ['FullName;City', 'Jan Jansen;Amsterdam', 'Piet Pietersen;Utrecht'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('sm-open').click();
+  await page.getByTestId('sm-tab-merge').click();
+  await page.getByTestId('sm-new-label').fill('Person');
+  await page.getByTestId('sm-skip-empty').check();
+  await page.getByTestId('sm-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toContainText('Amsterdam');
+  await page.getByTestId('preview-apply').click();
+  await expect(page.getByTestId('data-table').getByText('Person')).toBeVisible();
+  await expect(page.getByText('Jan Jansen Amsterdam', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Jan Jansen Amsterdam', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+});
+
+test('split/merge dialog cancel leaves data untouched (0.4.0 Fase 2)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('sm-open').click();
+  await expect(page.getByTestId('sm-dialog')).toBeVisible();
+  await page.getByTestId('sm-cancel').click();
+  await expect(page.getByTestId('sm-dialog')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('group & aggregate creates a new worksheet and leaves the source intact (0.4.0 Fase 3)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/grp-sales.csv');
+  fs.writeFileSync(file, ['Klant;Product;Bedrag', 'Jan;A;100', 'Jan;B;150', 'Piet;A;75'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('grp-open').click();
+  await expect(page.getByTestId('grp-dialog')).toBeVisible();
+  await expect(page.getByTestId('grp-preview')).toContainText('250');
+  await page.getByTestId('grp-apply').click();
+  // New grouped worksheet is active and shows the aggregated result.
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Grouped result' })).toBeVisible();
+  await expect(page.getByText('250', { exact: true })).toBeVisible();
+  // Back on the source sheet: everything is untouched.
+  await page.getByTestId('sheet-tab').filter({ hasText: 'grp-sales' }).first().click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByTestId('data-table').getByText('Bedrag')).toBeVisible();
+  await expect(page.getByText('150', { exact: true })).toBeVisible();
+});
+
+test('group & aggregate replace-current applies as one undo step (0.4.0 Fase 3)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/grp-sales.csv');
+  fs.writeFileSync(file, ['Klant;Product;Bedrag', 'Jan;A;100', 'Jan;B;150', 'Piet;A;75'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('grp-open').click();
+  await page.getByTestId('grp-replace-current').check();
+  await expect(page.getByTestId('grp-replace-warning')).toBeVisible();
+  await page.getByTestId('grp-apply').click();
+  // Fase 6: destructive replace confirms through the generic PreviewDialog.
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  await expect(page.getByTestId('preview-dialog')).toContainText('250');
+  await page.getByTestId('preview-apply').click();
+  await expect(page.getByText('250', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 of 2 rows')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByTestId('data-table').getByText('Bedrag')).toBeVisible();
+  await expect(page.getByText('150', { exact: true })).toBeVisible();
+});
+
+test('group & aggregate cancel leaves data untouched (0.4.0 Fase 3)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('grp-open').click();
+  await expect(page.getByTestId('grp-dialog')).toBeVisible();
+  await page.getByTestId('grp-cancel').click();
+  await expect(page.getByTestId('grp-dialog')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('recipe: create, add steps, preview, apply as one undo step (0.4.0 Fase 5)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/recipe-people.csv');
+  fs.writeFileSync(file, [
+    'Name;Email',
+    '  Jan Jansen  ;TEST@example.com',
+    'Piet;test@example.com',
+    'Klaas;klaas@example.com',
+  ].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('recipe-open').click();
+  await expect(page.getByTestId('recipe-panel')).toBeVisible();
+  await page.getByTestId('recipe-new-name').fill('Tidy');
+  await page.getByTestId('recipe-create').click();
+  // Step 1: trim whitespace (builder default kind).
+  await page.getByTestId('recipe-add-step').click();
+  await page.getByTestId('recipe-save-step').click();
+  // Step 2: advanced remove-duplicates on the Email column (index 1).
+  await page.getByTestId('recipe-add-step').click();
+  await page.getByTestId('recipe-builder-kind').selectOption('removeDuplicates');
+  await page.getByTestId('recipe-dup-key-1').check();
+  await page.getByTestId('recipe-save-step').click();
+  await expect(page.getByTestId('recipe-preview-ok')).toBeVisible();
+  await page.getByTestId('recipe-apply').click();
+  await expect(page.getByTestId('preview-dialog')).toBeVisible();
+  await page.getByTestId('preview-apply').click();
+  await expect(page.getByText('2 of 2 rows')).toBeVisible();
+  await expect(page.getByText('Jan Jansen', { exact: true })).toBeVisible();
+  // Exactly one undo step restores all three original rows.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  // The recipe persists in the panel list.
+  await page.getByTestId('recipe-open').click();
+  await expect(page.getByTestId('recipe-panel')).toContainText('Tidy');
+});
+
+test('recipe: closing the panel without applying leaves data untouched (0.4.0 Fase 5)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('recipe-open').click();
+  await expect(page.getByTestId('recipe-panel')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('recipe-panel')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
+test('a11y/responsive: dialogs fit a mobile viewport and Escape closes them (0.4.0 Fase 7)', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('dup-open').click();
+  await expect(page.getByTestId('dup-dialog')).toBeVisible();
+  const box = await page.getByTestId('dup-dialog').boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('dup-dialog')).toHaveCount(0);
+});
+
+test('i18n: de/fr hero strings render from the full-parity dictionaries (0.4.0 Fase 7)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('language-select').selectOption('de');
+  await expect(page.getByText('Von Rohdaten zu fertigen Tabellen').first()).toBeVisible();
+  await page.getByTestId('language-select').selectOption('fr');
+  await expect(page.getByText('Des données brutes aux tableurs soignés').first()).toBeVisible();
+  await page.getByTestId('language-select').selectOption('nl');
+  await expect(page.getByText('Van ruwe data naar strakke spreadsheets').first()).toBeVisible();
+});
+
 test('column panel can hide a column', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
@@ -556,6 +780,73 @@ test('join mode: left join with duplicate-key warning, no row multiplication', a
   await expect(page.getByText('3 of 3 rows')).toBeVisible();
   await expect(page.getByText('Lamp', { exact: true })).toBeVisible();
   await expect(page.getByText('Mouse', { exact: true })).toHaveCount(0);
+});
+
+test('advanced join: multi-key full join keeps left-only and right-only rows (0.4.0 Fase 4)', async ({ page }) => {
+  const customers = path.join(process.cwd(), 'tests/fixtures/join4-customers.csv');
+  const orders = path.join(process.cwd(), 'tests/fixtures/join4-orders.csv');
+  fs.writeFileSync(customers, ['Id,Region,Name', '1,EU,Ada', '1,US,AdaUS', '2,EU,Bob'].join('\n'));
+  fs.writeFileSync(orders, ['Id,Region,Item', '1,EU,Lamp', '3,EU,Ghost'].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([customers, orders]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  // Second key pair: Region ↔ Region (both files' second column, index 1).
+  await page.getByTestId('join-add-pair').click();
+  await page.getByTestId('join-left-key-2').selectOption('1');
+  await page.getByTestId('join-right-key-2').selectOption('1');
+  await page.getByRole('radio', { name: 'Keep all rows from both files' }).check();
+  await expect(page.getByTestId('join-stats')).toContainText('Expected result: 4 rows');
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+  await expect(page.getByText('Lamp', { exact: true })).toBeVisible();
+  await expect(page.getByText('Ghost', { exact: true })).toBeVisible();
+  await expect(page.getByText('AdaUS', { exact: true })).toBeVisible();
+});
+
+test('advanced join: many-to-many requires explicit opt-in before building (0.4.0 Fase 4)', async ({ page }) => {
+  const left = path.join(process.cwd(), 'tests/fixtures/join4-left.csv');
+  const right = path.join(process.cwd(), 'tests/fixtures/join4-right.csv');
+  fs.writeFileSync(left, ['Id,Name', '1,Ada'].join('\n'));
+  fs.writeFileSync(right, ['Id,Item', '1,Lamp', '1,Mouse', '1,Cable'].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([left, right]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByTestId('join-match-all').check();
+  await expect(page.getByTestId('join-optin-required')).toBeVisible();
+  await page.getByTestId('merge-to-options').click();
+  await expect(page.getByTestId('merge-commit')).toBeDisabled();
+  await page.locator('button').filter({ hasText: /^Back$/ }).click();
+  await page.getByTestId('join-allow-many').check();
+  await expect(page.getByTestId('join-optin-required')).toHaveCount(0);
+  await page.getByTestId('merge-to-options').click();
+  await page.getByTestId('merge-commit').click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByText('Mouse', { exact: true })).toBeVisible();
+  await expect(page.getByText('Cable', { exact: true })).toBeVisible();
+});
+
+test('advanced join: expected output over 1M rows is refused in preview (0.4.0 Fase 4)', async ({ page }) => {
+  const left = path.join(process.cwd(), 'tests/fixtures/join4-big-left.csv');
+  const right = path.join(process.cwd(), 'tests/fixtures/join4-big-right.csv');
+  fs.writeFileSync(left, ['K,V', ...Array.from({ length: 1001 }, () => 'k,x')].join('\n'));
+  fs.writeFileSync(right, ['K,W', ...Array.from({ length: 1000 }, () => 'k,y')].join('\n'));
+
+  await page.goto('/');
+  await page.getByTestId('combine-input').setInputFiles([left, right]);
+  await page.getByTestId('merge-mode-join').click();
+  await page.getByTestId('merge-to-mapping').click();
+  await page.getByRole('radio', { name: 'Only rows that match' }).check();
+  await page.getByTestId('join-match-all').check();
+  await page.getByTestId('join-allow-many').check();
+  await expect(page.getByTestId('join-limit-exceeded')).toContainText('1,000,000');
+  await page.getByTestId('merge-to-options').click();
+  await expect(page.getByTestId('merge-commit')).toBeDisabled();
 });
 
 test('export template: save with hidden column, apply, verify export columns', async ({ page }) => {

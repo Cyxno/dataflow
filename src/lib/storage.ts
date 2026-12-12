@@ -112,7 +112,14 @@ export function storedRecordToWorkbook(record: unknown): StoredWorkbook | null {
         usedNames,
       );
       usedNames.push({ id: sheetId, name: sheetName });
-      sheets.push(toStoredSheet(sheetId, sheetName, s.columns, s.rows));
+      // Preserve frozen columns written by workbookToStored (Phase G);
+      // sanitize like storedToWorkbook: strings only, missing/junk → [].
+      // (Omitting this argument silently dropped frozen ids on reload —
+      //  found in the 0.4.0 Fase 0 audit, fixed under D8.)
+      const frozenColumnIds = Array.isArray(s.frozenColumnIds)
+        ? s.frozenColumnIds.filter((x): x is string => typeof x === 'string')
+        : [];
+      sheets.push(toStoredSheet(sheetId, sheetName, s.columns, s.rows, frozenColumnIds));
     }
     if (sheets.length === 0) return null;
     const activeSheetId =

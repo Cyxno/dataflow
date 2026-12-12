@@ -8,6 +8,7 @@
     Calendar,
     ChevronDown,
     Check,
+    ChefHat,
     Copy,
     DollarSign,
     Download,
@@ -15,12 +16,14 @@
     Eye,
     EyeOff,
     Filter,
+    Group,
     Hash,
     AlertTriangle,
     ClipboardCheck,
     LayoutGrid,
     Plus,
     Replace,
+    Scissors,
     Search,
     SlidersHorizontal,
     ToggleLeft,
@@ -107,6 +110,13 @@
   import FindReplace from './FindReplace.svelte';
   import ProfilesDialog from './ProfilesDialog.svelte';
   import TransformPanel from './TransformPanel.svelte';
+  import DuplicateFinder from './DuplicateFinder.svelte';
+  import SplitMergeDialog from './SplitMergeDialog.svelte';
+  import GroupAggregateDialog from './GroupAggregateDialog.svelte';
+  import RecipesPanel from './RecipesPanel.svelte';
+  import PreviewDialog from './PreviewDialog.svelte';
+  import { buildPreviewModel, type PreviewModel } from '../lib/preview';
+  import { loadRecipes, type Recipe } from '../lib/recipes';
   import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
@@ -122,9 +132,11 @@
     onFrozenChange: (ids: string[]) => void;
     onClose: () => void;
     onDidChange: () => void;
+    /** Append a prepared dataset as a new worksheet (group & aggregate); returns the final unique sheet name. */
+    onAddSheet?: (name: string, dataset: Dataset) => string;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, notify }: Props =
     $props();
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
@@ -153,6 +165,11 @@
   let showFindReplace = $state(false);
   let showTransform = $state(false);
   let transformPreset = $state<TransformStep[] | null>(null);
+  let showDuplicates = $state(false);
+  let showSplitMerge = $state(false);
+  let showGroup = $state(false);
+  let showRecipes = $state(false);
+  let recipes = $state<Recipe[]>(loadRecipes());
 
   /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
   let qualityOpen = $state(false);
@@ -257,6 +274,8 @@
     message: string;
     confirmLabel: string;
     danger?: boolean;
+    /** Fase 6: when present, the generic PreviewDialog renders instead of Dialog. */
+    preview?: PreviewModel;
     action: () => void;
   } | null>(null);
 
@@ -435,6 +454,10 @@
     if (profilesOpen) { profilesOpen = false; return true; }
     if (exportOpen && !exporting) { exportOpen = false; return true; }
     if (showTransform) { showTransform = false; transformPreset = null; return true; }
+    if (showDuplicates) { showDuplicates = false; return true; }
+    if (showSplitMerge) { showSplitMerge = false; return true; }
+    if (showGroup) { showGroup = false; return true; }
+    if (showRecipes) { showRecipes = false; return true; }
     if (qualityOpen) { qualityOpen = false; return true; }
     if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
@@ -832,6 +855,19 @@
       message:
         t('editor.applyStepsIntro', { lines }) +
         (errorCount > 0 ? t('editor.applyStepsSkipped', { count: errorCount }) : ''),
+      // Fase 6: generic preview over the exact computed result. Skipped
+      // steps stay a non-blocking warning (legacy apply-with-skips behaviour);
+      // row identity is auto (aligned only for same-shape in-place edits).
+      preview: buildPreviewModel({
+        before: dataset,
+        after: preview.dataset,
+        title,
+        description: lines,
+        operation: 'transform',
+        warnings: errorCount > 0
+          ? [{ level: 'warning', message: t('editor.applyStepsSkipped', { count: errorCount }) }]
+          : [],
+      }),
       confirmLabel,
       action: () => {
         pushHistory();
@@ -845,20 +881,90 @@
     };
   }
 
+  /**
+   * Duplicate Finder apply (0.4.0 Fase 1): the dialog already previewed
+   * the exact result; applying it is precisely one undo step. Columns
+   * are unchanged, so filters/sorts stay valid; the row highlight is
+   * cleared because row indexes shift after removal.
+   */
+  function applyDuplicateRemoval(next: Dataset, removedCount: number) {
+    pushHistory();
+    setDataset(next);
+    highlight = null;
+    showDuplicates = false;
+    notify(t('dup.toastRemoved', { count: fc(removedCount) }));
+  }
+
+  /**
+   * Split/Merge dialog apply (0.4.0 Fase 2): receives the exact dataset
+   * the dialog previewed; applying is precisely one undo step. Filters,
+   * sorts and the highlight are pruned when their column disappeared.
+   */
+  function applySplitMerge(next: Dataset) {
+    pushHistory();
+    setDataset(next);
+    const ids = new Set(next.columns.map((c) => c.id));
+    filters = filters.filter((f) => ids.has(f.columnId));
+    sorts = sorts.filter((s) => ids.has(s.columnId));
+    if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
+    showSplitMerge = false;
+    notify(t('editor.toastStepsDone', { title: t('sm.title') }));
+  }
+
+  /**
+   * Group & aggregate apply (0.4.0 Fase 3). New-sheet path delegates to the
+   * parent workbook (source sheet untouched). Replace path keeps sheet
+   * identity (dataset id/name) and is exactly one undo step.
+   */
+  function applyGroupNewSheet(name: string, result: Dataset) {
+    const finalName = onAddSheet?.(name, result) ?? name;
+    showGroup = false;
+    notify(t('grp.toastSheetAdded', { name: finalName }));
+  }
+
+  function applyGroupReplace(result: Dataset) {
+    const highlightedId = highlight ? (dataset.columns[highlight.col]?.id ?? '') : '';
+    pushHistory();
+    setDataset({ ...result, id: dataset.id, name: dataset.name });
+    const ids = new Set(result.columns.map((c) => c.id));
+    filters = filters.filter((f) => ids.has(f.columnId));
+    sorts = sorts.filter((s) => ids.has(s.columnId));
+    if (highlight && !ids.has(highlightedId)) highlight = null;
+    showGroup = false;
+    notify(t('grp.toastReplaced'));
+  }
+
+  /**
+   * Recipe apply (0.4.0 Fase 5): the panel previewed the exact result
+   * (all-or-nothing run); applying is precisely one undo step. Filters,
+   * sorts and the highlight are pruned when their column disappeared.
+   */
+  function applyRecipeResult(next: Dataset, recipeName: string) {
+    const highlightedId = highlight ? (dataset.columns[highlight.col]?.id ?? '') : '';
+    pushHistory();
+    setDataset(next);
+    const ids = new Set(next.columns.map((c) => c.id));
+    filters = filters.filter((f) => ids.has(f.columnId));
+    sorts = sorts.filter((s) => ids.has(s.columnId));
+    if (highlight && !ids.has(highlightedId)) highlight = null;
+    showRecipes = false;
+    notify(t('recipe.toastApplied', { name: recipeName }));
+  }
+
   function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
     requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
 
   function requestClean(kind: CleanOpKind) {
     const titles: Record<CleanOpKind, { title: string; confirmLabel: string }> = {
-      emptyRows: { title: 'Remove empty rows', confirmLabel: 'Remove empty rows' },
-      duplicates: { title: 'Remove duplicate rows', confirmLabel: 'Remove duplicates' },
-      trim: { title: 'Trim whitespace', confirmLabel: 'Trim whitespace' },
-      names: { title: 'Normalize column names', confirmLabel: 'Normalize names' },
-      emptyCols: { title: 'Remove empty columns', confirmLabel: 'Remove empty columns' },
+      emptyRows: { title: t('clean.emptyRows'), confirmLabel: t('clean.emptyRows') },
+      duplicates: { title: t('clean.duplicates'), confirmLabel: t('clean.removeDuplicatesBtn') },
+      trim: { title: t('clean.trim'), confirmLabel: t('clean.trim') },
+      names: { title: t('clean.names'), confirmLabel: t('clean.names') },
+      emptyCols: { title: t('clean.emptyCols'), confirmLabel: t('clean.emptyCols') },
     };
-    const t = titles[kind];
-    requestCleanOps([kind], t.title, t.confirmLabel);
+    const entry = titles[kind];
+    requestCleanOps([kind], entry.title, entry.confirmLabel);
   }
 
   /* ---------------- find & replace ---------------- */
@@ -1133,6 +1239,42 @@
     </button>
 
     <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+      onclick={() => (showDuplicates = true)}
+      title={t('dup.openTitle')}
+      data-testid="dup-open"
+    >
+      <Copy size={15} /> <span class="hidden sm:inline">{t('dup.openButton')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showSplitMerge ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showSplitMerge = !showSplitMerge)}
+      title={t('sm.openTitle')}
+      data-testid="sm-open"
+    >
+      <Scissors size={15} /> <span class="hidden sm:inline">{t('sm.openButton')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showGroup ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showGroup = !showGroup)}
+      title={t('grp.openTitle')}
+      data-testid="grp-open"
+    >
+      <Group size={15} /> <span class="hidden sm:inline">{t('grp.openButton')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showRecipes ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showRecipes = !showRecipes)}
+      title={t('recipe.openTitle')}
+      data-testid="recipe-open"
+    >
+      <ChefHat size={15} /> <span class="hidden sm:inline">{t('recipe.openButton')}</span>
+    </button>
+
+    <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFilters || filters.length ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showFilters = !showFilters)}
       data-testid="filters-toggle"
@@ -1192,7 +1334,7 @@
             <div class="my-1 border-t border-line"></div>
             <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">{t('editor.profilesHeading')}</p>
             {#each profiles as p (p.id)}
-              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, 'Apply profile')}>
+              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, t('editor.applyProfile'))}>
                 <span class="truncate">{p.name}</span>
                 <span class="ml-2 shrink-0 text-xs text-faint">{t('editor.profileSteps', { count: p.steps.length })}</span>
               </button>
@@ -1592,7 +1734,7 @@
         {profiles}
         initialSteps={transformPreset ?? undefined}
         onClose={() => { showTransform = false; transformPreset = null; }}
-        onApplySteps={(steps, title) => requestApplySteps(steps, title, 'Apply transformations')}
+        onApplySteps={(steps, title) => requestApplySteps(steps, title, t('editor.applyTransformations'))}
         onSaveProfile={saveNewProfile}
         onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
         onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
@@ -1600,9 +1742,44 @@
       />
     {/if}
 
+    {#if showDuplicates}
+      <DuplicateFinder
+        {dataset}
+        onClose={() => (showDuplicates = false)}
+        onApply={applyDuplicateRemoval}
+      />
+    {/if}
+
+    {#if showSplitMerge}
+      <SplitMergeDialog
+        {dataset}
+        onClose={() => (showSplitMerge = false)}
+        onApply={applySplitMerge}
+      />
+    {/if}
+
+    {#if showGroup}
+      <GroupAggregateDialog
+        {dataset}
+        onClose={() => (showGroup = false)}
+        onApplyNewSheet={applyGroupNewSheet}
+        onApplyReplace={applyGroupReplace}
+      />
+    {/if}
+
+    {#if showRecipes}
+      <RecipesPanel
+        {dataset}
+        {recipes}
+        onClose={() => (showRecipes = false)}
+        onRecipesChange={(list) => (recipes = list)}
+        onApply={applyRecipeResult}
+      />
+    {/if}
+
     <!-- Columns panel -->
     {#if showColumns}
-      <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
+      <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('editor.columns')}>
         <div class="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 class="text-sm font-semibold text-fg">{t('editor.columns')}</h2>
           <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label={t('editor.closeColumnsAria')}>
@@ -1696,22 +1873,31 @@
   </div>
 {/if}
 
-<Dialog
-  open={confirm !== null}
-  title={confirm?.title ?? ''}
-  confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
-  danger={confirm?.danger ?? false}
-  onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
-  onCancel={() => (confirm = null)}
->
-  <p>{confirm?.message ?? ''}</p>
-</Dialog>
+{#if confirm?.preview}
+  <PreviewDialog
+    model={confirm.preview}
+    applyLabel={confirm.confirmLabel}
+    onCancel={() => (confirm = null)}
+    onApply={() => { const a = confirm?.action; confirm = null; a?.(); }}
+  />
+{:else}
+  <Dialog
+    open={confirm !== null}
+    title={confirm?.title ?? ''}
+    confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
+    danger={confirm?.danger ?? false}
+    onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
+    onCancel={() => (confirm = null)}
+  >
+    <p>{confirm?.message ?? ''}</p>
+  </Dialog>
+{/if}
 
 <ProfilesDialog
   open={profilesOpen}
   {profiles}
   onClose={() => (profilesOpen = false)}
-  onApply={(p) => { profilesOpen = false; requestApplySteps(p.steps, p.name, 'Apply profile'); }}
+  onApply={(p) => { profilesOpen = false; requestApplySteps(p.steps, p.name, t('editor.applyProfile')); }}
   onDelete={(id) => (profiles = removeProfile(profiles, id))}
   onRename={(id, name) => (profiles = renameProfile(profiles, id, name))}
   onDuplicate={(id) => (profiles = duplicateProfile(profiles, id))}

@@ -467,6 +467,16 @@
     view = workbook ? 'editor' : 'home';
   }
 
+  /** Group & aggregate (0.4.0 Fase 3): append the result as a new worksheet, source untouched. Returns the final unique sheet name. */
+  function addGroupedSheet(name: string, ds: Dataset): string {
+    if (!workbook) return name;
+    const wb = appendDatasetsToWorkbook(workbook, [{ name, dataset: ds }]);
+    const finalName = wb.sheets[wb.sheets.length - 1]!.name;
+    openWorkbook(wb);
+    void persistWorkbook();
+    return finalName;
+  }
+
   function commitMerge(payload: MergeCommitPayload) {
     const ds = buildDataset(payload.result.labels, payload.result.rows, payload.name);
     const dupNote =
@@ -716,6 +726,7 @@
               }}
               onClose={backHome}
               onDidChange={scheduleSave}
+              onAddSheet={addGroupedSheet}
               {notify}
             />
           {/key}
@@ -753,15 +764,16 @@
 
       <Dialog
         open={pendingDeleteSheetId !== null}
-        title="Delete worksheet"
-        confirmLabel="Delete worksheet"
+        title={t('editor.deleteSheetTitle')}
+        confirmLabel={t('editor.deleteSheetTitle')}
         danger={true}
         onConfirm={confirmDeleteSheet}
         onCancel={() => (pendingDeleteSheetId = null)}
       >
         <p>
-          Worksheet “{workbook.sheets.find((s) => s.id === pendingDeleteSheetId)?.name ?? ''}” and all its data will
-          be removed from this workbook. This cannot be undone.
+          {t('editor.deleteSheetMsg', {
+            name: workbook.sheets.find((s) => s.id === pendingDeleteSheetId)?.name ?? '',
+          })}
         </p>
       </Dialog>
     {/if}

@@ -29,6 +29,14 @@ import { uid } from './types.js';
 
 export type DatePart = 'year' | 'month' | 'day';
 
+/** Split modes (0.4.0 Fase 2). Absent mode = 'delimiter' (the 0.3 behaviour). */
+export type SplitMode = 'delimiter' | 'first' | 'last' | 'fixedWidth' | 'regex';
+
+/** Maximum accepted regex pattern length for splitColumn (safety cap). */
+export const SPLIT_PATTERN_MAX_LENGTH = 200;
+/** Maximum number of fixed-width parts (excluding the remainder part). */
+export const SPLIT_MAX_WIDTHS = 63;
+
 export type TransformStep =
   // Cleaning (generalizes the 0.2 cleaning profiles)
   | { kind: 'removeEmptyRows' }
@@ -46,8 +54,33 @@ export type TransformStep =
   | { kind: 'extractBefore'; columnId: string; delimiter: string }
   | { kind: 'extractAfter'; columnId: string; delimiter: string }
   // Columns
-  | { kind: 'splitColumn'; columnId: string; delimiter: string; into: number }
-  | { kind: 'mergeColumns'; columnIds: string[]; separator: string; newLabel: string }
+  | {
+      kind: 'splitColumn'; columnId: string; delimiter: string; into: number;
+      /** 0.4.0 Fase 2 — all optional; absent fields reproduce the 0.3 behaviour exactly. */
+      mode?: SplitMode;
+      /** Keep the source column and insert the new columns after it (default false: replace). */
+      keepSource?: boolean;
+      /** Explicit output labels; length must equal the produced column count. Empty entries fall back to "<label> N". */
+      outputLabels?: string[];
+      /** fixedWidth mode: character width of each part except the last (which takes the remainder). */
+      widths?: number[];
+      /** regex mode: pattern (max SPLIT_PATTERN_MAX_LENGTH chars) and flags (subset of gimsuyd). */
+      pattern?: string;
+      flags?: string;
+    }
+  | {
+      kind: 'mergeColumns'; columnIds: string[]; separator: string; newLabel: string;
+      /** 0.4.0 Fase 2 — all optional; absent fields reproduce the 0.3 behaviour exactly. */
+      /** Skip empty values when joining (after optional trimming). */
+      skipEmpty?: boolean;
+      /** Trim each source value before joining. */
+      trimValues?: boolean;
+      /** Prepended/appended to a non-empty merged result. */
+      prefix?: string;
+      suffix?: string;
+      /** Keep the source columns; the merged column is inserted before the first of them. */
+      keepSources?: boolean;
+    }
   | { kind: 'renameColumn'; columnId: string; label: string }
   | { kind: 'moveColumn'; columnId: string; toIndex: number }
   | { kind: 'changeType'; columnId: string; to: DataType }
@@ -93,6 +126,51 @@ function mapColumn(
     return copy;
   });
   return { dataset: affected ? { ...dataset, rows } : dataset, affected };
+}
+
+/**
+ * Distributes a full split into exactly `into` cells: surplus parts are
+ * glued into the last cell with `glue` (the 0.3 delimiter behaviour).
+ */
+function distributeParts(parts: string[], into: number, glue: string): string[] {
+  return Array.from({ length: into }, (_, i) =>
+    i < into - 1 ? (parts[i] ?? '') : parts.slice(i).join(glue),
+  );
+}
+
+/**
+ * Splits by regex matches without capture-group leakage (unlike
+ * String.split, which interleaves captures). Empty matches advance by
+ * one code unit so the loop always terminates; iterations are capped.
+ */
+function regexSplitParts(value: string, re: RegExp): { parts: string[]; separators: string[] } {
+  const parts: string[] = [];
+  const separators: string[] = [];
+  let last = 0;
+  let guard = 0;
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(value)) !== null) {
+    if (++guard > 100_000) break;
+    parts.push(value.slice(last, m.index));
+    separators.push(m[0]);
+    last = m.index + m[0].length;
+    if (m[0].length === 0) re.lastIndex = m.index + 1;
+  }
+  parts.push(value.slice(last));
+  return { parts, separators };
+}
+
+/** Like distributeParts, but surplus parts are rejoined with their original matched separators. */
+function distributeRegexParts(parts: string[], separators: string[], into: number): string[] {
+  return Array.from({ length: into }, (_, i) => {
+    if (i < into - 1) return parts[i] ?? '';
+    let out = parts[i] ?? '';
+    for (let j = i; j < parts.length - 1; j++) {
+      out += (separators[j] ?? '') + (parts[j + 1] ?? '');
+    }
+    return out;
+  });
 }
 
 /** Plain decimal string without grouping, trailing zeros trimmed. */
@@ -215,12 +293,24 @@ export function applyTransform(dataset: Dataset, step: TransformStep, locale: Lo
       visible: dataset.columns[idxs[0]!]?.visible ?? true,
       width: 180,
     };
-    const keepAll = dataset.columns.map((c, i) => i).filter((i) => !idxs.includes(i));
+    // Fase 2 options (all optional): keepSources retains the source columns
+    // (merged column inserted before the first of them); trimValues/skipEmpty
+    // shape the joined value list; prefix/suffix wrap a non-empty result only.
+    const keepSources = step.keepSources === true;
+    const keepAll = dataset.columns
+      .map((c, i) => i)
+      .filter((i) => keepSources || !idxs.includes(i));
     const insertAt = keepAll.filter((i) => i < firstIdx).length;
     const columns = [...keepAll.map((i) => dataset.columns[i]!)];
     columns.splice(insertAt, 0, newCol);
     const rows = dataset.rows.map((row) => {
-      const merged = idxs.map((i) => row[i] ?? '').join(step.separator);
+      let values = idxs.map((i) => {
+        const v = row[i] ?? '';
+        return step.trimValues === true ? v.trim() : v;
+      });
+      if (step.skipEmpty === true) values = values.filter((v) => v !== '');
+      const joined = values.join(step.separator);
+      const merged = joined === '' ? '' : `${step.prefix ?? ''}${joined}${step.suffix ?? ''}`;
       const out = keepAll.map((i) => row[i] ?? '');
       out.splice(insertAt, 0, merged);
       return out;
@@ -270,29 +360,100 @@ export function applyTransform(dataset: Dataset, step: TransformStep, locale: Lo
       });
     }
     case 'splitColumn': {
-      if (step.delimiter === '') return err(dataset, tr('transform.enterDelimiter'));
-      if (step.into < 2) return err(dataset, tr('transform.splitTooFew'));
-      const newCols: Column[] = Array.from({ length: step.into }, (_, i) => ({
+      // Fase 2 modes. Absent mode = 'delimiter' with the exact 0.3 semantics
+      // (split everywhere, surplus glued with the delimiter into the last
+      // cell, source replaced). first/last always produce 2 cells;
+      // fixedWidth produces widths.length + 1 (last takes the remainder);
+      // regex produces `into` cells (surplus rejoined with matched text).
+      const mode = step.mode ?? 'delimiter';
+      let produced: number;
+      let splitValue: (value: string) => string[];
+      if (mode === 'fixedWidth') {
+        const widths = step.widths ?? [];
+        if (
+          widths.length === 0 ||
+          widths.length > SPLIT_MAX_WIDTHS ||
+          widths.some((w) => !Number.isInteger(w) || w < 1 || w > 100000)
+        ) {
+          return err(dataset, tr('transform.splitInvalidWidths'));
+        }
+        produced = widths.length + 1;
+        splitValue = (value) => {
+          const cells: string[] = [];
+          let pos = 0;
+          for (const w of widths) {
+            cells.push(value.slice(pos, pos + w));
+            pos += w;
+          }
+          cells.push(value.slice(pos));
+          return cells;
+        };
+      } else if (mode === 'regex') {
+        const pattern = step.pattern ?? '';
+        if (pattern === '') return err(dataset, tr('transform.splitPatternRequired'));
+        if (pattern.length > SPLIT_PATTERN_MAX_LENGTH) {
+          return err(dataset, tr('transform.splitPatternTooLong', { max: SPLIT_PATTERN_MAX_LENGTH }));
+        }
+        const flags = step.flags ?? '';
+        if (!/^[gimsuyd]*$/.test(flags)) {
+          return err(dataset, tr('transform.splitInvalidPattern', { message: flags }));
+        }
+        let re: RegExp;
+        try {
+          re = new RegExp(pattern, flags.includes('g') ? flags : `${flags}g`);
+        } catch (e) {
+          return err(dataset, tr('transform.splitInvalidPattern', { message: e instanceof Error ? e.message : pattern }));
+        }
+        if (step.into < 2) return err(dataset, tr('transform.splitTooFew'));
+        produced = step.into;
+        splitValue = (value) => {
+          const { parts, separators } = regexSplitParts(value, re);
+          return distributeRegexParts(parts, separators, produced);
+        };
+      } else {
+        if (step.delimiter === '') return err(dataset, tr('transform.enterDelimiter'));
+        if (mode === 'first' || mode === 'last') {
+          produced = 2;
+          splitValue = (value) => {
+            const at = mode === 'first' ? value.indexOf(step.delimiter) : value.lastIndexOf(step.delimiter);
+            return at < 0
+              ? [value, '']
+              : [value.slice(0, at), value.slice(at + step.delimiter.length)];
+          };
+        } else {
+          if (step.into < 2) return err(dataset, tr('transform.splitTooFew'));
+          produced = step.into;
+          splitValue = (value) => distributeParts(value.split(step.delimiter), produced, step.delimiter);
+        }
+      }
+      if (step.outputLabels !== undefined && step.outputLabels.length !== produced) {
+        return err(dataset, tr('transform.splitLabelsMismatch', { labels: step.outputLabels.length, columns: produced }));
+      }
+      const newCols: Column[] = Array.from({ length: produced }, (_, i) => ({
         id: uid(),
-        label: `${col.label} ${i + 1}`,
+        label: step.outputLabels?.[i]?.trim() ? step.outputLabels[i]!.trim() : `${col.label} ${i + 1}`,
         type: 'text' as const,
         visible: col.visible,
         width: col.width,
       }));
+      const keepSource = step.keepSource === true;
       const columns = [
         ...dataset.columns.slice(0, idx),
+        ...(keepSource ? [col] : []),
         ...newCols,
         ...dataset.columns.slice(idx + 1),
       ].map((c, i, arr) => ({ ...c, label: normalizeColumnNames(arr.map((x) => x.label))[i]! }));
       let affected = 0;
       const rows = dataset.rows.map((row) => {
         const value = row[idx] ?? '';
-        const parts = value.split(step.delimiter);
-        const cells = Array.from({ length: step.into }, (_, i) =>
-          i < step.into - 1 ? (parts[i] ?? '') : parts.slice(i).join(step.delimiter),
-        );
+        const cells = splitValue(value);
         if (cells.some((c) => c !== '')) affected++;
-        return [...row.slice(0, idx), ...cells, ...row.slice(idx + 1)];
+        return [
+          ...row.slice(0, idx),
+          ...(keepSource ? [value] : []),
+          ...cells,
+          ...row.slice(idx + 1),
+        ];
       });
       return { dataset: { ...dataset, columns, rows }, affected };
     }
@@ -566,7 +727,13 @@ export function describeTransform(step: TransformStep, dataset?: Dataset, locale
     case 'stripSuffix': return tr('transform.stripSuffix', { text: step.text, column: labelOf(step.columnId) });
     case 'extractBefore': return tr('transform.extractBefore', { delimiter: step.delimiter, column: labelOf(step.columnId) });
     case 'extractAfter': return tr('transform.extractAfter', { delimiter: step.delimiter, column: labelOf(step.columnId) });
-    case 'splitColumn': return tr('transform.splitColumn', { column: labelOf(step.columnId), delimiter: step.delimiter, into: step.into });
+    case 'splitColumn': {
+      if (step.mode === 'regex') return tr('transform.splitRegex', { column: labelOf(step.columnId), pattern: step.pattern ?? '', into: step.into });
+      if (step.mode === 'fixedWidth') return tr('transform.splitFixed', { column: labelOf(step.columnId), count: (step.widths?.length ?? 0) + 1 });
+      if (step.mode === 'first') return tr('transform.splitFirst', { column: labelOf(step.columnId), delimiter: step.delimiter });
+      if (step.mode === 'last') return tr('transform.splitLast', { column: labelOf(step.columnId), delimiter: step.delimiter });
+      return tr('transform.splitColumn', { column: labelOf(step.columnId), delimiter: step.delimiter, into: step.into });
+    }
     case 'mergeColumns': return tr('transform.mergeColumns', { count: step.columnIds.length, label: step.newLabel });
     case 'renameColumn': return tr('transform.renameColumn', { column: labelOf(step.columnId), label: step.label });
     case 'moveColumn': return tr('transform.moveColumn', { column: labelOf(step.columnId), position: step.toIndex + 1 });

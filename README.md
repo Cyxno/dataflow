@@ -41,6 +41,26 @@ polished `.xlsx` (or `.csv`). That's it.
 - Remove empty rows · Remove duplicate rows · Trim whitespace ·
   Normalize column names · Remove empty columns
 
+**Data preparation (0.4.0)**
+- Workbooks with multiple worksheets: XLSX import-all, sheet tabs,
+  multi-sheet export
+- Advanced duplicate finder: group duplicates by one or more key
+  columns (exact / case-insensitive / whitespace / normalized-text
+  comparison), choose survivors per group, optionally fill missing values
+- Split & merge columns: by delimiter (every/first/last), fixed width
+  or regex; merge in a chosen order with separator, prefix/suffix and
+  keep-source options
+- Group & aggregate: count, sum, average, min, max, median, distinct
+  count, first/last — onto a new worksheet or replacing the current one
+- Advanced joins: multi-key inner/left/right/full joins, first-match or
+  all-matches with a many-to-many safety gate (pre-counted, warned
+  above 250k rows, refused above 1M)
+- Transformation Recipes: reusable, versioned step sequences stored
+  locally with JSON import/export; columns resolve by id → label →
+  normalized label across files and fail loudly instead of guessing
+- One generic preview dialog confirms destructive operations over the
+  exact computed result (always exactly one undo step)
+
 **Export**
 - Excel `.xlsx` via Export Engine 2.0 (background worker, progress + cancel): styled headers, alternating row colours, frozen
   header row, AutoFilter buttons, fitted column widths, correct number /
@@ -51,7 +71,8 @@ polished `.xlsx` (or `.csv`). That's it.
 
 **General**
 - Dark/light themes (follows your system, remembered locally)
-- Recently opened projects stored only in your browser (IndexedDB)
+- Recently opened workbooks stored only in your browser (IndexedDB)
+- Four complete UI languages: English, Nederlands, Deutsch, Français
 - Fully responsive; keyboard-accessible core flows
 
 ## Quick start
@@ -126,15 +147,32 @@ src/
     excel-worker.ts Web Worker entry for workbook generation
     xlsx-import.ts .xlsx parsing: sheets, styles, shared strings, formulas policy
     format.ts     display formatting
-    storage.ts    IndexedDB recents
+    storage.ts    IndexedDB workbooks (record v2, on-read migration)
+    workbook.ts   workbook/sheet model + per-sheet undo snapshots
+    transform.ts  26-operation transformation engine + catalog
+    duplicates.ts advanced duplicate detection (Fase 1)
+    group.ts      group & aggregate engine (Fase 3)
+    merge.ts      append/merge suggestions + join engines (v1 + v2)
+    preview.ts    before/after diff + generic preview model (Fase 6)
+    recipes.ts + recipe-engine.ts  versioned recipes, validation, runner (Fase 5)
+    quality.ts    data-quality analysis (facts vs indications)
+    i18n.ts + locales/  EN source of truth; NL/DE/FR full parity
     sample.ts     built-in demo dataset
   components/
     Home.svelte         landing, drop zone, recents
     ImportPreview.svelte delimiter/header check before opening (CSV)
     XlsxPreview.svelte     worksheet selection + preview (XLSX)
+    MergeWizard.svelte     combine files: append mapping + joins
+    Editor.svelte       toolbar, filters, virtualized table, columns panel
+    TransformPanel.svelte  transformation builder + cleaning profiles
+    DuplicateFinder.svelte  duplicate groups, survivor choice (Fase 1)
+    SplitMergeDialog.svelte split/merge columns (Fase 2)
+    GroupAggregateDialog.svelte group & aggregate (Fase 3)
+    RecipesPanel.svelte    recipe manager (Fase 5)
+    PreviewDialog.svelte   generic before/after confirmation (Fase 6)
+    SheetTabs.svelte       worksheet tabs
     FindReplace.svelte     find & replace panel
     ProfilesDialog.svelte  cleaning profile builder
-    Editor.svelte       toolbar, filters, virtualized table, columns panel
     ExportDialog.svelte export configuration
     Dialog.svelte       confirmations
   App.svelte            view state machine (home → preview → editor)
@@ -174,11 +212,14 @@ Key decisions:
 
 ## Known limitations
 
-- Excel import reads one worksheet at a time (choose in the preview);
-  formula cells import as their last calculated values (counted and
-  warned in the preview) — formulas are never preserved. The legacy
-  binary .xls format is not supported (re-save as .xlsx).
-- One dataset open at a time; no multi-sheet export yet.
+- Excel import can import one worksheet or all of them; formula cells
+  import as their last calculated values (counted and warned in the
+  preview) — formulas are never preserved. The legacy binary .xls
+  format is not supported (re-save as .xlsx).
+- Recipes run on the active worksheet only; joins are not recipe steps
+  yet (no stable cross-file second-source reference). Recipe column
+  resolution by label can fail loudly when a column was renamed or
+  removed — by design, never by guessing a position.
 - Column types are detected heuristically; ambiguous date formats
   (e.g. `03/04/2024`) are interpreted day-first, and can be overridden per
   column in the Columns panel.
@@ -189,11 +230,15 @@ Key decisions:
 ## Roadmap
 
 - **0.2** — ✅ XLSX import, Export Engine 2.0 (worker-based), find &
-  replace, saved filter presets and cleaning profiles. Next: multiple
-  worksheets on export; editable format hints (decimal places).
-- **0.3** — Split/merge columns; saved preset sharing via file import/export.
-- **Later** — Optional server-free "share link via compressed URL",
-  PWA install/offline polish, localisation.
+  replace, saved filter presets and cleaning profiles.
+- **0.3 / 0.3.1** — ✅ Multi-sheet workbooks and export, transformation
+  engine (26 operations), export templates, left/inner joins, full
+  EN/NL/DE/FR interface foundation, autosave, frozen columns.
+- **0.4** — ✅ Data Intelligence: advanced duplicate detection,
+  split & merge, group & aggregate, multi-key/right/full joins with
+  many-to-many safety, Transformation Recipes, generic preview dialog.
+- **Later** — Command palette (Ctrl+K, deferred from 0.4.0), optional
+  server-free "share link via compressed URL", PWA install/offline polish.
 
 ## Contributing
 

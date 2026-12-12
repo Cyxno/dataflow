@@ -95,7 +95,7 @@
               renameValue = sheet.name;
             }}
             aria-label={t('tabs.renameAria', { name: sheet.name })}
-            title="Rename"
+            title={t('tabs.rename')}
           >
             <SquarePen size={12} />
           </button>
@@ -104,7 +104,7 @@
               class="rounded p-0.5 text-faint hover:bg-dangersoft hover:text-danger"
               onclick={() => onDelete(sheet.id)}
               aria-label={t('tabs.deleteAria', { name: sheet.name })}
-              title="Delete worksheet"
+              title={t('tabs.deleteWorksheet')}
               data-testid="sheet-delete"
             >
               <X size={13} />
