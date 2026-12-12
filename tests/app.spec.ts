@@ -837,6 +837,61 @@ test('column context menu: chevron button opens it (touch path) and type submenu
   await expect(page.getByText(/Export failed|failed/i)).toHaveCount(0);
 });
 
+async function openWide(page: import('@playwright/test').Page) {
+  const cols = Array.from({ length: 40 }, (_, i) => `Col${String(i + 1).padStart(2, '0')}`);
+  const widePath = path.join(process.cwd(), 'tests/fixtures/wide-freeze.csv');
+  fs.writeFileSync(widePath, [cols.join(','), cols.map((c) => `${c} value`).join(',')].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(widePath);
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+}
+
+async function scrollWide(page: import('@playwright/test').Page) {
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="data-table"]')!;
+    el.scrollLeft = 900;
+  });
+  await page.waitForTimeout(300);
+}
+
+test('freeze: first column stays pinned while scrolling horizontally; unfreeze releases it', async ({ page }) => {
+  await openWide(page);
+  await page.getByText('Col01', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Freeze column' }).click();
+  await scrollWide(page);
+  const first = await page.getByText('Col01', { exact: true }).boundingBox();
+  const second = await page.getByText('Col02', { exact: true }).boundingBox();
+  expect(first).not.toBeNull();
+  expect(first!.x).toBeLessThan(200); // pinned near the left edge
+  expect(second).not.toBeNull();
+  expect(second!.x).toBeLessThan(0); // scrolled away
+  await page.getByText('Col01', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Unfreeze columns' }).click();
+  await scrollWide(page);
+  const first2 = await page.getByText('Col01', { exact: true }).boundingBox();
+  expect(first2!.x).toBeLessThan(0);
+});
+
+test('freeze: through second column pins both; freeze persists across refresh', async ({ page }) => {
+  await openWide(page);
+  await page.getByText('Col02', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Freeze through this column' }).click();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+  await scrollWide(page);
+  const first = await page.getByText('Col01', { exact: true }).boundingBox();
+  const second = await page.getByText('Col02', { exact: true }).boundingBox();
+  expect(first!.x).toBeLessThan(200);
+  expect(second!.x).toBeGreaterThan(first!.x + 80);
+  expect(second!.x).toBeLessThan(400);
+  await page.reload();
+  await page.getByRole('button', { name: /wide-freeze/ }).first().click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await scrollWide(page);
+  const first2 = await page.getByText('Col01', { exact: true }).boundingBox();
+  expect(first2!.x).toBeLessThan(200);
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();
