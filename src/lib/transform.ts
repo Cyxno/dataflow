@@ -19,6 +19,8 @@ import {
   trimWhitespace,
 } from './data-engine.js';
 import type { Column, DataType, Dataset } from './types.js';
+import { translate, type Locale } from './i18n.js';
+import type { TranslationKey } from './locales/en.js';
 import { uid } from './types.js';
 
 /* ------------------------------------------------------------------ */
@@ -131,7 +133,8 @@ export function formatDateWithTokens(d: Date, format: string): string {
 /* Apply one step                                                      */
 /* ------------------------------------------------------------------ */
 
-export function applyTransform(dataset: Dataset, step: TransformStep): TransformResult {
+export function applyTransform(dataset: Dataset, step: TransformStep, locale: Locale = 'en'): TransformResult {
+  const tr = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
   switch (step.kind) {
     case 'removeEmptyRows': {
       const rows = removeEmptyRows(dataset.rows);
@@ -143,7 +146,7 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
         keyIdx = [];
         for (const id of step.keyColumnIds) {
           const i = colIndex(dataset, id);
-          if (i < 0) return err(dataset, `Key column from the profile was not found in this worksheet.`);
+          if (i < 0) return err(dataset, tr('transform.keyColumnMissing'));
           keyIdx.push(i);
         }
       }
@@ -200,10 +203,10 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
     const idxs: number[] = [];
     for (const id of step.columnIds) {
       const i = colIndex(dataset, id);
-      if (i < 0) return err(dataset, 'One of the columns to merge was not found in this worksheet.');
+      if (i < 0) return err(dataset, tr('transform.mergeMissing'));
       idxs.push(i);
     }
-    if (idxs.length < 2) return err(dataset, 'Choose at least two columns to merge.');
+    if (idxs.length < 2) return err(dataset, tr('transform.mergeTooFew'));
     const firstIdx = Math.min(...idxs);
     const newCol: Column = {
       id: uid(),
@@ -228,10 +231,10 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
   // Remaining steps target exactly one column.
   const needsColumn = (s: TransformStep): s is Extract<TransformStep, { columnId: string }> =>
     'columnId' in s;
-  if (!needsColumn(step)) return err(dataset, 'This transformation needs a column.');
+  if (!needsColumn(step)) return err(dataset, tr('transform.needsColumn'));
 
   const idx = colIndex(dataset, step.columnId);
-  if (idx < 0) return err(dataset, 'This column was not found in this worksheet (it may have been renamed or removed).');
+  if (idx < 0) return err(dataset, tr('transform.missingColumn'));
   const col = dataset.columns[idx]!;
 
   switch (step.kind) {
@@ -240,35 +243,35 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
     case 'lowerCase':
       return mapColumn(dataset, idx, (v) => v.toLowerCase());
     case 'replaceText':
-      if (step.find === '') return err(dataset, 'Enter the text to find.');
+      if (step.find === '') return err(dataset, tr('transform.enterFind'));
       return mapColumn(dataset, idx, (v) => replaceInCell(v, step.find, step.replace, step.caseSensitive));
     case 'stripPrefix': {
       const text = step.text;
-      if (text === '') return err(dataset, 'Enter the prefix to remove.');
+      if (text === '') return err(dataset, tr('transform.enterPrefix'));
       return mapColumn(dataset, idx, (v) => (v.startsWith(text) ? v.slice(text.length) : v));
     }
     case 'stripSuffix': {
       const text = step.text;
-      if (text === '') return err(dataset, 'Enter the suffix to remove.');
+      if (text === '') return err(dataset, tr('transform.enterSuffix'));
       return mapColumn(dataset, idx, (v) => (v.endsWith(text) ? v.slice(0, v.length - text.length) : v));
     }
     case 'extractBefore': {
-      if (step.delimiter === '') return err(dataset, 'Enter the delimiter to split on.');
+      if (step.delimiter === '') return err(dataset, tr('transform.enterDelimiter'));
       return mapColumn(dataset, idx, (v) => {
         const at = v.indexOf(step.delimiter);
         return at < 0 ? v : v.slice(0, at);
       });
     }
     case 'extractAfter': {
-      if (step.delimiter === '') return err(dataset, 'Enter the delimiter to split on.');
+      if (step.delimiter === '') return err(dataset, tr('transform.enterDelimiter'));
       return mapColumn(dataset, idx, (v) => {
         const at = v.indexOf(step.delimiter);
         return at < 0 ? '' : v.slice(at + step.delimiter.length);
       });
     }
     case 'splitColumn': {
-      if (step.delimiter === '') return err(dataset, 'Enter the delimiter to split on.');
-      if (step.into < 2) return err(dataset, 'Split into at least 2 columns.');
+      if (step.delimiter === '') return err(dataset, tr('transform.enterDelimiter'));
+      if (step.into < 2) return err(dataset, tr('transform.splitTooFew'));
       const newCols: Column[] = Array.from({ length: step.into }, (_, i) => ({
         id: uid(),
         label: `${col.label} ${i + 1}`,
@@ -364,7 +367,7 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
     }
     case 'dateReformat': {
       const fmt = step.format.trim();
-      if (fmt === '') return err(dataset, 'Enter a date format, for example yyyy-mm-dd.');
+      if (fmt === '') return err(dataset, tr('transform.enterDateFormat'));
       return mapColumn(dataset, idx, (v) => {
         const d = parseDate(v);
         return d ? formatDateWithTokens(d, fmt) : v;
@@ -389,7 +392,7 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
       });
     }
     default:
-      return err(dataset, 'Unsupported transformation.');
+      return err(dataset, tr('transform.unsupported'));
   }
 }
 
@@ -400,11 +403,12 @@ export function applyTransform(dataset: Dataset, step: TransformStep): Transform
 export function applyTransformSequence(
   dataset: Dataset,
   steps: TransformStep[],
+  locale: Locale = 'en',
 ): { dataset: Dataset; results: (TransformResult & { step: TransformStep })[] } {
   let current = dataset;
   const results: (TransformResult & { step: TransformStep })[] = [];
   for (const step of steps) {
-    const r = applyTransform(current, step);
+    const r = applyTransform(current, step, locale);
     results.push({ ...r, step });
     current = r.dataset;
   }
@@ -523,41 +527,41 @@ export const TRANSFORM_CATALOG: TransformCatalogEntry[] = [
 /* Descriptions (plain language, for dialogs and profile lists)        */
 /* ------------------------------------------------------------------ */
 
-export function describeTransform(step: TransformStep, dataset?: Dataset): string {
+export function describeTransform(step: TransformStep, dataset?: Dataset, locale: Locale = 'en'): string {
+  const tr = (key: TranslationKey, params?: Record<string, string | number>) => translate(locale, key, params);
   const labelOf = (id: string) => dataset?.columns.find((c) => c.id === id)?.label ?? 'column';
   switch (step.kind) {
-    case 'removeEmptyRows': return 'Remove empty rows';
+    case 'removeEmptyRows': return tr('transform.removeEmptyRows');
     case 'removeDuplicates':
-      return step.keyColumnIds?.length
-        ? 'Remove duplicate rows (by chosen columns)'
-        : 'Remove duplicate rows';
-    case 'trimWhitespace': return 'Trim whitespace';
-    case 'normalizeWhitespace': return 'Normalize whitespace';
-    case 'normalizeColumnNames': return 'Normalize column names';
-    case 'removeEmptyColumns': return 'Remove empty columns';
-    case 'upperCase': return `Uppercase “${labelOf(step.columnId)}”`;
-    case 'lowerCase': return `Lowercase “${labelOf(step.columnId)}”`;
-    case 'replaceText': return `Replace “${step.find}” with “${step.replace}” in “${labelOf(step.columnId)}”`;
-    case 'stripPrefix': return `Remove prefix “${step.text}” from “${labelOf(step.columnId)}”`;
-    case 'stripSuffix': return `Remove suffix “${step.text}” from “${labelOf(step.columnId)}”`;
-    case 'extractBefore': return `Text before “${step.delimiter}” in “${labelOf(step.columnId)}”`;
-    case 'extractAfter': return `Text after “${step.delimiter}” in “${labelOf(step.columnId)}”`;
-    case 'splitColumn': return `Split “${labelOf(step.columnId)}” by “${step.delimiter}” into ${step.into} columns`;
-    case 'mergeColumns': return `Merge ${step.columnIds.length} columns into “${step.newLabel}”`;
-    case 'renameColumn': return `Rename “${labelOf(step.columnId)}” to “${step.label}”`;
-    case 'moveColumn': return `Move “${labelOf(step.columnId)}” to position ${step.toIndex + 1}`;
-    case 'changeType': return `Change “${labelOf(step.columnId)}” to ${step.to}`;
-    case 'roundNumber': return `Round “${labelOf(step.columnId)}” to ${step.decimals} decimal${step.decimals === 1 ? '' : 's'}`;
-    case 'setDecimalPrecision': return `Set “${labelOf(step.columnId)}” to ${step.decimals} decimal places`;
-    case 'removeThousands': return `Remove thousands separators in “${labelOf(step.columnId)}”`;
-    case 'convertDecimalSeparator': return `Use “${step.to}” as decimal separator in “${labelOf(step.columnId)}”`;
+      return step.keyColumnIds?.length ? tr('transform.removeDuplicatesKeys') : tr('transform.removeDuplicates');
+    case 'trimWhitespace': return tr('transform.trimWhitespace');
+    case 'normalizeWhitespace': return tr('transform.normalizeWhitespace');
+    case 'normalizeColumnNames': return tr('transform.normalizeColumnNames');
+    case 'removeEmptyColumns': return tr('transform.removeEmptyColumns');
+    case 'upperCase': return tr('transform.upperCase', { column: labelOf(step.columnId) });
+    case 'lowerCase': return tr('transform.lowerCase', { column: labelOf(step.columnId) });
+    case 'replaceText': return tr('transform.replaceText', { find: step.find, replace: step.replace, column: labelOf(step.columnId) });
+    case 'stripPrefix': return tr('transform.stripPrefix', { text: step.text, column: labelOf(step.columnId) });
+    case 'stripSuffix': return tr('transform.stripSuffix', { text: step.text, column: labelOf(step.columnId) });
+    case 'extractBefore': return tr('transform.extractBefore', { delimiter: step.delimiter, column: labelOf(step.columnId) });
+    case 'extractAfter': return tr('transform.extractAfter', { delimiter: step.delimiter, column: labelOf(step.columnId) });
+    case 'splitColumn': return tr('transform.splitColumn', { column: labelOf(step.columnId), delimiter: step.delimiter, into: step.into });
+    case 'mergeColumns': return tr('transform.mergeColumns', { count: step.columnIds.length, label: step.newLabel });
+    case 'renameColumn': return tr('transform.renameColumn', { column: labelOf(step.columnId), label: step.label });
+    case 'moveColumn': return tr('transform.moveColumn', { column: labelOf(step.columnId), position: step.toIndex + 1 });
+    case 'changeType': return tr('transform.changeType', { column: labelOf(step.columnId), type: tr(`types.${step.to}` as TranslationKey) });
+    case 'roundNumber': return tr('transform.roundNumber', { column: labelOf(step.columnId), decimals: step.decimals, count: step.decimals });
+    case 'setDecimalPrecision': return tr('transform.setDecimalPrecision', { column: labelOf(step.columnId), decimals: step.decimals, count: step.decimals });
+    case 'removeThousands': return tr('transform.removeThousands', { column: labelOf(step.columnId) });
+    case 'convertDecimalSeparator': return tr('transform.convertDecimalSeparator', { to: step.to, column: labelOf(step.columnId) });
     case 'convertPercent':
       return step.mode === 'toPercent'
-        ? `Show “${labelOf(step.columnId)}” as percentages`
-        : `Convert “${labelOf(step.columnId)}” percentages to fractions`;
-    case 'dateReformat': return `Reformat dates in “${labelOf(step.columnId)}” as ${step.format}`;
-    case 'normalizeDates': return `Normalize dates in “${labelOf(step.columnId)}”`;
-    case 'extractDatePart': return `Extract ${step.part} from “${labelOf(step.columnId)}”`;
+        ? tr('transform.convertToPercent', { column: labelOf(step.columnId) })
+        : tr('transform.convertToFraction', { column: labelOf(step.columnId) });
+    case 'dateReformat': return tr('transform.dateReformat', { column: labelOf(step.columnId), format: step.format });
+    case 'normalizeDates': return tr('transform.normalizeDates', { column: labelOf(step.columnId) });
+    case 'extractDatePart': return tr('transform.extractDatePart', { part: tr(`transform.part.${step.part}` as TranslationKey), column: labelOf(step.columnId) });
   }
 }
+
 
