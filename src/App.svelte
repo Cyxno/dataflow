@@ -7,7 +7,8 @@
   import Editor from './components/Editor.svelte';
   import SheetTabs from './components/SheetTabs.svelte';
   import Dialog from './components/Dialog.svelte';
-  import { parseCsvText, splitHeader } from './lib/csv';
+  import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
+  import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
   import {
     listXlsxSheets,
     parseXlsxSheet,
@@ -41,7 +42,11 @@
     type RecentWorkbook,
   } from './lib/storage';
 
-  type View = 'home' | 'preview' | 'xlsx-preview' | 'editor';
+  type View = 'home' | 'preview' | 'xlsx-preview' | 'merge' | 'editor';
+
+  interface MergeFileState extends MergeWizardSource {
+    text: string;
+  }
 
   let view = $state<View>('home');
   let workbook = $state<Workbook | null>(null);
@@ -74,6 +79,9 @@
   let pendingDeleteSheetId = $state<string | null>(null);
   let appendCsvInput = $state<HTMLInputElement | null>(null);
   let appendXlsxInput = $state<HTMLInputElement | null>(null);
+  let combineWorkspaceInput = $state<HTMLInputElement | null>(null);
+  let mergeSources = $state<MergeFileState[]>([]);
+  let mergeParsingLabel = $state<string | null>(null);
   let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedLarge = false;
@@ -329,6 +337,86 @@
     notify('Blank worksheet added. Use “+ Sheet” → From CSV/Excel to fill it, or open a file from Home.', 'info');
   }
 
+  /* ---------------- CSV combine (Phase D) ---------------- */
+  function parseMergeSource(id: string, name: string, text: string, delimiter?: string, hasHeaderOverride?: boolean): MergeFileState {
+    const parsed = parseCsvText(text, delimiter ? { delimiter } : {});
+    const hasHeader = hasHeaderOverride ?? guessHasHeader(parsed.rows);
+    const { labels, dataRows } = splitHeader(parsed.rows, hasHeader);
+    return {
+      id,
+      name,
+      text,
+      delimiter: parsed.delimiter,
+      hasHeader,
+      labels,
+      rows: dataRows,
+      included: true,
+    };
+  }
+
+  async function openMergeWizard(files: File[]) {
+    const csvFiles = files.filter(
+      (f) => /\.csv$/i.test(f.name) || /\.txt$/i.test(f.name) || f.type.includes('csv') || f.type === 'text/plain',
+    );
+    const skipped = files.length - csvFiles.length;
+    if (skipped > 0) {
+      notify(`${skipped} file${skipped === 1 ? '' : 's'} skipped — combining works with CSV files.`, 'info');
+    }
+    if (csvFiles.length === 0) return;
+    if (csvFiles.length === 1 && mergeSources.length === 0 && !workbook) {
+      // A single file dropped for combining: still open the wizard so the
+      // user can add more files there.
+    }
+    for (const file of csvFiles) {
+      mergeParsingLabel = file.name;
+      try {
+        const text = await file.text();
+        const baseName = file.name.replace(/\.(csv|txt)$/i, '');
+        mergeSources = [...mergeSources, parseMergeSource(uid(), baseName, text)];
+      } catch {
+        notify(`“${file.name}” could not be read and was skipped.`, 'error');
+      }
+      // Yield between files so large multi-file sets don't freeze the UI.
+      await new Promise<void>((r) => setTimeout(r, 0));
+    }
+    mergeParsingLabel = null;
+    view = 'merge';
+  }
+
+  function reparseMergeSource(id: string, opts: { delimiter: string; hasHeader: boolean }) {
+    mergeSources = mergeSources.map((s) =>
+      s.id === id ? parseMergeSource(s.id, s.name, s.text, opts.delimiter, opts.hasHeader) : s,
+    );
+  }
+
+  function cancelMerge() {
+    mergeSources = [];
+    view = workbook ? 'editor' : 'home';
+  }
+
+  function commitMerge(payload: MergeCommitPayload) {
+    const ds = buildDataset(payload.result.labels, payload.result.rows, payload.name);
+    const dupNote =
+      payload.result.duplicatesRemoved > 0
+        ? ` Removed ${payload.result.duplicatesRemoved.toLocaleString()} duplicate rows.`
+        : '';
+    const warnNote =
+      payload.result.typeWarnings.length > 0
+        ? ` ${payload.result.typeWarnings.length} column type warning${payload.result.typeWarnings.length === 1 ? '' : 's'} (values kept as-is).`
+        : '';
+    mergeSources = [];
+    if (payload.appendToWorkbook && workbook) {
+      const wb = appendDatasetsToWorkbook(workbook, [{ name: payload.name, dataset: ds }]);
+      openWorkbook(wb);
+      void persistWorkbook();
+      notify(`Combined sheet added — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+    } else {
+      openWorkbook(workbookFromDataset(payload.name, ds, payload.name));
+      void persistWorkbook();
+      notify(`Created ${payload.name} — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+    }
+  }
+
   function pickAppendFile(kind: 'csv' | 'xlsx') {
     importAppend = workbook !== null;
     if (kind === 'csv') appendCsvInput?.click();
@@ -374,6 +462,7 @@
         <Home
           {recents}
           onFile={handleFile}
+          onCombineFiles={(files) => void openMergeWizard(files)}
           onSample={openSample}
           onOpenRecent={openRecent}
           onDeleteRecent={removeRecent}
@@ -400,6 +489,22 @@
           onBack={backHome}
         />
       </div>
+    {:else if view === 'merge'}
+      <div class="h-full overflow-y-auto">
+        <MergeWizard
+          sources={mergeSources}
+          canAppendToWorkbook={workbook !== null}
+          parsingLabel={mergeParsingLabel}
+          onReparse={reparseMergeSource}
+          onToggleIncluded={(id, included) => {
+            mergeSources = mergeSources.map((s) => (s.id === id ? { ...s, included } : s));
+          }}
+          onRemove={(id) => (mergeSources = mergeSources.filter((s) => s.id !== id))}
+          onAddFiles={(files) => void openMergeWizard(files)}
+          onCommit={commitMerge}
+          onCancel={cancelMerge}
+        />
+      </div>
     {:else if view === 'editor' && workbook && currentSheet && currentViewState}
       <div class="flex h-full flex-col">
         <SheetTabs
@@ -412,6 +517,7 @@
           onAddBlank={addBlankSheet}
           onAddFromCsv={() => pickAppendFile('csv')}
           onAddFromExcel={() => pickAppendFile('xlsx')}
+          onCombineCsv={() => combineWorkspaceInput?.click()}
         />
         <div class="min-h-0 flex-1">
           {#key currentSheet.id}
@@ -446,6 +552,19 @@
           class="hidden"
           onchange={(e) => appendFilePicked(e, 'xlsx')}
           data-testid="append-xlsx-input"
+        />
+        <input
+          bind:this={combineWorkspaceInput}
+          type="file"
+          accept=".csv,.txt,text/csv,text/plain"
+          multiple
+          class="hidden"
+          onchange={(e) => {
+            const files = Array.from((e.currentTarget as HTMLInputElement).files ?? []);
+            (e.currentTarget as HTMLInputElement).value = '';
+            if (files.length) void openMergeWizard(files);
+          }}
+          data-testid="combine-workspace-input"
         />
       </div>
 

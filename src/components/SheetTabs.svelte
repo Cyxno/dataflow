@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, FileSpreadsheet, FileText, Plus, SquarePen, Table2, X } from 'lucide-svelte';
+  import { ChevronDown, FileSpreadsheet, FileText, Files, Plus, SquarePen, Table2, X } from 'lucide-svelte';
 
   interface SheetTabInfo {
     id: string;
@@ -16,8 +16,9 @@
     onAddBlank: () => void;
     onAddFromCsv: () => void;
     onAddFromExcel: () => void;
+    onCombineCsv: () => void;
   }
-  let { sheets, activeId, onSelect, onRename, onDelete, onMove, onAddBlank, onAddFromCsv, onAddFromExcel }: Props = $props();
+  let { sheets, activeId, onSelect, onRename, onDelete, onMove, onAddBlank, onAddFromCsv, onAddFromExcel, onCombineCsv }: Props = $props();
 
   let renamingId = $state<string | null>(null);
   let renameValue = $state('');
@@ -134,6 +135,9 @@
         </button>
         <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromExcel(); }} data-testid="sheet-add-xlsx">
           <FileSpreadsheet size={15} class="text-faint" /> From Excel file…
+        </button>
+        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onCombineCsv(); }} data-testid="sheet-combine-csv">
+          <Files size={15} class="text-faint" /> Combine CSV files…
         </button>
       </div>
     {/if}

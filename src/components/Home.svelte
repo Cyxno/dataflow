@@ -17,14 +17,16 @@
   interface Props {
     recents: RecentWorkbook[];
     onFile: (file: File) => void;
+    onCombineFiles: (files: File[]) => void;
     onSample: () => void;
     onOpenRecent: (id: string) => void;
     onDeleteRecent: (id: string) => void;
   }
-  let { recents, onFile, onSample, onOpenRecent, onDeleteRecent }: Props = $props();
+  let { recents, onFile, onCombineFiles, onSample, onOpenRecent, onDeleteRecent }: Props = $props();
 
   let dragging = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
+  let combineInput = $state<HTMLInputElement | null>(null);
 
   function pickFiles(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -36,8 +38,16 @@
   function drop(e: DragEvent) {
     e.preventDefault();
     dragging = false;
-    const file = e.dataTransfer?.files?.[0];
-    if (file) onFile(file);
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length > 1) onCombineFiles(files);
+    else if (files[0]) onFile(files[0]);
+  }
+
+  function pickCombine(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (files.length) onCombineFiles(files);
   }
 
   function timeAgo(ts: number): string {
@@ -98,6 +108,22 @@
       >
         <Sparkles size={16} class="text-accent" /> Try the sample data
       </button>
+      <button
+        class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
+        onclick={() => combineInput?.click()}
+        data-testid="combine-files-button"
+      >
+        <FileSpreadsheet size={16} class="text-accent" /> Combine CSV files
+      </button>
+      <input
+        bind:this={combineInput}
+        type="file"
+        accept=".csv,.txt,text/csv,text/plain"
+        multiple
+        class="hidden"
+        onchange={pickCombine}
+        data-testid="combine-input"
+      />
       <span class="inline-flex items-center gap-1.5 text-sm text-muted">
         <ShieldCheck size={16} class="text-success" /> Your files stay on your device
       </span>
