@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ChevronDown, FileSpreadsheet, FileText, Files, Plus, SquarePen, Table2, X } from 'lucide-svelte';
+  import { t } from '../lib/i18n.svelte';
 
   interface SheetTabInfo {
     id: string;
@@ -38,7 +39,7 @@
 
 </script>
 
-<div class="flex shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5" role="tablist" aria-label="Worksheets">
+<div class="flex shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5" role="tablist" aria-label={t('tabs.worksheetLabel')}>
   {#each sheets as sheet, i (sheet.id)}
     {@const active = sheet.id === activeId}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -55,7 +56,7 @@
         if (dragId && dragId !== sheet.id) onMove(dragId, i);
         dragId = null;
       }}
-      title="Drag to reorder · double-click to rename"
+      title={t('tabs.title')}
     >
       {#if renamingId === sheet.id}
         <input
@@ -67,7 +68,7 @@
             if (e.key === 'Enter') commitRename(sheet.id);
             if (e.key === 'Escape') renamingId = null;
           }}
-          aria-label="Worksheet name"
+          aria-label={t('tabs.sheetNameLabel')}
           data-testid="sheet-rename-input"
         />
       {:else}
@@ -93,7 +94,7 @@
               renamingId = sheet.id;
               renameValue = sheet.name;
             }}
-            aria-label={`Rename worksheet ${sheet.name}`}
+            aria-label={t('tabs.renameAria', { name: sheet.name })}
             title="Rename"
           >
             <SquarePen size={12} />
@@ -102,7 +103,7 @@
             <button
               class="rounded p-0.5 text-faint hover:bg-dangersoft hover:text-danger"
               onclick={() => onDelete(sheet.id)}
-              aria-label={`Delete worksheet ${sheet.name}`}
+              aria-label={t('tabs.deleteAria', { name: sheet.name })}
               title="Delete worksheet"
               data-testid="sheet-delete"
             >
@@ -122,26 +123,26 @@
       aria-haspopup="menu"
       aria-expanded={addOpen}
     >
-      <Plus size={15} /> Sheet <ChevronDown size={13} />
+      <Plus size={15} /> {t('tabs.addSheet')} <ChevronDown size={13} />
     </button>
     {#if addOpen}
       <div class="fixed inset-0 z-30" role="presentation" onclick={() => (addOpen = false)}></div>
       <div class="absolute top-full left-0 z-40 mt-1 w-56 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
         <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddBlank(); }} data-testid="sheet-add-blank">
-          <SquarePen size={15} class="text-faint" /> Blank sheet
+          <SquarePen size={15} class="text-faint" /> {t('tabs.addBlank')}
         </button>
         <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromCsv(); }} data-testid="sheet-add-csv">
-          <FileText size={15} class="text-faint" /> From CSV file…
+          <FileText size={15} class="text-faint" /> {t('tabs.addCsv')}
         </button>
         <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromExcel(); }} data-testid="sheet-add-xlsx">
-          <FileSpreadsheet size={15} class="text-faint" /> From Excel file…
+          <FileSpreadsheet size={15} class="text-faint" /> {t('tabs.addExcel')}
         </button>
         <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onCombineCsv(); }} data-testid="sheet-combine-csv">
-          <Files size={15} class="text-faint" /> Combine CSV files…
+          <Files size={15} class="text-faint" /> {t('tabs.combineCsv')}
         </button>
       </div>
     {/if}
   </div>
-  <span class="ml-auto hidden shrink-0 pb-1.5 text-[11px] text-faint lg:inline">Drag tabs to reorder · double-click to rename</span>
+  <span class="ml-auto hidden shrink-0 pb-1.5 text-[11px] text-faint lg:inline">{t('tabs.hint')}</span>
 </div>
 

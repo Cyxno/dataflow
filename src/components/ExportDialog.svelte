@@ -7,6 +7,7 @@
     type XlsxProgress,
   } from '../lib/excel';
   import { formatCount } from '../lib/format';
+  import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import {
     resolveExportTemplate,
     templateFromWorkbook,
@@ -90,6 +91,7 @@
       ? resolveExportTemplate(
           selectedTemplate,
           sheets.map((s) => ({ name: s.name, columns: s.columns })),
+          getLocale(),
         )
       : null,
   );
@@ -204,9 +206,9 @@
   >
     <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label="Export">
       <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
-        <h2 class="text-base font-semibold text-fg">Export your spreadsheet</h2>
+        <h2 class="text-base font-semibold text-fg">{t('export.title')}</h2>
         {#if !exporting}
-          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close">
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
             <X size={17} />
           </button>
         {/if}
@@ -215,17 +217,17 @@
       <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3 text-sm">
         <!-- Format -->
         <fieldset>
-          <legend class="mb-2 font-medium text-fg">File format</legend>
+          <legend class="mb-2 font-medium text-fg">{t('export.format')}</legend>
           <div class="grid grid-cols-2 gap-2">
             <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xlsx' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="xlsx" class="accent-accent" />
               <FileSpreadsheet size={17} class="text-accent" />
-              <span><span class="block font-medium text-fg">Excel (.xlsx)</span><span class="block text-xs text-muted">Professionally formatted</span></span>
+              <span><span class="block font-medium text-fg">Excel (.xlsx)</span><span class="block text-xs text-muted">{t('export.xlsxSub')}</span></span>
             </label>
             <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'csv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="csv" class="accent-accent" />
               <FileText size={17} class="text-muted" />
-              <span><span class="block font-medium text-fg">CSV (.csv)</span><span class="block text-xs text-muted">Plain data, comma separated</span></span>
+              <span><span class="block font-medium text-fg">CSV (.csv)</span><span class="block text-xs text-muted">{t('export.csvSub')}</span></span>
             </label>
           </div>
         </fieldset>
@@ -233,16 +235,16 @@
         <!-- Export template (XLSX) -->
         {#if format === 'xlsx'}
           <fieldset>
-            <legend class="mb-2 font-medium text-fg">Export template</legend>
+            <legend class="mb-2 font-medium text-fg">{t('export.template')}</legend>
             <div class="flex flex-wrap items-center gap-2">
               <select
                 value={selectedTemplateId ?? ''}
                 onchange={(e) => applyTemplateSelection((e.currentTarget as HTMLSelectElement).value || null)}
                 class="min-w-44 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
-                aria-label="Export template"
+                aria-label={t('export.template')}
                 data-testid="export-template-select"
               >
-                <option value="">None — use the settings below</option>
+                <option value="">{t('export.templateNone')}</option>
                 {#each templates as t (t.id)}
                   <option value={t.id}>{t.name}</option>
                 {/each}
@@ -252,31 +254,38 @@
                 onclick={() => onManageTemplates?.()}
                 data-testid="export-template-manage"
               >
-                Manage…
+                {t('export.templateManage')}
               </button>
             </div>
             {#if selectedTemplate && templateResolution}
               <div class="mt-2 rounded-lg bg-surface2 p-3 text-xs" data-testid="template-preview">
                 <p class="font-medium text-fg">
-                  {templateResolution.sheets.length} worksheet{templateResolution.sheets.length === 1 ? '' : 's'} ·
-                  {formatCount(templateResolution.sheets.reduce((s, sh) => s + sh.columns.length, 0))} columns ·
-                  {selectedTemplate.rowMode === 'view' ? 'current-view rows' : 'all rows'}
+                  {t('export.templateMeta', {
+                    worksheets: t('home.sheets', { count: templateResolution.sheets.length }),
+                    columns: t('home.columns', {
+                      count: formatCount(
+                        templateResolution.sheets.reduce((s, sh) => s + sh.columns.length, 0),
+                        getLocaleTag(),
+                      ),
+                    }),
+                    rowMode: selectedTemplate.rowMode === 'view' ? t('templates.rowModeView') : t('templates.rowModeAll'),
+                  })}
                 </p>
                 <ul class="mt-1 space-y-0.5 text-muted">
                   {#each templateResolution.sheets as sh (sh.sheetName)}
-                    <li>“{sh.sheetName}”: {sh.columns.map((c) => c.label).join(', ') || 'no columns'}</li>
+                    <li>{t('export.templateSheetLine', { name: sh.sheetName, columns: sh.columns.map((c) => c.label).join(', ') || t('export.noColumns') })}</li>
                   {/each}
                 </ul>
                 {#each templateResolution.warnings as w (w)}
                   <p class="mt-1 flex items-center gap-1.5 text-warning"><AlertTriangle size={12} /> {w}</p>
                 {/each}
-                <p class="mt-1 text-muted">The template decides worksheets, columns and formats below — your workbook itself is not changed.</p>
+                <p class="mt-1 text-muted">{t('export.templateNote')}</p>
               </div>
             {/if}
             <div class="mt-2 flex flex-wrap items-center gap-2">
               <input
                 bind:value={saveTemplateName}
-                placeholder={selectedTemplate ? selectedTemplate.name : 'Template name'}
+                placeholder={selectedTemplate ? selectedTemplate.name : t('export.templateNamePh')}
                 class="min-w-40 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                 aria-label="Template name to save"
                 data-testid="export-template-name"
@@ -286,7 +295,7 @@
                 onclick={saveAsTemplate}
                 data-testid="export-template-save"
               >
-                {selectedTemplate ? 'Update template' : 'Save as template'}
+                {selectedTemplate ? t('export.templateUpdate') : t('export.templateSaveAs')}
               </button>
             </div>
           </fieldset>
@@ -294,17 +303,17 @@
 
         <!-- Rows -->
         <fieldset>
-          <legend class="mb-2 font-medium text-fg">Which rows?</legend>
+          <legend class="mb-2 font-medium text-fg">{t('export.rowsQuestion')}</legend>
           <div class="space-y-1.5">
             <label class="flex cursor-pointer items-center gap-2 text-fg">
               <input type="radio" bind:group={mode} value="view" class="accent-accent" disabled={!!selectedTemplate} />
-              Current view only
-              <span class="text-xs text-muted">({formatCount(viewRows)} rows matching your search & filters; visible columns only)</span>
+              {t('export.viewOnly')}
+              <span class="text-xs text-muted">{t('export.viewOnlyHint', { count: formatCount(viewRows, getLocaleTag()) })}</span>
             </label>
             <label class="flex cursor-pointer items-center gap-2 text-fg">
               <input type="radio" bind:group={mode} value="all" class="accent-accent" disabled={!!selectedTemplate} />
-              All data
-              <span class="text-xs text-muted">({formatCount(totalRows)} rows, all columns)</span>
+              {t('export.allData')}
+              <span class="text-xs text-muted">{t('export.allDataHint', { count: formatCount(totalRows, getLocaleTag()) })}</span>
             </label>
           </div>
         </fieldset>
@@ -312,21 +321,21 @@
         <!-- Worksheets (XLSX multi-sheet) -->
         {#if format === 'xlsx' && sheets.length > 1 && !selectedTemplate}
           <fieldset>
-            <legend class="mb-2 font-medium text-fg">Which worksheets?</legend>
+            <legend class="mb-2 font-medium text-fg">{t('export.sheetsQuestion')}</legend>
             <div class="space-y-1.5">
               <label class="flex cursor-pointer items-center gap-2 text-fg">
                 <input type="radio" bind:group={sheetScope} value="workbook" class="accent-accent" data-testid="scope-workbook" />
-                Entire workbook
-                <span class="text-xs text-muted">({sheets.length} worksheets)</span>
+                {t('export.scopeWorkbook')}
+                <span class="text-xs text-muted">{t('export.scopeWorkbookHint', { count: formatCount(sheets.length, getLocaleTag()) })}</span>
               </label>
               <label class="flex cursor-pointer items-center gap-2 text-fg">
                 <input type="radio" bind:group={sheetScope} value="active" class="accent-accent" data-testid="scope-active" />
-                Active worksheet only
+                {t('export.scopeActive')}
                 <span class="text-xs text-muted">(“{sheets.find((s) => s.id === activeSheetId)?.name}”)</span>
               </label>
               <label class="flex cursor-pointer items-center gap-2 text-fg">
                 <input type="radio" bind:group={sheetScope} value="selected" class="accent-accent" data-testid="scope-selected" />
-                Selected worksheets…
+                {t('export.scopeSelected')}
               </label>
             </div>
             {#if sheetScope === 'selected'}
@@ -340,17 +349,17 @@
                       class="h-4 w-4 accent-accent"
                     />
                     <span class="min-w-0 flex-1 truncate font-medium">{s.name}</span>
-                    <span class="shrink-0 text-xs text-muted">{formatCount(s.rows)} rows · {s.columns.length} cols</span>
+                    <span class="shrink-0 text-xs text-muted">{t('home.rows', { count: formatCount(s.rows, getLocaleTag()) })} · {t('home.columns', { count: formatCount(s.columns.length, getLocaleTag()) })}</span>
                   </label>
                 {/each}
               </div>
             {/if}
             <p class="mt-1.5 text-xs text-muted">
-              “Current view” rows apply to the active worksheet; other worksheets export all their rows.
+              {t('export.scopeNote')}
             </p>
           </fieldset>
         {:else if format === 'csv' && sheets.length > 1}
-          <p class="text-xs text-muted">CSV exports the active worksheet only. Use Excel (.xlsx) to export the whole workbook.</p>
+          <p class="text-xs text-muted">{t('export.csvActiveOnly')}</p>
         {/if}
 
         {#if size !== 'normal'}
@@ -364,11 +373,9 @@
             <AlertTriangle size={15} class="mt-0.5 shrink-0" />
             <p>
               {#if size === 'huge'}
-                This is a very large export ({formatCount(exportRowTotal)} rows). It may use a lot of memory and take a
-                while — consider exporting the current view instead.
+                {t('export.hugeWarning', { count: formatCount(exportRowTotal, getLocaleTag()) })}
               {:else}
-                This is a large export ({formatCount(exportRowTotal)} rows). Generation runs in the background, but it
-                may still take a moment.
+                {t('export.largeWarning', { count: formatCount(exportRowTotal, getLocaleTag()) })}
               {/if}
             </p>
           </div>
@@ -381,10 +388,9 @@
             </div>
             <p class="mt-1.5 text-xs text-muted">
               {#if progress && progress.sheetName}
-                Sheet {(progress.sheetIndex ?? 0) + 1} of {progress.totalSheets ?? 1} — “{progress.sheetName}”:
-                {formatCount(progress.rowsDone)} / {formatCount(progress.totalRows)} rows
+                {t('export.progressSheet', { index: (progress.sheetIndex ?? 0) + 1, total: progress.totalSheets ?? 1, name: progress.sheetName, done: formatCount(progress.rowsDone, getLocaleTag()), all: formatCount(progress.totalRows, getLocaleTag()) })}
               {:else}
-                Building your file… {progress ? `${formatCount(progress.rowsDone)} / ${formatCount(progress.totalRows)} rows` : 'starting…'}
+                {progress ? `${t('export.building')} ${t('export.progressRows', { done: formatCount(progress.rowsDone, getLocaleTag()), all: formatCount(progress.totalRows, getLocaleTag()) })}` : `${t('export.building')} ${t('export.starting')}`}
               {/if}
             </p>
           </div>
@@ -392,7 +398,7 @@
 
         <!-- File name -->
         <label class="block">
-          <span class="mb-1 block font-medium text-fg">File name</span>
+          <span class="mb-1 block font-medium text-fg">{t('export.fileName')}</span>
           <div class="flex items-center gap-1">
             <input bind:value={baseName} class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-filename" />
             <span class="text-muted">{ext}</span>
@@ -403,23 +409,23 @@
           <div class="space-y-3 rounded-lg bg-surface2 p-3">
             {#if !selectedTemplate && (sheets.length <= 1 || sheetScope === 'active')}
               <label class="block">
-                <span class="mb-1 block text-xs font-medium text-muted">Worksheet name</span>
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.worksheetName')}</span>
                 <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" />
               </label>
             {:else}
-              <p class="text-xs text-muted">Worksheets keep their tab names in this export.</p>
+              <p class="text-xs text-muted">{t('export.keepTabNames')}</p>
             {/if}
             <div class="grid grid-cols-2 gap-2">
-              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.styledHeaders} class="h-4 w-4 accent-accent" /> Styled header row</label>
-              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.bandedRows} class="h-4 w-4 accent-accent" /> Alternating row colours</label>
-              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.freezeHeader} class="h-4 w-4 accent-accent" /> Freeze header row</label>
-              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoFilter} class="h-4 w-4 accent-accent" /> Add filter buttons</label>
-              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoWidths} class="h-4 w-4 accent-accent" /> Fit column widths</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.styledHeaders} class="h-4 w-4 accent-accent" /> {t('export.styledHeader')}</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.bandedRows} class="h-4 w-4 accent-accent" /> {t('export.bandedRows')}</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.freezeHeader} class="h-4 w-4 accent-accent" /> {t('export.freezeHeader')}</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoFilter} class="h-4 w-4 accent-accent" /> {t('export.autoFilter')}</label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoWidths} class="h-4 w-4 accent-accent" /> {t('export.fitWidths')}</label>
             </div>
           </div>
         {:else}
           <label class="block">
-            <span class="mb-1 block font-medium text-fg">Separator</span>
+            <span class="mb-1 block font-medium text-fg">{t('export.separator')}</span>
             <select bind:value={csvDelimiter} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg">
               <option value=",">Comma ( , )</option>
               <option value=";">Semicolon ( ; )</option>
@@ -430,21 +436,21 @@
       </div>
 
       <div class="flex shrink-0 items-center justify-between px-5 py-4">
-        <span class="text-xs text-muted">{formatCount(format === 'xlsx' ? exportRowTotal : rowCount)} rows will be exported</span>
+        <span class="text-xs text-muted">{t('export.rowsWill', { count: formatCount(format === 'xlsx' ? exportRowTotal : rowCount, getLocaleTag()) })}</span>
         <div class="flex gap-2">
           {#if exporting}
             <button class="rounded-lg border border-danger/50 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => onCancelExport?.()} data-testid="export-cancel">
-              Cancel export
+              {t('export.cancelExport')}
             </button>
           {:else}
-            <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>Cancel</button>
+            <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>{t('common.cancel')}</button>
             <button
               class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               onclick={submit}
               disabled={format === 'xlsx' && sheetScope === 'selected' && selectedIds.size === 0}
               data-testid="export-confirm"
             >
-              <Download size={16} /> Export
+              <Download size={16} /> {t('export.exportBtn')}
             </button>
           {/if}
         </div>

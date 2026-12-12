@@ -11,10 +11,13 @@
   import type { CleaningProfile } from '../lib/profiles';
   import type { Dataset } from '../lib/types';
   import { formatCount } from '../lib/format';
+  import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
 
   interface Props {
     dataset: Dataset;
     profiles: CleaningProfile[];
+    /** Pre-filled pipeline when opened from the data-quality panel (Phase E). */
+    initialSteps?: TransformStep[] | undefined;
     onClose: () => void;
     onApplySteps: (steps: TransformStep[], title: string) => void;
     onSaveProfile: (name: string, steps: TransformStep[]) => void;
@@ -22,13 +25,13 @@
     onRenameProfile: (id: string, name: string) => void;
     onDuplicateProfile: (id: string) => void;
   }
-  let { dataset, profiles, onClose, onApplySteps, onSaveProfile, onDeleteProfile, onRenameProfile, onDuplicateProfile }: Props = $props();
+  let { dataset, profiles, initialSteps = [], onClose, onApplySteps, onSaveProfile, onDeleteProfile, onRenameProfile, onDuplicateProfile }: Props = $props();
 
   const GROUPS = ['Text', 'Columns', 'Numbers', 'Dates', 'Cleaning'] as const;
 
   let draftKind = $state<string>('upperCase');
   let draftParams = $state<Record<string, string | number | boolean | string[]>>({});
-  let pipeline = $state<TransformStep[]>([]);
+  let pipeline = $state<TransformStep[]>(initialSteps);
   let profileName = $state('');
   let editingProfileId = $state<string | null>(null);
   let editProfileName = $state('');
@@ -88,7 +91,7 @@
   }
 
   const draftStep = $derived(buildStep());
-  const draftPreview = $derived(draftStep ? applyTransform(dataset, draftStep) : null);
+  const draftPreview = $derived(draftStep ? applyTransform(dataset, draftStep, getLocale()) : null);
 
   function changedSamples(before: Dataset, after: Dataset, limit = 5): { row: number; parts: string[] }[] {
     const out: { row: number; parts: string[] }[] = [];
@@ -110,7 +113,7 @@
     return out;
   }
 
-  const combined = $derived(applyTransformSequence(dataset, pipeline));
+  const combined = $derived(applyTransformSequence(dataset, pipeline, getLocale()));
   const combinedSamples = $derived(changedSamples(dataset, combined.dataset));
   const combinedErrors = $derived(combined.results.filter((r) => r.error));
 
@@ -146,9 +149,9 @@
 <aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Transformations">
   <div class="flex items-center justify-between border-b border-line px-4 py-3">
     <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
-      <SlidersHorizontal size={16} class="text-accent" /> Transformations
+      <SlidersHorizontal size={16} class="text-accent" /> {t('panel.title')}
     </h2>
-    <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label="Close transformations panel">
+    <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('panel.closeAria')}>
       <X size={16} />
     </button>
   </div>
@@ -156,28 +159,28 @@
   <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
     <!-- Builder -->
     <section>
-      <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">Add a step</h3>
+      <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('panel.addStepHeading')}</h3>
       <select
         bind:value={draftKind}
         class="mt-2 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
-        aria-label="Transformation"
+        aria-label={t('panel.transformationAria')}
         data-testid="transform-kind"
       >
         {#each GROUPS as group (group)}
           <optgroup label={group}>
             {#each TRANSFORM_CATALOG.filter((e) => e.group === group) as e (e.kind)}
-              <option value={e.kind}>{e.label}</option>
+              <option value={e.kind}>{t(e.labelKey)}</option>
             {/each}
           </optgroup>
         {/each}
       </select>
-      <p class="mt-1 text-xs text-muted">{entry.description}</p>
+      <p class="mt-1 text-xs text-muted">{t(entry.descriptionKey)}</p>
 
       <div class="mt-3 space-y-2.5">
         {#each entry.params as p (p.key)}
           {#if p.type === 'column'}
             <label class="block text-sm">
-              <span class="mb-1 block text-xs font-medium text-muted">{p.label}</span>
+              <span class="mb-1 block text-xs font-medium text-muted">{t(p.labelKey)}</span>
               <select
                 value={String(draftParams[p.key] ?? '')}
                 onchange={(e) => paramInput(p).set((e.currentTarget as HTMLSelectElement).value)}
@@ -191,7 +194,7 @@
             </label>
           {:else if p.type === 'columns'}
             <div class="text-sm">
-              <span class="mb-1 block text-xs font-medium text-muted">{p.label}</span>
+              <span class="mb-1 block text-xs font-medium text-muted">{t(p.labelKey)}</span>
               <div class="flex flex-wrap gap-1.5">
                 {#each dataset.columns as c (c.id)}
                   {@const arr = Array.isArray(draftParams[p.key]) ? (draftParams[p.key] as string[]) : []}
@@ -212,7 +215,7 @@
             </div>
           {:else if p.type === 'select'}
             <label class="block text-sm">
-              <span class="mb-1 block text-xs font-medium text-muted">{p.label}</span>
+              <span class="mb-1 block text-xs font-medium text-muted">{t(p.labelKey)}</span>
               <select
                 value={String(draftParams[p.key] ?? '')}
                 onchange={(e) => paramInput(p).set((e.currentTarget as HTMLSelectElement).value)}
@@ -231,11 +234,11 @@
                 onchange={(e) => (draftParams = { ...draftParams, [p.key]: (e.currentTarget as HTMLInputElement).checked })}
                 class="h-4 w-4 accent-accent"
               />
-              {p.label}
+              {t(p.labelKey)}
             </label>
           {:else}
             <label class="block text-sm">
-              <span class="mb-1 block text-xs font-medium text-muted">{p.label}</span>
+              <span class="mb-1 block text-xs font-medium text-muted">{t(p.labelKey)}</span>
               <input
                 type={p.type === 'number' ? 'number' : 'text'}
                 value={String(draftParams[p.key] ?? '')}
@@ -254,13 +257,13 @@
           <p class="text-danger">{draftPreview.error}</p>
         {:else if draftPreview}
           <p class="font-medium text-fg">
-            {formatCount(draftPreview.affected)} change{draftPreview.affected === 1 ? '' : 's'}
+            {t('panel.changes', { count: draftPreview.affected })}
           </p>
           {#each changedSamples(dataset, draftPreview.dataset, 4) as s (s.row)}
             <p class="mt-1 text-muted">Row {s.row}: {s.parts.join(' · ')}</p>
           {/each}
           {#if draftPreview.affected === 0}
-            <p class="text-muted">No values would change.</p>
+            <p class="text-muted">{t('panel.noChanges')}</p>
           {/if}
         {/if}
       </div>
@@ -271,23 +274,23 @@
         onclick={addStep}
         data-testid="transform-add-step"
       >
-        <Plus size={15} /> Add step
+        <Plus size={15} /> {t('panel.addStep')}
       </button>
     </section>
 
     <!-- Pipeline -->
     <section>
-      <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">Steps to apply</h3>
+      <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('panel.stepsToApply')}</h3>
       {#if pipeline.length === 0}
-        <p class="mt-2 text-sm text-muted">No steps yet. Add a transformation above.</p>
+        <p class="mt-2 text-sm text-muted">{t('panel.noSteps')}</p>
       {:else}
         <ol class="mt-2 space-y-1.5">
           {#each pipeline as step, i (i)}
             <li class="flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-2.5 py-2">
-              <span class="flex-1 text-sm text-fg">{i + 1}. {describeTransform(step, dataset)}</span>
-              <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={i === 0} onclick={() => moveStep(i, -1)} aria-label="Move step up"><ArrowUp size={13} /></button>
-              <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={i === pipeline.length - 1} onclick={() => moveStep(i, 1)} aria-label="Move step down"><ArrowDown size={13} /></button>
-              <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => (pipeline = pipeline.filter((_, j) => j !== i))} aria-label="Remove step"><X size={13} /></button>
+              <span class="flex-1 text-sm text-fg">{i + 1}. {describeTransform(step, dataset, getLocale())}</span>
+              <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={i === 0} onclick={() => moveStep(i, -1)} aria-label={t('panel.moveUpAria')}><ArrowUp size={13} /></button>
+              <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={i === pipeline.length - 1} onclick={() => moveStep(i, 1)} aria-label={t('panel.moveDownAria')}><ArrowDown size={13} /></button>
+              <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => (pipeline = pipeline.filter((_, j) => j !== i))} aria-label={t('panel.removeStepAria')}><X size={13} /></button>
             </li>
           {/each}
         </ol>
@@ -296,13 +299,13 @@
       {#if combinedErrors.length > 0}
         <div class="mt-2 rounded-lg border border-danger/40 bg-dangersoft px-3 py-2 text-xs text-danger" data-testid="transform-errors">
           {#each combinedErrors as r, i (i)}
-            <p>Step {pipeline.indexOf(r.step) + 1}: {r.error} That step will be skipped.</p>
+            <p>{t('panel.stepSkipped', { n: pipeline.indexOf(r.step) + 1, error: r.error ?? '' })}</p>
           {/each}
         </div>
       {:else if pipeline.length > 0}
         <div class="mt-2 rounded-lg bg-surface2 p-3 text-xs" data-testid="transform-combined-preview">
           <p class="font-medium text-fg">
-            Combined preview: {combined.results.reduce((s, r) => s + r.affected, 0)} changes across {pipeline.length} step{pipeline.length === 1 ? '' : 's'}
+            {t('panel.combinedPreview', { changes: t('panel.changes', { count: combined.results.reduce((s, r) => s + r.affected, 0) }), steps: formatCount(pipeline.length, getLocaleTag()) })}
           </p>
           {#each combinedSamples as s (s.row)}
             <p class="mt-1 text-muted">Row {s.row}: {s.parts.join(' · ')}</p>
@@ -313,13 +316,13 @@
 
     <!-- Profiles -->
     <section>
-      <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">Saved profiles</h3>
+      <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('panel.savedProfiles')}</h3>
       <div class="mt-2 flex gap-1.5">
         <input
           bind:value={profileName}
-          placeholder="Profile name"
+          placeholder={t('panel.profileNamePh')}
           class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
-          aria-label="Profile name"
+          aria-label={t('panel.profileNamePh')}
           data-testid="transform-profile-name"
         />
         <button
@@ -331,7 +334,7 @@
           }}
           data-testid="transform-save-profile"
         >
-          <Save size={14} /> Save
+          <Save size={14} /> {t('panel.saveProfile')}
         </button>
       </div>
       {#if profiles.length > 0}
@@ -353,24 +356,24 @@
                       if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
                       if (e.key === 'Escape') editingProfileId = null;
                     }}
-                    aria-label="Rename profile"
+                    aria-label={t('panel.renameAria')}
                   />
                 {:else}
-                  <button class="min-w-0 flex-1 truncate text-left text-sm font-medium text-fg hover:text-accent" onclick={() => { editingProfileId = p.id; editProfileName = p.name; }} title="Click to rename">
+                  <button class="min-w-0 flex-1 truncate text-left text-sm font-medium text-fg hover:text-accent" onclick={() => { editingProfileId = p.id; editProfileName = p.name; }} title={t('panel.renameClick')}>
                     {p.name}
                   </button>
                 {/if}
-                <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => (pipeline = p.steps.map((s) => ({ ...s })))} aria-label={`Load profile ${p.name} steps`} title="Load steps">
+                <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => (pipeline = p.steps.map((s) => ({ ...s })))} aria-label={t('panel.loadStepsAria', { name: p.name })} title="Load steps">
                   <Play size={13} />
                 </button>
-                <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => onDuplicateProfile(p.id)} aria-label={`Duplicate profile ${p.name}`} title="Duplicate">
+                <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => onDuplicateProfile(p.id)} aria-label={t('panel.duplicateAria', { name: p.name })} title={t('profiles.duplicateTitle')}>
                   <Copy size={13} />
                 </button>
-                <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => onDeleteProfile(p.id)} aria-label={`Delete profile ${p.name}`} title="Delete">
+                <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => onDeleteProfile(p.id)} aria-label={t('panel.deleteAria', { name: p.name })} title={t('profiles.deleteTitle')}>
                   <Trash2 size={13} />
                 </button>
               </div>
-              <p class="mt-0.5 truncate text-[11px] text-muted">{p.steps.map((s) => describeTransform(s)).join(' → ')}</p>
+              <p class="mt-0.5 truncate text-[11px] text-muted">{p.steps.map((s) => describeTransform(s, undefined, getLocale())).join(' → ')}</p>
             </div>
           {/each}
         </div>
@@ -380,7 +383,7 @@
 
   <div class="flex shrink-0 items-center justify-between border-t border-line px-4 py-3">
     <button class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>
-      Close
+      {t('common.close')}
     </button>
     <button
       class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg hover:opacity-90 disabled:opacity-40"
@@ -388,7 +391,7 @@
       onclick={() => onApplySteps(pipeline, 'Transformations')}
       data-testid="transform-apply-all"
     >
-      <Play size={14} /> Apply {pipeline.length} step{pipeline.length === 1 ? '' : 's'}
+      <Play size={14} /> {t('panel.applySteps', { count: pipeline.length })}
     </button>
   </div>
 </aside>

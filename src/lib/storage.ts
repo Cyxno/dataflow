@@ -19,6 +19,8 @@ export interface StoredSheet {
   name: string;
   columns: Column[];
   rows: string[][];
+  /** Frozen column ids (Phase G); optional for backward compatibility with older v2 records. */
+  frozenColumnIds?: string[];
 }
 
 export interface StoredWorkbook {
@@ -71,8 +73,14 @@ function isRows(v: unknown): v is string[][] {
   return Array.isArray(v) && v.every((r) => Array.isArray(r) && r.every((c) => typeof c === 'string'));
 }
 
-function toStoredSheet(id: string, name: string, columns: Column[], rows: string[][]): StoredSheet {
-  return { id, name, columns, rows };
+function toStoredSheet(
+  id: string,
+  name: string,
+  columns: Column[],
+  rows: string[][],
+  frozenColumnIds: string[] = [],
+): StoredSheet {
+  return { id, name, columns, rows, frozenColumnIds };
 }
 
 /**
@@ -135,14 +143,26 @@ export function storedRecordToWorkbook(record: unknown): StoredWorkbook | null {
   return null;
 }
 
-/** Converts a Workbook to the stored v2 record shape (strips nothing else — view state is never stored). */
+/**
+ * Converts a Workbook to the stored v2 record shape (strips nothing else — view state is never stored).
+ * Columns/rows are copied into plain objects/arrays: the live workbook
+ * may be behind Svelte $state proxies, which IndexedDB cannot
+ * structured-clone (writes would silently fail — found in Phase C).
+ */
 export function workbookToStored(workbook: Workbook): StoredWorkbook {
   return {
     version: 2,
     id: workbook.id,
     name: workbook.name,
     sheets: workbook.sheets.map((s) =>
-      toStoredSheet(s.id, s.name, s.dataset.columns, s.dataset.rows),
+      toStoredSheet(
+        s.id,
+        s.name,
+        s.dataset.columns.map((c) => ({ ...c })),
+        s.dataset.rows.map((r) => [...r]),
+        // prune ids of columns that no longer exist
+        (s.frozenColumnIds ?? []).filter((id) => s.dataset.columns.some((c) => c.id === id)),
+      ),
     ),
     activeSheetId: workbook.activeSheetId,
     createdAt: workbook.createdAt,
@@ -157,6 +177,9 @@ export function storedToWorkbook(stored: StoredWorkbook): Workbook {
     id: s.id,
     name: s.name,
     dataset: { id: s.id, name: stored.name, columns: s.columns, rows: s.rows },
+    frozenColumnIds: Array.isArray(s.frozenColumnIds)
+      ? s.frozenColumnIds.filter((x): x is string => typeof x === 'string')
+      : [],
   }));
   return {
     id: stored.id,

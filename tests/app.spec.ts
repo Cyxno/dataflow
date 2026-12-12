@@ -5,6 +5,18 @@ import ExcelJS from 'exceljs';
 
 const fixture = path.join(process.cwd(), 'tests/fixtures/people.csv');
 
+// Pin UI to English for the existing suite (i18n Phase A): language-specific
+// tests below override this explicitly.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    try {
+      localStorage.setItem('sheetslicer-locale', 'en');
+    } catch {
+      /* ignore */
+    }
+  });
+});
+
 test('home shows upload zone and privacy statement', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Drag & drop your CSV or Excel file here')).toBeVisible();
@@ -406,7 +418,7 @@ test('legacy v1 project in IndexedDB migrates to a workbook and opens', async ({
   await page.getByRole('button', { name: /legacy-people/ }).first().click();
   await expect(page.getByTestId('data-table')).toBeVisible();
   await expect(page.getByText('Ada', { exact: true })).toBeVisible();
-  await expect(page.getByText('2 rows · 1 columns')).toBeVisible();
+  await expect(page.getByText('2 rows · 1 column')).toBeVisible();
 });
 
 test('combine CSVs: mapping suggestions, dedupe count, new workbook', async ({ page }) => {
@@ -572,6 +584,424 @@ test('export template: save with hidden column, apply, verify export columns', a
   expect(headers).toContain('Product');
   expect(headers).not.toContain('Price');
   expect(ws.getRow(2).getCell(2).value).toBe('Wireless Mouse');
+});
+
+test('language: manual nl override shows Dutch UI', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sheetslicer-locale', 'nl'));
+  await page.goto('/');
+  await expect(page.getByText('Van ruwe data naar strakke spreadsheets').first()).toBeVisible();
+  await expect(page.getByTestId('language-select')).toHaveValue('nl');
+});
+
+test('language: browser detection de-DE when no override stored', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'languages', { get: () => ['de-DE'] });
+    Object.defineProperty(navigator, 'language', { get: () => 'de-DE' });
+    try {
+      localStorage.removeItem('sheetslicer-locale');
+    } catch {
+      /* ignore */
+    }
+  });
+  await page.goto('/');
+  await expect(page.getByText('Von Rohdaten zu fertigen Tabellen').first()).toBeVisible();
+});
+
+test('language: header selector switches to fr and persists the choice', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('language-select').selectOption('fr');
+  await expect(page.getByText('Des données brutes aux tableurs soignés').first()).toBeVisible();
+  const stored = await page.evaluate(() => localStorage.getItem('sheetslicer-locale'));
+  expect(stored).toBe('fr');
+});
+
+test('redo: edit → undo → redo, new edit clears redo', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Zed Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Zed Mouse', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Wireless Mouse', { exact: true }).first()).toBeVisible();
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(page.getByText('Zed Mouse', { exact: true })).toBeVisible();
+  // undo again, then a NEW edit must clear redo
+  await page.keyboard.press('Control+Z');
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Other Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('redo-button')).toBeDisabled();
+  await page.keyboard.press('Control+Shift+Z');
+  await expect(page.getByText('Zed Mouse', { exact: true })).toHaveCount(0);
+});
+
+test('shortcuts: Ctrl+F focuses search, Ctrl+S opens export, Escape closes top overlay, ? opens help', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.keyboard.press('Control+F');
+  await expect(page.getByTestId('global-search')).toBeFocused();
+  await page.keyboard.press('Control+S');
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('export-filename')).toHaveCount(0);
+  // move focus out of the search field so '?' is not typing-guarded
+  await page.getByTestId('data-table').click();
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('shortcuts-dialog')).toBeVisible();
+  await expect(page.getByTestId('shortcuts-dialog')).toContainText('Undo');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('shortcuts-dialog')).toHaveCount(0);
+});
+
+test('shortcuts do not intercept typing in inputs', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Typed Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Typed Mouse', { exact: true })).toBeVisible();
+  // focus search, type something, Ctrl+Z must NOT undo the data edit
+  await page.getByTestId('global-search').click();
+  await page.keyboard.type('wire');
+  await page.keyboard.press('Control+Z');
+  await page.getByTestId('global-search').fill('');
+  await expect(page.getByText('Typed Mouse', { exact: true })).toBeVisible();
+});
+
+async function dropFiles(page: import('@playwright/test').Page, specs: { name: string; content: string; type: string }[]) {
+  await page.evaluate((items) => {
+    const dt = new DataTransfer();
+    for (const s of items) dt.items.add(new File([s.content], s.name, { type: s.type }));
+    const el = document.querySelector('[data-testid="data-table"]')!;
+    const fire = (type: string) =>
+      el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    fire('dragenter');
+    fire('dragover');
+    fire('drop');
+  }, specs);
+}
+
+test('drag and drop: single CSV appends a sheet via preview', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await dropFiles(page, [{ name: 'extra.csv', content: 'A,B\n1,2', type: 'text/csv' }]);
+  await expect(page.getByText('Check your file')).toBeVisible();
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+});
+
+test('drag and drop: multiple CSVs open the merge wizard; invalid files rejected', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await dropFiles(page, [
+    { name: 'one.png', content: 'not-an-image', type: 'image/png' },
+  ]);
+  await expect(page.getByText(/only CSV and Excel/)).toBeVisible();
+  await dropFiles(page, [
+    { name: 'a.csv', content: 'Id,Val\n1,x', type: 'text/csv' },
+    { name: 'b.csv', content: 'Val,Id\ny,2', type: 'text/csv' },
+  ]);
+  await expect(page.getByText('Combine CSV files')).toBeVisible();
+  await expect(page.getByText('a.csv')).toBeVisible();
+});
+
+test('autosave status: edit → dirty/saving → saved, persists across refresh', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Saved Mouse');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => page.getByTestId('save-status').getAttribute('data-status'), { timeout: 10000 }).toBe('saved');
+  await page.reload();
+  await page.getByRole('button', { name: /Sample orders/ }).first().click();
+  await expect(page.getByText('Saved Mouse', { exact: true })).toBeVisible();
+});
+
+test('autosave status: simulated IndexedDB failure shows error, retry recovers', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.indexedDB;
+    Object.defineProperty(window, 'indexedDB', {
+      get() {
+        if ((window as unknown as { __failIdb?: boolean }).__failIdb) throw new Error('idb unavailable');
+        return real;
+      },
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+  await page.evaluate(() => {
+    (window as unknown as { __failIdb: boolean }).__failIdb = true;
+  });
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Retry Mouse');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status-error')).toBeVisible({ timeout: 10000 });
+  await expect(page.getByTestId('save-status-error')).toContainText('Save failed');
+  // recover: allow IDB again and retry from the indicator
+  await page.evaluate(() => {
+    (window as unknown as { __failIdb: boolean }).__failIdb = false;
+  });
+  await page.getByTestId('save-status-error').click();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+});
+
+test('autosave status follows the UI language (nl)', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('sheetslicer-locale', 'nl'));
+  await page.goto('/');
+  await page.getByRole('button', { name: /voorbeelddata/i }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByText('Wireless Mouse', { exact: true }).first().dblclick();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('NL Mouse');
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => page.getByTestId('save-status').innerText(), { timeout: 10000 }).toContain('Opgeslagen');
+});
+
+test('column context menu: duplicate via right-click, undo removes it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Duplicate column' }).click();
+  await expect(page.getByText('Product copy', { exact: true })).toBeVisible();
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Product copy', { exact: true })).toHaveCount(0);
+});
+
+test('column context menu: keyboard navigation duplicates, Escape closes', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  // first item (Rename) is focused; ArrowDown to Duplicate, Enter activates
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Product copy', { exact: true })).toBeVisible();
+  // reopen and Escape-close
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('column-context-menu')).toHaveCount(0);
+});
+
+test('column context menu: clear contents requires confirmation, undo restores', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Clear column contents' }).click();
+  await page.getByRole('button', { name: 'Clear column' }).click();
+  await expect(page.getByText('Wireless Mouse', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Control+Z');
+  await expect(page.getByText('Wireless Mouse', { exact: true }).first()).toBeVisible();
+});
+
+test('column context menu: delete cancel keeps column, hide/show round-trips', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  // delete → cancel keeps the column
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove column' }).click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByText('Product', { exact: true })).toBeVisible();
+  // hide via menu, show again via Columns panel
+  await page.getByText('Product', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Hide column' }).click();
+  await expect(page.getByText('Product', { exact: true })).toHaveCount(0);
+  await page.getByTestId('columns-toggle').click();
+  await page.getByRole('button', { name: 'Show Product' }).click();
+  await expect(page.getByText('Product', { exact: true })).toBeVisible();
+});
+
+test('column context menu: chevron button opens it (touch path) and type submenu applies', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await page.getByTestId('column-menu-button').first().click();
+  await expect(page.getByTestId('column-context-menu')).toBeVisible();
+  await page.getByRole('menuitem', { name: /Data type/ }).click();
+  await page.getByRole('menuitem', { name: 'Number' }).click();
+  await expect(page.getByTestId('column-context-menu')).toHaveCount(0);
+  // the first column (Order ID) is numeric already; assert no error toast and table intact
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText(/Export failed|failed/i)).toHaveCount(0);
+});
+
+async function openWide(page: import('@playwright/test').Page) {
+  const cols = Array.from({ length: 40 }, (_, i) => `Col${String(i + 1).padStart(2, '0')}`);
+  const widePath = path.join(process.cwd(), 'tests/fixtures/wide-freeze.csv');
+  fs.writeFileSync(widePath, [cols.join(','), cols.map((c) => `${c} value`).join(',')].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(widePath);
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+}
+
+async function scrollWide(page: import('@playwright/test').Page) {
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-testid="data-table"]')!;
+    el.scrollLeft = 900;
+  });
+  await page.waitForTimeout(300);
+}
+
+test('freeze: first column stays pinned while scrolling horizontally; unfreeze releases it', async ({ page }) => {
+  await openWide(page);
+  await page.getByText('Col01', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Freeze column' }).click();
+  await scrollWide(page);
+  const first = await page.getByText('Col01', { exact: true }).boundingBox();
+  const second = await page.getByText('Col02', { exact: true }).boundingBox();
+  expect(first).not.toBeNull();
+  expect(first!.x).toBeLessThan(200); // pinned near the left edge
+  expect(second).not.toBeNull();
+  expect(second!.x).toBeLessThan(0); // scrolled away
+  await page.getByText('Col01', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Unfreeze columns' }).click();
+  await scrollWide(page);
+  const first2 = await page.getByText('Col01', { exact: true }).boundingBox();
+  expect(first2!.x).toBeLessThan(0);
+});
+
+test('freeze: through second column pins both; freeze persists across refresh', async ({ page }) => {
+  await openWide(page);
+  await page.getByText('Col02', { exact: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Freeze through this column' }).click();
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 10000 });
+  await scrollWide(page);
+  const first = await page.getByText('Col01', { exact: true }).boundingBox();
+  const second = await page.getByText('Col02', { exact: true }).boundingBox();
+  expect(first!.x).toBeLessThan(200);
+  expect(second!.x).toBeGreaterThan(first!.x + 80);
+  expect(second!.x).toBeLessThan(400);
+  await page.reload();
+  await page.getByRole('button', { name: /wide-freeze/ }).first().click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await scrollWide(page);
+  const first2 = await page.getByText('Col01', { exact: true }).boundingBox();
+  expect(first2!.x).toBeLessThan(200);
+});
+
+test('quality: sample data shows findings, panel opens, column select works', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByTestId('quality-chip')).toBeVisible({ timeout: 10000 });
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('quality-panel')).toBeVisible();
+  await expect(page.getByTestId('quality-panel')).toContainText('Empty cells');
+  await expect(page.getByTestId('quality-panel')).toContainText('Duplicate values');
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('quality-panel')).toHaveCount(0);
+});
+
+test('quality: hidden column becomes visible when its finding is clicked', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  // hide Product via Columns panel
+  await page.getByTestId('columns-toggle').click();
+  await page.getByRole('button', { name: 'Hide Product' }).click();
+  await expect(page.getByText('Product', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('quality-toggle').click();
+  const panel = page.getByTestId('quality-panel');
+  await expect(panel).toBeVisible();
+  // Product column header button inside the panel (empty-cell findings exist for it)
+  await panel.locator('button', { hasText: 'Product' }).first().click();
+  await expect(page.getByText('Product', { exact: true }).first()).toBeVisible();
+});
+
+test('quality: padded cells deep-link to Transform trim preset and apply', async ({ page }) => {
+  const paddedPath = path.join(process.cwd(), 'tests/fixtures/quality-padded.csv');
+  fs.writeFileSync(paddedPath, 'Name,City\n"  Ada  "," Paris"\nBob,Lyon\n"  Bob",Nice\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(paddedPath);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('quality-toggle').click();
+  const panel = page.getByTestId('quality-panel');
+  await expect(panel).toContainText('Leading/trailing spaces');
+  await panel.getByRole('button', { name: /Fix in Transform/ }).first().click();
+  const transformPanel = page.getByRole('complementary', { name: 'Transformations' });
+  await expect(transformPanel).toBeVisible();
+  await expect(transformPanel).toContainText('Trim whitespace');
+  await expect(page.locator('[data-testid="data-table"] [title="  Ada  "]')).toHaveCount(1);
+  await page.getByTestId('transform-apply-all').click();
+  await page.getByRole('button', { name: 'Apply transformations' }).click();
+  await expect(page.locator('[data-testid="data-table"] [title="Ada"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid="data-table"] [title="  Ada  "]')).toHaveCount(0);
+});
+
+test('quality: clean dataset reports no issues', async ({ page }) => {
+  const cleanPath = path.join(process.cwd(), 'tests/fixtures/quality-clean.csv');
+  fs.writeFileSync(cleanPath, 'Id,Name\n1,Ada\n2,Bob\n3,Cid\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(cleanPath);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('quality-panel')).toContainText('No issues found', { timeout: 10000 });
+  await expect(page.getByTestId('quality-chip')).toHaveCount(0);
+});
+
+test('import profile: save EU settings, reapply on next file, manage and delete', async ({ page }) => {
+  const euPath = path.join(process.cwd(), 'tests/fixtures/import-eu.csv');
+  fs.writeFileSync(euPath, 'Naam;Bedrag\nAda;1.234,56\nBob;12,5\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(euPath);
+  await expect(page.getByTestId('delimiter-select')).toHaveValue(';');
+  await page.getByTestId('import-decimal-select').selectOption(',');
+  await page.getByTestId('import-thousands-select').selectOption('.');
+  // normalization is visible in the preview before import
+  await expect(page.locator('[title="1234.56"]')).toHaveCount(1);
+  await page.getByTestId('import-profile-name').fill('EU shop');
+  await page.getByTestId('import-profile-save').click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  // back to auto resets the selects
+  await page.getByTestId('import-profile-select').selectOption('');
+  await expect(page.getByTestId('import-decimal-select')).toHaveValue('auto');
+  await expect(page.locator('[title="1.234,56"]')).toHaveCount(1);
+  // re-select the profile → applied again; open and verify editor values
+  const profileId = await page.getByTestId('import-profile-select').locator('option', { hasText: 'EU shop' }).getAttribute('value');
+  await page.getByTestId('import-profile-select').selectOption(profileId!);
+  await expect(page.locator('[title="1234.56"]')).toHaveCount(1);
+  await page.getByTestId('open-editor').click();
+  await expect(page.locator('[data-testid="data-table"] [title="1234.56"]')).toHaveCount(1);
+  // profile persists across reload (back at preview via Home → file again is covered by storage; check localStorage)
+  const stored = await page.evaluate(() => localStorage.getItem('sheetslicer-import-profiles-v1'));
+  expect(stored).toContain('EU shop');
+});
+
+test('import profile: rename, duplicate and delete with confirmation', async ({ page }) => {
+  const euPath = path.join(process.cwd(), 'tests/fixtures/import-eu2.csv');
+  fs.writeFileSync(euPath, 'A,B\n1,2\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(euPath);
+  await page.getByTestId('import-profile-name').fill('Base');
+  await page.getByTestId('import-profile-save').click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+  // rename via name input + blur
+  await page.getByTestId('import-profile-name').fill('Renamed');
+  await page.getByTestId('import-profile-name').blur();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed' })).toHaveCount(1);
+  // duplicate
+  await page.getByTestId('import-profile-duplicate').click();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed copy' })).toHaveCount(1);
+  // delete with confirmation dialog (cancel first)
+  await page.getByTestId('import-profile-delete').click();
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed copy' })).toHaveCount(1);
+  await page.getByTestId('import-profile-delete').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete profile' }).click();
+  await expect(page.getByTestId('import-profile-select').locator('option', { hasText: 'Renamed copy' })).toHaveCount(0);
 });
 
 test('theme toggle switches to dark mode', async ({ page }) => {

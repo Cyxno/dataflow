@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info } from 'lucide-svelte';
+  import { getLocale, getLocaleTag, setLocale, t } from './lib/i18n.svelte';
+  import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
+  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2 } from 'lucide-svelte';
   import Home from './components/Home.svelte';
   import ImportPreview from './components/ImportPreview.svelte';
   import XlsxPreview from './components/XlsxPreview.svelte';
@@ -8,6 +10,7 @@
   import SheetTabs from './components/SheetTabs.svelte';
   import Dialog from './components/Dialog.svelte';
   import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
+  import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
   import {
     listXlsxSheets,
@@ -17,12 +20,21 @@
     type XlsxSheetInfo,
   } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
+  import { formatCount } from './lib/format';
+  import {
+    beginSave,
+    completeSave,
+    createSaveState,
+    markDirty,
+    type SaveState,
+  } from './lib/save-status';
   import { SAMPLE_CSV } from './lib/sample';
   import type { Column, Dataset, SheetViewState, Workbook } from './lib/types';
   import { uid } from './lib/types';
   import {
     activeSheet,
     appendDatasetsToWorkbook,
+  setWorksheetFrozenColumnIds,
     createSheetViewState,
     createWorkbook,
     moveWorksheet,
@@ -52,7 +64,7 @@
   let workbook = $state<Workbook | null>(null);
   /** Per-sheet editor view state (search/filters/sorts/undo history), keyed by sheet id. */
   let viewStates = $state<Record<string, SheetViewState>>({});
-  let pendingFile = $state<{ name: string; text: string } | null>(null);
+  let pendingFile = $state<{ name: string; text: string; bytes: ArrayBuffer } | null>(null);
   let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
   let recents = $state<RecentWorkbook[]>([]);
 
@@ -67,6 +79,8 @@
   }
 
   function openWorkbook(wb: Workbook) {
+    clearTimeout(saveTimer);
+    saveState = createSaveState(saveState.requestSeq);
     workbook = wb;
     for (const sheet of wb.sheets) ensureViewState(sheet.id);
     view = 'editor';
@@ -82,6 +96,7 @@
   let combineWorkspaceInput = $state<HTMLInputElement | null>(null);
   let mergeSources = $state<MergeFileState[]>([]);
   let mergeParsingLabel = $state<string | null>(null);
+  let shortcutsOpen = $state(false);
   let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedLarge = false;
@@ -91,6 +106,25 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => (toast = null), 4500);
   }
+
+  // '?' opens the shortcuts overview (never while typing in a field).
+  $effect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (shortcutsOpen && e.key === 'Escape') {
+        shortcutsOpen = false;
+        e.preventDefault();
+        return;
+      }
+      const el = e.target as HTMLElement | null;
+      if (el?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (e.key === '?') {
+        e.preventDefault();
+        shortcutsOpen = true;
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
 
   function toggleTheme() {
     theme = theme === 'dark' ? 'light' : 'dark';
@@ -107,18 +141,43 @@
   }
   onMount(refreshRecents);
 
-  async function persistWorkbook() {
+  // Autosave status (Phase C): dirty -> saving -> saved/error, race-guarded by sequence.
+  let saveState = $state<SaveState>(createSaveState());
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Signals a workbook change: mark dirty and debounce the actual save. */
+  function scheduleSave() {
     if (!workbook) return;
-    const cells = workbookCellCount(workbook);
-    const saved = await saveWorkbook(workbook);
-    if (!saved && cells > PERSIST_CELL_CAP && !warnedLarge) {
-      warnedLarge = true;
-      notify(
-        'This file is large, so it will not be kept in “Recently opened” after you close it. Export it to keep a copy.',
-        'info',
-      );
+    saveState = markDirty(saveState);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => void runSave(), 700);
+  }
+
+  /** Immediate save attempt (open/switch/close paths + retry affordance). */
+  async function runSave() {
+    if (!workbook) return;
+    const wb = workbook;
+    const begun = beginSave(saveState);
+    saveState = begun.state;
+    const cells = workbookCellCount(wb);
+    if (cells > PERSIST_CELL_CAP) {
+      saveState = completeSave(saveState, begun.seq, 'skipped', Date.now());
+      if (!warnedLarge) {
+        warnedLarge = true;
+        notify(t('app.toastLargeNotPersisted'), 'info');
+      }
+      return;
     }
+    const saved = await saveWorkbook(wb);
+    // A workbook switch during the write discards this completion entirely.
+    if (workbook?.id !== wb.id) return;
+    saveState = completeSave(saveState, begun.seq, saved ? 'saved' : 'error', Date.now());
     if (saved) void refreshRecents();
+  }
+
+  function persistWorkbook() {
+    clearTimeout(saveTimer);
+    void runSave();
   }
 
   function buildDataset(labels: string[], dataRows: string[][], name: string): Dataset {
@@ -162,15 +221,15 @@
       !isLegacyXls &&
       (/\.csv$/i.test(file.name) || /\.txt$/i.test(file.name) || file.type.includes('csv') || file.type === 'text/plain');
     if (isLegacyXls) {
-      notify('That is the old .xls Excel format, which SheetSlicer cannot open. In Excel, choose “Save as” → Excel Workbook (.xlsx), then try again.', 'error');
+      notify(t('app.toastOldXls'), 'error');
       return;
     }
     if (!isCsv && !isXlsx) {
-      notify(`“${file.name}” is not a CSV or Excel file. Please choose a .csv or .xlsx file.`, 'error');
+      notify(t('app.toastNotCsvXlsx', { name: file.name }), 'error');
       return;
     }
     if (file.size > 100 * 1024 * 1024) {
-      notify('That file is larger than 100 MB. SheetSlicer is built for everyday spreadsheets — try splitting the file first.', 'error');
+      notify(t('app.toastTooBig'), 'error');
       return;
     }
     try {
@@ -180,13 +239,14 @@
         pendingXlsx = { name: file.name.replace(/\.(xlsx|xlsm)$/i, ''), data, sheets };
         view = 'xlsx-preview';
       } else {
-        const text = await file.text();
-        pendingFile = { name: file.name.replace(/\.csv$/i, ''), text };
+        const bytes = await file.arrayBuffer();
+        const text = new TextDecoder().decode(bytes);
+        pendingFile = { name: file.name.replace(/\.csv$/i, ''), text, bytes };
         view = 'preview';
       }
     } catch (err) {
       if (err instanceof XlsxImportError) notify(err.message, 'error');
-      else notify('This file could not be read. It may be corrupted or in an unsupported encoding.', 'error');
+      else notify(t('app.toastUnreadable'), 'error');
     }
   }
 
@@ -201,12 +261,12 @@
       importAppend = false;
       openWorkbook(wb);
       void persistWorkbook();
-      notify(`Added sheet — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+      notify(t('app.toastAddedSheet', { count: formatCount(ds.rows.length, getLocaleTag()) }));
       return;
     }
     openWorkbook(workbookFromDataset(name, ds, sheetName));
     void persistWorkbook();
-    notify(`Opened ${name} — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
+    notify(t('app.toastOpened', { name, count: formatCount(ds.rows.length, getLocaleTag()) }));
   }
 
   function openAllFromXlsxPreview(payload: {
@@ -220,21 +280,28 @@
     }));
     const failedNote =
       payload.failedSheets.length > 0
-        ? ` (${payload.failedSheets.length} worksheet${payload.failedSheets.length === 1 ? '' : 's'} could not be read and ${payload.failedSheets.length === 1 ? 'was' : 'were'} skipped.)`
+        ? t('app.toastFailedSheets', { count: formatCount(payload.failedSheets.length, getLocaleTag()) })
         : '';
     if (importAppend && workbook) {
       const wb = appendDatasetsToWorkbook(workbook, entries);
       importAppend = false;
       openWorkbook(wb);
       void persistWorkbook();
-      notify(`Added ${entries.length} worksheet${entries.length === 1 ? '' : 's'} to ${workbook.name}.${failedNote}`);
+      notify(
+        t('app.toastAddedWorksheets', {
+          count: formatCount(entries.length, getLocaleTag()),
+          name: workbook.name,
+          failed: failedNote,
+        }),
+      );
       return;
     }
     const wb = createWorkbook(pendingXlsx.name, worksheetsFromDatasets(entries));
     openWorkbook(wb);
     void persistWorkbook();
     notify(
-      `Opened ${pendingXlsx.name} — ${entries.length} worksheet${entries.length === 1 ? '' : 's'}.${failedNote}`,
+      t('app.toastOpenedWorkbook', { name: pendingXlsx.name, count: formatCount(entries.length, getLocaleTag()) }) +
+        failedNote,
     );
   }
 
@@ -269,13 +336,13 @@
     const ds = buildDataset(labels, dataRows, 'Sample orders');
     openWorkbook(workbookFromDataset('Sample orders', ds));
     void persistWorkbook();
-    notify('Sample data loaded — try sorting by Price or removing the duplicate row.');
+    notify(t('app.toastSampleLoaded'));
   }
 
   async function openRecent(id: string) {
     const wb = await loadWorkbook(id);
     if (!wb) {
-      notify('That file is no longer available on this device.', 'error');
+      notify(t('app.toastUnavailable'), 'error');
       void refreshRecents();
       return;
     }
@@ -285,7 +352,7 @@
   async function removeRecent(id: string) {
     await deleteWorkbook(id);
     void refreshRecents();
-    notify('Removed from recently opened on this device.', 'info');
+    notify(t('app.toastRemovedRecent'), 'info');
   }
 
   function backHome() {
@@ -326,7 +393,7 @@
     delete viewStates[id];
     pendingDeleteSheetId = null;
     void persistWorkbook();
-    notify(`Deleted worksheet “${sheet?.name ?? ''}”.`, 'info');
+    notify(t('app.toastDeletedSheet', { name: sheet?.name ?? '' }), 'info');
   }
 
   function addBlankSheet() {
@@ -340,7 +407,7 @@
     const wb = appendDatasetsToWorkbook(workbook, [{ name: 'Sheet', dataset: ds }]);
     openWorkbook(wb);
     void persistWorkbook();
-    notify('Blank worksheet added. Use “+ Sheet” → From CSV/Excel to fill it, or open a file from Home.', 'info');
+    notify(t('app.toastBlankAdded'), 'info');
   }
 
   /* ---------------- CSV combine (Phase D) ---------------- */
@@ -366,7 +433,7 @@
     );
     const skipped = files.length - csvFiles.length;
     if (skipped > 0) {
-      notify(`${skipped} file${skipped === 1 ? '' : 's'} skipped — combining works with CSV files.`, 'info');
+      notify(t('app.toastSkippedFiles', { count: formatCount(skipped, getLocaleTag()) }), 'info');
     }
     if (csvFiles.length === 0) return;
     if (csvFiles.length === 1 && mergeSources.length === 0 && !workbook) {
@@ -380,7 +447,7 @@
         const baseName = file.name.replace(/\.(csv|txt)$/i, '');
         mergeSources = [...mergeSources, parseMergeSource(uid(), baseName, text)];
       } catch {
-        notify(`“${file.name}” could not be read and was skipped.`, 'error');
+        notify(t('app.toastFileSkipped', { name: file.name }), 'error');
       }
       // Yield between files so large multi-file sets don't freeze the UI.
       await new Promise<void>((r) => setTimeout(r, 0));
@@ -404,23 +471,79 @@
     const ds = buildDataset(payload.result.labels, payload.result.rows, payload.name);
     const dupNote =
       payload.result.duplicatesRemoved > 0
-        ? ` Removed ${payload.result.duplicatesRemoved.toLocaleString()} duplicate rows.`
+        ? t('app.toastDupRemoved', { count: formatCount(payload.result.duplicatesRemoved, getLocaleTag()) })
         : '';
     const warnNote =
       payload.result.typeWarnings.length > 0
-        ? ` ${payload.result.typeWarnings.length} column type warning${payload.result.typeWarnings.length === 1 ? '' : 's'} (values kept as-is).`
+        ? t('app.toastTypeWarnings', { count: formatCount(payload.result.typeWarnings.length, getLocaleTag()) })
         : '';
     mergeSources = [];
     if (payload.appendToWorkbook && workbook) {
       const wb = appendDatasetsToWorkbook(workbook, [{ name: payload.name, dataset: ds }]);
       openWorkbook(wb);
       void persistWorkbook();
-      notify(`Combined sheet added — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+      notify(
+        t('app.toastCombinedAdded', {
+          count: formatCount(payload.result.outputRows, getLocaleTag()),
+          extra: dupNote + warnNote,
+        }),
+      );
     } else {
       openWorkbook(workbookFromDataset(payload.name, ds, payload.name));
       void persistWorkbook();
-      notify(`Created ${payload.name} — ${payload.result.outputRows.toLocaleString()} rows.${dupNote}${warnNote}`);
+      notify(
+        t('app.toastCreated', {
+          name: payload.name,
+          count: formatCount(payload.result.outputRows, getLocaleTag()),
+          extra: dupNote + warnNote,
+        }),
+      );
     }
+  }
+
+  /**
+   * Routes files dropped onto the worksheet (Phase B):
+   *  - 1 CSV -> append-sheet import preview; multiple CSVs -> merge wizard
+   *  - 1 XLSX -> append-sheet preview; multiple XLSX -> first file only
+   *    (never silently merged into one workbook — one at a time)
+   *  - mixed -> CSVs go to the wizard; Excel files are reported, not imported
+   * Existing worksheets are never overwritten (append semantics throughout).
+   */
+  function routeDroppedFiles(files: File[]) {
+    const csvs: File[] = [];
+    const xlsxs: File[] = [];
+    let invalid = 0;
+    for (const f of files) {
+      if (/\.(xlsx|xlsm)$/i.test(f.name) || f.type.includes('spreadsheetml')) xlsxs.push(f);
+      else if (/\.(csv|txt)$/i.test(f.name) || f.type.includes('csv') || f.type === 'text/plain') csvs.push(f);
+      else invalid++;
+    }
+    if (invalid > 0) {
+      notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
+    }
+    if (csvs.length === 0 && xlsxs.length === 0) return;
+    if (xlsxs.length > 0 && csvs.length === 0) {
+      void handleFile(xlsxs[0]!, { append: true });
+      if (xlsxs.length > 1) {
+        notify(t('dnd.xlsxOneAtATime', { count: formatCount(xlsxs.length - 1, getLocaleTag()) }), 'info');
+      }
+      return;
+    }
+    if (csvs.length === 1 && xlsxs.length === 0) {
+      void handleFile(csvs[0]!, { append: true });
+      return;
+    }
+    void openMergeWizard(csvs);
+    if (xlsxs.length > 0) {
+      notify(t('dnd.mixedNote'), 'info');
+    }
+  }
+
+  /** Frozen-column config change (Phase G): worksheet-level, persisted via scheduleSave. */
+  function handleFrozenChange(ids: string[]) {
+    if (!workbook || !currentSheet) return;
+    workbook = setWorksheetFrozenColumnIds(workbook, currentSheet.id, ids);
+    scheduleSave();
   }
 
   function pickAppendFile(kind: 'csv' | 'xlsx') {
@@ -440,7 +563,7 @@
 
 <div class="flex h-full flex-col">
   <header class="flex items-center gap-2.5 border-b border-line bg-surface px-4 py-2.5">
-    <button class="flex items-center gap-2.5" onclick={backHome} aria-label="SheetSlicer home">
+    <button class="flex items-center gap-2.5" onclick={backHome} aria-label={t('app.home')}>
       <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accentfg">
         <Table2 size={18} strokeWidth={1.9} />
       </span>
@@ -448,14 +571,64 @@
         Sheet<span class="text-accent">Slicer</span>
       </span>
     </button>
-    <span class="ml-1 hidden text-sm text-faint sm:inline">From raw data to polished spreadsheets</span>
+    <span class="ml-1 hidden text-sm text-faint sm:inline">{t('app.tagline')}</span>
     <div class="ml-auto flex items-center gap-2">
-      <span class="hidden items-center text-xs text-faint md:inline-flex">Your files stay on your device</span>
+      <span class="hidden items-center text-xs text-faint md:inline-flex">{t('app.filesStay')}</span>
+      <button
+        class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
+        onclick={() => (shortcutsOpen = true)}
+        aria-label={t('shortcuts.openAria')}
+        title={t('shortcuts.openAria')}
+        data-testid="shortcuts-open"
+      >
+        <Keyboard size={16} />
+      </button>
+      {#if saveState.status === 'saved'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="saved">
+          <Check size={13} class="text-success" />
+          {saveState.lastSavedAt
+            ? t('save.savedAt', { time: new Date(saveState.lastSavedAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }) })
+            : t('save.saved')}
+        </span>
+      {:else if saveState.status === 'dirty'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="dirty">
+          <CircleDashed size={13} /> {t('save.dirty')}
+        </span>
+      {:else if saveState.status === 'saving'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="saving">
+          <Loader2 size={13} class="animate-spin" /> {t('save.saving')}
+        </span>
+      {:else if saveState.status === 'session'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="session">
+          <CircleDashed size={13} /> {t('save.sessionOnly')}
+        </span>
+      {:else}
+        <button
+          class="hidden items-center gap-1 rounded-md px-1 text-xs font-medium text-danger hover:bg-dangersoft sm:inline-flex"
+          onclick={persistWorkbook}
+          data-testid="save-status-error"
+          title={t('save.failed')}
+        >
+          <AlertCircle size={13} /> {t('save.failed')}
+        </button>
+      {/if}
+      <select
+        value={getLocale()}
+        onchange={(e) => setLocale((e.currentTarget as HTMLSelectElement).value as Locale)}
+        class="rounded-lg border border-line bg-surface px-1.5 py-1.5 text-xs text-muted hover:text-fg"
+        aria-label={t('app.language')}
+        title={t('app.language')}
+        data-testid="language-select"
+      >
+        {#each SUPPORTED_LOCALES as loc (loc)}
+          <option value={loc}>{LOCALE_NAMES[loc]}</option>
+        {/each}
+      </select>
       <button
         class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
         onclick={toggleTheme}
-        aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-        title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
+        aria-label={theme === 'dark' ? t('app.themeLight') : t('app.themeDark')}
+        title={theme === 'dark' ? t('app.lightMode') : t('app.darkMode')}
       >
         {#if theme === 'dark'}<Sun size={16} />{:else}<Moon size={16} />{/if}
       </button>
@@ -479,6 +652,7 @@
         <ImportPreview
           fileName={pendingFile.name}
           text={pendingFile.text}
+          bytes={pendingFile.bytes}
           onOpen={openFromPreview}
           onBack={backHome}
         />
@@ -532,13 +706,16 @@
               viewState={currentViewState}
               workbookSheets={workbook.sheets}
               activeSheetId={workbook.activeSheetId}
+              onDropFiles={routeDroppedFiles}
+              frozenColumnIds={currentSheet.frozenColumnIds}
+              onFrozenChange={handleFrozenChange}
               onDatasetChange={(ds) => {
                 const wb = workbook;
                 const sheet = currentSheet;
                 if (wb && sheet) workbook = replaceSheetDataset(wb, sheet.id, ds);
               }}
               onClose={backHome}
-              onDidChange={persistWorkbook}
+              onDidChange={scheduleSave}
               {notify}
             />
           {/key}
@@ -590,6 +767,8 @@
     {/if}
   </main>
 </div>
+
+<ShortcutsDialog open={shortcutsOpen} onClose={() => (shortcutsOpen = false)} />
 
 {#if toast}
   <div

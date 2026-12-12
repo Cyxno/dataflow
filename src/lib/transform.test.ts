@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyTransform,
   applyTransformSequence,
+  clearColumnValues,
   describeTransform,
   formatDateWithTokens,
   TRANSFORM_CATALOG,
@@ -218,6 +219,27 @@ describe('cleaning steps + errors + sequences', () => {
   it('describeTransform produces plain language with column labels', () => {
     const ds = makeDs();
     expect(describeTransform({ kind: 'upperCase', columnId: 'name' }, ds)).toBe('Uppercase “Name”');
+  });
+});
+
+describe('clearColumnValues (context menu)', () => {
+  it('empties only the target column, counts non-empty cells, shares untouched rows', () => {
+    const ds = makeDs();
+    const r = clearColumnValues(ds, 'code');
+    expect(r.error).toBeUndefined();
+    expect(r.affected).toBe(2);
+    expect(r.dataset.rows.map((row) => row[3])).toEqual(['', '', '']);
+    expect(r.dataset.rows[0]![0]).toBe(ds.rows[0]![0]);
+    // unchanged empty row shared by reference
+    expect(r.dataset.rows[2]).toBe(ds.rows[2]);
+    // original untouched
+    expect(ds.rows[0]![3]).toBe('AB-12-XL');
+  });
+  it('missing column → error, dataset unchanged', () => {
+    const ds = makeDs();
+    const r = clearColumnValues(ds, 'gone');
+    expect(r.error).toBeTruthy();
+    expect(r.dataset).toBe(ds);
   });
 });
 

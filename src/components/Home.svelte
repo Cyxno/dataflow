@@ -13,6 +13,7 @@
   } from 'lucide-svelte';
   import type { RecentWorkbook } from '../lib/storage';
   import { formatCount } from '../lib/format';
+  import { getLocaleTag, t } from '../lib/i18n.svelte';
 
   interface Props {
     recents: RecentWorkbook[];
@@ -52,12 +53,12 @@
 
   function timeAgo(ts: number): string {
     const mins = Math.floor((Date.now() - ts) / 60000);
-    if (mins < 1) return 'just now';
-    if (mins < 60) return `${mins} min ago`;
+    if (mins < 1) return t('home.justNow');
+    if (mins < 60) return t('home.minutesAgo', { count: formatCount(mins, getLocaleTag()) });
     const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs} h ago`;
+    if (hrs < 24) return t('home.hoursAgo', { count: formatCount(hrs, getLocaleTag()) });
     const days = Math.floor(hrs / 24);
-    return days === 1 ? 'yesterday' : `${days} days ago`;
+    return days === 1 ? t('home.yesterday') : t('home.daysAgo', { count: formatCount(days, getLocaleTag()) });
   }
 </script>
 
@@ -68,10 +69,9 @@
       <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-accentfg shadow-card">
         <Table2 size={28} strokeWidth={1.8} />
       </div>
-      <h1 class="text-3xl font-bold tracking-tight text-fg sm:text-4xl">From raw data to polished spreadsheets</h1>
+      <h1 class="text-3xl font-bold tracking-tight text-fg sm:text-4xl">{t('home.heroTitle')}</h1>
       <p class="mx-auto mt-3 max-w-xl text-base leading-relaxed text-muted">
-        Drop in a messy CSV file. SheetSlicer cleans it up, lets you sort, filter and tidy the columns —
-        then exports a professional Excel file. No formulas, no menus, no account.
+        {t('home.heroSub')}
       </p>
     </div>
 
@@ -79,7 +79,7 @@
     <div
       role="button"
       tabindex="0"
-      aria-label="Upload a CSV file"
+      aria-label={t('home.dropAria')}
       class="animate-fade-up mx-auto mt-8 max-w-2xl cursor-pointer rounded-2xl border-2 border-dashed px-6 py-12 transition-colors {dragging
         ? 'border-accent bg-accentsoft'
         : 'border-line-strong bg-surface hover:border-accent hover:bg-surface2'}"
@@ -91,13 +91,13 @@
     >
       <UploadCloud size={40} strokeWidth={1.5} class="mx-auto text-accent" />
       <p class="mt-4 text-lg font-medium text-fg">
-        {dragging ? 'Drop the file to open it' : 'Drag & drop your CSV or Excel file here'}
+        {dragging ? t('home.dropActive') : t('home.dropTitle')}
       </p>
-      <p class="mt-1 text-sm text-muted">or</p>
+      <p class="mt-1 text-sm text-muted">{t('home.or')}</p>
       <span class="mt-3 inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop">
-        <FileSpreadsheet size={17} /> Choose a file
+        <FileSpreadsheet size={17} /> {t('home.chooseFile')}
       </span>
-      <p class="mt-4 text-xs text-faint">Supports comma, semicolon and tab separated CSV files, and Excel (.xlsx) workbooks</p>
+      <p class="mt-4 text-xs text-faint">{t('home.supportedFormats')}</p>
       <input bind:this={fileInput} type="file" accept=".csv,.txt,.xlsx,.xlsm,text/csv,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
     </div>
 
@@ -106,14 +106,14 @@
         class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
         onclick={onSample}
       >
-        <Sparkles size={16} class="text-accent" /> Try the sample data
+        <Sparkles size={16} class="text-accent" /> {t('home.trySample')}
       </button>
       <button
         class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
         onclick={() => combineInput?.click()}
         data-testid="combine-files-button"
       >
-        <FileSpreadsheet size={16} class="text-accent" /> Combine CSV files
+        <FileSpreadsheet size={16} class="text-accent" /> {t('home.combineFiles')}
       </button>
       <input
         bind:this={combineInput}
@@ -125,7 +125,7 @@
         data-testid="combine-input"
       />
       <span class="inline-flex items-center gap-1.5 text-sm text-muted">
-        <ShieldCheck size={16} class="text-success" /> Your files stay on your device
+        <ShieldCheck size={16} class="text-success" /> {t('home.privacy')}
       </span>
     </div>
   </section>
@@ -133,9 +133,9 @@
   <!-- How it works -->
   <section class="grid gap-3 sm:grid-cols-3">
     {#each [
-      { icon: UploadCloud, title: '1. Open your CSV', text: 'We detect the separator and column types for you — dates, numbers and currency included.' },
-      { icon: Wand2, title: '2. Tidy it up', text: 'Remove duplicates and empty rows, rename columns, filter and sort with plain-language controls.' },
-      { icon: FileDown, title: '3. Export to Excel', text: 'Download a professionally formatted .xlsx with styled headers, filters and correct number formats.' },
+      { icon: UploadCloud, title: t('home.step1Title'), text: t('home.step1Text') },
+      { icon: Wand2, title: t('home.step2Title'), text: t('home.step2Text') },
+      { icon: FileDown, title: t('home.step3Title'), text: t('home.step3Text') },
     ] as step}
       <div class="rounded-xl border border-line bg-surface p-5 shadow-pop">
         <step.icon size={22} class="text-accent" strokeWidth={1.7} />
@@ -148,7 +148,7 @@
   <!-- Recent projects -->
   {#if recents.length > 0}
     <section class="mt-10">
-      <h2 class="text-sm font-semibold tracking-wide text-fg uppercase">Recently opened</h2>
+      <h2 class="text-sm font-semibold tracking-wide text-fg uppercase">{t('home.recent')}</h2>
       <div class="mt-3 overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
         {#each recents as r (r.id)}
           <div class="group flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-surface2">
@@ -157,7 +157,7 @@
               <span class="min-w-0">
                 <span class="block truncate text-sm font-medium text-fg">{r.name}</span>
                 <span class="block text-xs text-faint">
-                  {formatCount(r.totalRows)} rows · {r.columnCount} columns{#if r.sheetCount > 1} · {r.sheetCount} sheets{/if} · {timeAgo(r.updatedAt)}
+                  {t('home.rows', { count: formatCount(r.totalRows, getLocaleTag()) })} · {t('home.columns', { count: formatCount(r.columnCount, getLocaleTag()) })}{#if r.sheetCount > 1} · {t('home.sheets', { count: formatCount(r.sheetCount, getLocaleTag()) })}{/if} · {timeAgo(r.updatedAt)}
                 </span>
               </span>
             </button>
@@ -166,15 +166,15 @@
             <button
               class="rounded-md p-1.5 text-faint hover:bg-dangersoft hover:text-danger"
               onclick={() => onDeleteRecent(r.id)}
-              aria-label={`Remove ${r.name} from recent projects`}
-              title="Remove from this device"
+              aria-label={t('home.removeAria', { name: r.name })}
+              title={t('home.removeRecent')}
             >
               <Trash2 size={15} />
             </button>
           </div>
         {/each}
       </div>
-      <p class="mt-2 text-xs text-faint">Recent files are stored only in this browser, on this device.</p>
+      <p class="mt-2 text-xs text-faint">{t('home.recentNote')}</p>
     </section>
   {/if}
 </div>

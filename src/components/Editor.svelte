@@ -7,6 +7,7 @@
     ArrowUp,
     Calendar,
     ChevronDown,
+    Check,
     Copy,
     DollarSign,
     Download,
@@ -15,6 +16,8 @@
     EyeOff,
     Filter,
     Hash,
+    AlertTriangle,
+    ClipboardCheck,
     LayoutGrid,
     Plus,
     Replace,
@@ -23,6 +26,7 @@
     ToggleLeft,
     Trash2,
     Type,
+    Redo2,
     Undo2,
     Wand2,
     X,
@@ -37,7 +41,17 @@
     SheetViewState,
     SortSpec,
   } from '../lib/types';
-  import { DATA_TYPE_LABELS, uid } from '../lib/types';
+  import { uid } from '../lib/types';
+  import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
+  import type { TranslationKey } from '../lib/locales/en.js';
+  import {
+    effectiveFrozenIds,
+    freezeThroughColumn,
+    pushHistorySnapshot,
+    redoSnapshotStep,
+    undoSnapshotStep,
+    uniqueCopyLabel,
+  } from '../lib/workbook';
   import {
     applyView,
     computeStats,
@@ -61,7 +75,13 @@
     type CleanOpKind,
     type CleaningProfile,
   } from '../lib/profiles';
-  import { applyTransformSequence, describeTransform, type TransformStep } from '../lib/transform';
+  import { applyTransform, applyTransformSequence, clearColumnValues, describeTransform, type TransformStep } from '../lib/transform';
+  import {
+    columnFindings,
+    computeQualityChunked,
+    type QualityFinding,
+    type QualityReport,
+  } from '../lib/quality';
   import {
     duplicateExportTemplate,
     loadExportTemplates,
@@ -81,6 +101,7 @@
     type XlsxProgress,
   } from '../lib/excel';
   import { formatCell, formatCount } from '../lib/format';
+  const fc = (n: number) => formatCount(n, getLocaleTag());
   import Dialog from './Dialog.svelte';
   import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
   import FindReplace from './FindReplace.svelte';
@@ -96,11 +117,14 @@
     workbookSheets: { id: string; name: string; dataset: Dataset }[];
     activeSheetId: string;
     onDatasetChange: (ds: Dataset) => void;
+    onDropFiles: (files: File[]) => void;
+    frozenColumnIds: string[];
+    onFrozenChange: (ids: string[]) => void;
     onClose: () => void;
     onDidChange: () => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onClose, onDidChange, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, notify }: Props =
     $props();
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
@@ -121,12 +145,95 @@
     viewState.filters = filters;
     viewState.sorts = sorts;
     viewState.history = history;
+    viewState.redoStack = redoStack;
     viewState.scrollRowIndex = scrollRowIndex;
   });
   let showFilters = $state(false);
   let showColumns = $state(false);
   let showFindReplace = $state(false);
   let showTransform = $state(false);
+  let transformPreset = $state<TransformStep[] | null>(null);
+
+  /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
+  let qualityOpen = $state(false);
+  let qualityReport = $state<QualityReport | null>(null);
+  let highlightColId = $state<string | null>(null);
+  let qualityToken = 0;
+  $effect(() => {
+    void dataset;
+    const token = ++qualityToken;
+    const ds = dataset;
+    const timer = setTimeout(() => {
+      void computeQualityChunked(ds, () => token !== qualityToken).then((r) => {
+        if (r && token === qualityToken) qualityReport = r;
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+
+  const qualityGroups = $derived.by(() => {
+    if (!qualityReport) return [];
+    return qualityReport.columns
+      .map((q) => ({ q, findings: columnFindings(q) }))
+      .filter((g) => g.findings.length > 0);
+  });
+
+  const QUALITY_KIND_KEYS: Record<QualityFinding['kind'], TranslationKey> = {
+    empty: 'quality.empty',
+    whitespace: 'quality.whitespace',
+    padded: 'quality.padded',
+    duplicates: 'quality.duplicates',
+    invalidDates: 'quality.invalidDates',
+    mixedDateFormats: 'quality.mixedDateFormats',
+    numbers: 'quality.numbers',
+    deviating: 'quality.deviating',
+    caseVariants: 'quality.caseVariants',
+  };
+
+  function qualityAction(f: QualityFinding): { label: string; run: () => void } | null {
+    switch (f.kind) {
+      case 'padded':
+      case 'whitespace':
+        return { label: t('quality.actionOpenTransform'), run: () => openTransformWith([{ kind: 'trimWhitespace' }]) };
+      case 'duplicates':
+        return { label: t('quality.actionDedupe'), run: () => openTransformWith([{ kind: 'removeDuplicates', keyColumnIds: [f.columnId] }]) };
+      case 'invalidDates':
+      case 'mixedDateFormats':
+        return { label: t('quality.actionOpenTransform'), run: () => openTransformWith([{ kind: 'normalizeDates', columnId: f.columnId }]) };
+      case 'numbers':
+      case 'deviating':
+        return { label: t('quality.actionReviewType'), run: () => (showColumns = true) };
+      case 'caseVariants':
+        return { label: t('quality.actionLowercase'), run: () => openTransformWith([{ kind: 'lowerCase', columnId: f.columnId }]) };
+      default:
+        return null;
+    }
+  }
+
+  function selectQualityColumn(columnId: string) {
+    const col = dataset.columns.find((c) => c.id === columnId);
+    if (!col) return;
+    if (!col.visible) {
+      setColumns(dataset.columns.map((c) => (c.id === columnId ? { ...c, visible: true } : c)));
+    }
+    highlightColId = columnId;
+    setTimeout(() => {
+      if (highlightColId === columnId) highlightColId = null;
+    }, 1800);
+    if (scrollEl) {
+      let left = 0;
+      for (const { col: c, dWidth } of displayCols) {
+        if (c.id === columnId) break;
+        left += dWidth;
+      }
+      scrollEl.scrollLeft = Math.max(0, left - 8);
+    }
+  }
+
+  function openTransformWith(steps: TransformStep[]) {
+    transformPreset = steps;
+    showTransform = true;
+  }
   let highlight = $state<CellRef | null>(null);
   let presets = $state<FilterPreset[]>(loadPresets());
   let presetName = $state('');
@@ -149,6 +256,7 @@
     title: string;
     message: string;
     confirmLabel: string;
+    danger?: boolean;
     action: () => void;
   } | null>(null);
 
@@ -179,6 +287,21 @@
   const totalWidth = $derived(
     ROW_NUM_WIDTH + displayCols.reduce((s, v) => s + v.dWidth, 0),
   );
+  /** Frozen prefix cells: sticky left offsets from real display widths (+ row-number width). */
+  const frozenCells = $derived.by(() => {
+    const frozen = new Set(effectiveFrozenIds(dataset.columns, frozenColumnIds));
+    const map = new Map<string, { left: number; isLast: boolean }>();
+    let left = ROW_NUM_WIDTH;
+    for (const { col, dWidth } of displayCols) {
+      if (!frozen.has(col.id)) break;
+      map.set(col.id, { left, isLast: false });
+      left += dWidth;
+    }
+    const last = [...map.keys()].at(-1);
+    if (last) map.get(last)!.isLast = true;
+    return map;
+  });
+
   const stats = $derived(computeStats(dataset));
 
   const inconsistentCells = $derived.by(() => {
@@ -238,11 +361,18 @@
   const virtualItems = $derived($virtualizer.getVirtualItems());
   const virtualTotal = $derived($virtualizer.getTotalSize());
 
-  /* ---------------- persistence (debounced; parent owns the workbook) ---------------- */
+  /* ---------------- persistence signal (debounce + status live in App) ---------------- */
+  let firstPersistSignal = true;
   $effect(() => {
     void dataset;
-    const t = setTimeout(() => onDidChange(), 700);
-    return () => clearTimeout(t);
+    // Skip the mount-time run: opening a sheet is not a change.
+    if (firstPersistSignal) {
+      firstPersistSignal = false;
+      return;
+    }
+    // untrack: scheduleSave reads App workbook state — subscribing this
+    // effect to it would re-trigger on every App render (update loop).
+    untrack(() => onDidChange());
   });
 
   /* ---------------- per-sheet scroll position ---------------- */
@@ -257,43 +387,107 @@
     if (target > 0) get(virtualizer).scrollToIndex(target, { align: 'start' });
   });
 
-  /* ---------------- undo (per-sheet history lives in viewState) ---------------- */
+  /* ---------------- undo/redo (per-sheet stacks live in viewState) ---------------- */
   let history = $state<string[]>(viewState.history);
+  let redoStack = $state<string[]>(viewState.redoStack);
   function snapshot(): string {
     return JSON.stringify({ columns: dataset.columns, rows: dataset.rows });
   }
-  // Bound total retained undo text: one 500k-row snapshot is ~42 MB of
-  // JSON, so 30 uncapped snapshots could retain >1 GB (see
-  // docs/MEMORY-UNDO-0.3.md). Oldest snapshots are dropped first; the
-  // most recent one is always kept.
-  const HISTORY_CHAR_BUDGET = 64_000_000;
   function pushHistory() {
-    let next = [...history.slice(-29), snapshot()];
-    let total = next.reduce((sum, s) => sum + s.length, 0);
-    while (next.length > 1 && total > HISTORY_CHAR_BUDGET) {
-      total -= next[0]!.length;
-      next = next.slice(1);
-    }
-    history = next;
+    const r = pushHistorySnapshot(history, redoStack, snapshot());
+    history = r.history;
+    redoStack = r.redoStack;
+  }
+  function applySnapshotString(snap: string) {
+    const parsed = JSON.parse(snap) as { columns: Column[]; rows: string[][] };
+    setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
   }
   function undo() {
-    const last = history[history.length - 1];
-    if (!last) return;
-    const parsed = JSON.parse(last) as { columns: Column[]; rows: string[][] };
-    history = history.slice(0, -1);
-    setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
-    notify('Undone. Last change reverted.');
+    const r = undoSnapshotStep(history, redoStack, snapshot());
+    if (!r.restored) return;
+    history = r.history;
+    redoStack = r.redoStack;
+    applySnapshotString(r.restored);
+    notify(t('editor.toastUndone'));
   }
+  function redo() {
+    const r = redoSnapshotStep(history, redoStack, snapshot());
+    if (!r.restored) return;
+    history = r.history;
+    redoStack = r.redoStack;
+    applySnapshotString(r.restored);
+    notify(t('editor.toastRedone'));
+  }
+
+  /* ---------------- keyboard shortcuts (context-aware, input-safe) ---------------- */
+  let searchInput = $state<HTMLInputElement | null>(null);
+
+  function isTypingContext(e: KeyboardEvent): boolean {
+    const el = e.target as HTMLElement | null;
+    return !!el?.closest?.('input, textarea, select, [contenteditable="true"]');
+  }
+
+  /** Closes the topmost overlay; returns true when something was closed. */
+  function closeTopOverlay(): boolean {
+    if (colMenu) { closeColMenu(); return true; }
+    if (confirm) { confirm = null; return true; }
+    if (templatesOpen) { templatesOpen = false; return true; }
+    if (profilesOpen) { profilesOpen = false; return true; }
+    if (exportOpen && !exporting) { exportOpen = false; return true; }
+    if (showTransform) { showTransform = false; transformPreset = null; return true; }
+    if (qualityOpen) { qualityOpen = false; return true; }
+    if (showColumns) { showColumns = false; return true; }
+    if (showFindReplace) { showFindReplace = false; return true; }
+    if (showFilters) { showFilters = false; return true; }
+    if (cleanOpen) { cleanOpen = false; return true; }
+    return false;
+  }
+
   $effect(() => {
     const handler = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !editing) {
+      // Cell editing owns the keyboard entirely (its input handles Escape/Enter).
+      if (editing) return;
+      if (e.key === 'Escape') {
+        if (closeTopOverlay()) e.preventDefault();
+        return;
+      }
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      // Find/export are safe to trigger from inside a text field (they don't edit text).
+      if (mod && key === 'f') {
         e.preventDefault();
-        undo();
+        searchInput?.focus();
+        searchInput?.select();
+        return;
+      }
+      if (mod && key === 's') {
+        e.preventDefault();
+        exportOpen = true;
+        return;
+      }
+      // Undo/redo must never hijack native text-field undo while typing.
+      if (isTypingContext(e)) return;
+      if (!mod) return;
+      if (key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if (key === 'y') {
+        e.preventDefault();
+        redo();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   });
+
+  /* ---------------- drag & drop files onto the worksheet ---------------- */
+  let dragCounter = $state(0);
+  const draggingFiles = $derived(dragCounter > 0);
+  function dragHasFiles(e: DragEvent): boolean {
+    return Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  }
+
 
   /* ---------------- column operations ---------------- */
   function setColumns(columns: Column[], rows: string[][] = dataset.rows) {
@@ -345,7 +539,7 @@
     if (idx < 0) return;
     pushHistory();
     const src = dataset.columns[idx]!;
-    const copy: Column = { ...src, id: uid(), label: `${src.label} copy` };
+    const copy: Column = { ...src, id: uid(), label: uniqueCopyLabel(dataset.columns.map((c) => c.label), src.label) };
     const cols = [...dataset.columns];
     cols.splice(idx + 1, 0, copy);
     const rows = dataset.rows.map((r) => {
@@ -355,6 +549,174 @@
     });
     setColumns(cols, rows);
   }
+
+  /** Changes a column's type through the transform engine (values untouched, no coercion). */
+  function changeColumnType(id: string, to: DataType) {
+    if (dataset.columns.find((c) => c.id === id)?.type === to) return;
+    pushHistory();
+    const r = applyTransform(dataset, { kind: 'changeType', columnId: id, to }, getLocale());
+    if (!r.error) setDataset(r.dataset);
+  }
+
+  function clearColumn(id: string) {
+    const col = dataset.columns.find((c) => c.id === id);
+    if (!col) return;
+    confirm = {
+      title: t('contextmenu.clearConfirmTitle'),
+      message: t('contextmenu.clearConfirmMsg', { label: col.label }),
+      confirmLabel: t('contextmenu.clearConfirmBtn'),
+      danger: true,
+      action: () => {
+        pushHistory();
+        const r = clearColumnValues(dataset, id, getLocale());
+        if (!r.error) {
+          setDataset(r.dataset);
+          notify(t('editor.toastColumnCleared', { label: col.label }));
+        }
+      },
+    };
+  }
+
+  /* ---------------- column context menu (Phase D) ---------------- */
+  let colMenu = $state<{ colId: string; x: number; y: number } | null>(null);
+  let colMenuTypeOpen = $state(false);
+  let colMenuActive = $state(0);
+  let colMenuEl = $state<HTMLElement | null>(null);
+
+  interface ColMenuItem {
+    id: string;
+    label: string;
+    action?: () => void;
+    danger?: boolean;
+    disabled?: boolean;
+    checked?: boolean;
+    expandable?: boolean;
+    indent?: boolean;
+  }
+
+  const colMenuItems: ColMenuItem[] = $derived.by(() => {
+    if (!colMenu) return [];
+    const col = dataset.columns.find((c) => c.id === colMenu!.colId);
+    if (!col) return [];
+    const items: ColMenuItem[] = [
+      {
+        id: 'rename', label: t('editor.renameAria'),
+        action: () => { renamingId = col.id; renameValue = col.label; },
+      },
+      { id: 'duplicate', label: t('editor.duplicateTitle'), action: () => duplicateColumn(col.id) },
+      { id: 'clear', label: t('contextmenu.clear'), action: () => clearColumn(col.id) },
+      { id: 'type', label: t('contextmenu.type'), expandable: true, action: () => (colMenuTypeOpen = !colMenuTypeOpen) },
+    ];
+    if (colMenuTypeOpen) {
+      for (const dt of ['text', 'number', 'currency', 'date', 'boolean'] as DataType[]) {
+        items.push({
+          id: `type:${dt}`,
+          label: t(`types.${dt}` as TranslationKey),
+          indent: true,
+          checked: col.type === dt,
+          action: () => changeColumnType(col.id, dt),
+        });
+      }
+    }
+    items.push(
+      {
+        id: 'freezeThrough',
+        label:
+          dataset.columns.filter((c) => c.visible).findIndex((c) => c.id === col.id) === 0
+            ? t('contextmenu.freeze')
+            : t('contextmenu.freezeThrough'),
+        action: () => onFrozenChange(freezeThroughColumn(dataset.columns, frozenColumnIds, col.id)),
+      },
+      ...(effectiveFrozenIds(dataset.columns, frozenColumnIds).length > 0
+        ? [{ id: 'unfreeze', label: t('contextmenu.unfreeze'), action: () => onFrozenChange([]) }]
+        : []),
+      {
+        id: 'visibility',
+        label: col.visible ? t('editor.hideColumnTitle') : t('editor.showColumnTitle'),
+        action: () => setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, visible: !c.visible } : c))),
+      },
+      {
+        id: 'delete', label: t('editor.removeTitle'), danger: true,
+        action: () =>
+          (confirm = {
+            title: t('editor.removeTitle'),
+            message: t('editor.removeColumnMsg', { label: col.label }),
+            confirmLabel: t('editor.removeTitle'),
+            danger: true,
+            action: () => removeColumn(col.id),
+          }),
+      },
+    );
+    return items;
+  });
+
+  function openColMenu(colId: string, clientX: number, clientY: number) {
+    const MENU_W = 224;
+    const MENU_H = 360;
+    colMenu = {
+      colId,
+      x: Math.max(8, Math.min(clientX, window.innerWidth - MENU_W - 8)),
+      y: Math.max(8, Math.min(clientY, window.innerHeight - MENU_H - 8)),
+    };
+    colMenuTypeOpen = false;
+    colMenuActive = 0;
+  }
+
+  function closeColMenu(returnFocus = true) {
+    const colId = colMenu?.colId;
+    colMenu = null;
+    colMenuTypeOpen = false;
+    if (returnFocus && colId) {
+      document.getElementById(`col-menu-btn-${colId}`)?.focus();
+    }
+  }
+
+  function activateMenuItem(item: ColMenuItem) {
+    if (item.disabled) return;
+    if (item.expandable) {
+      item.action?.();
+      return;
+    }
+    const action = item.action;
+    closeColMenu(false);
+    action?.();
+  }
+
+  function onColMenuKeydown(e: KeyboardEvent) {
+    const enabled = colMenuItems.map((item, i) => ({ item, i })).filter((x) => !x.item.disabled);
+    if (enabled.length === 0) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      e.stopPropagation();
+      const pos = enabled.findIndex((x) => x.i === colMenuActive);
+      const nextPos =
+        e.key === 'ArrowDown'
+          ? (pos + 1) % enabled.length
+          : (pos - 1 + enabled.length) % enabled.length;
+      colMenuActive = enabled[nextPos]!.i;
+      colMenuEl?.querySelectorAll<HTMLElement>('[data-menu-item]')[colMenuActive]?.focus();
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      const item = colMenuItems[colMenuActive];
+      if (item) {
+        e.preventDefault();
+        e.stopPropagation();
+        activateMenuItem(item);
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeColMenu();
+    }
+  }
+
+  $effect(() => {
+    if (colMenu) {
+      // Focus the first item once the menu mounts.
+      queueMicrotask(() => {
+        colMenuEl?.querySelectorAll<HTMLElement>('[data-menu-item]')[colMenuActive]?.focus();
+      });
+    }
+  });
 
   function startResize(e: MouseEvent, colId: string) {
     e.preventDefault();
@@ -398,19 +760,7 @@
   }
 
   /* ---------------- filtering ---------------- */
-  const OP_LABELS: Record<FilterOp, string> = {
-    contains: 'contains',
-    equals: 'is exactly',
-    notContains: 'does not contain',
-    gt: 'greater than',
-    gte: 'at least',
-    lt: 'less than',
-    lte: 'at most',
-    before: 'before',
-    after: 'after',
-    empty: 'is empty',
-    notEmpty: 'is not empty',
-  };
+  const opLabel = (op: FilterOp): string => t(`ops.${op}` as TranslationKey);
   function opsForType(type: DataType): FilterOp[] {
     if (type === 'number' || type === 'currency')
       return ['contains', 'equals', 'gt', 'gte', 'lt', 'lte', 'empty', 'notEmpty'];
@@ -469,19 +819,19 @@
    */
   function requestApplySteps(steps: TransformStep[], title: string, confirmLabel: string) {
     cleanOpen = false;
-    const preview = applyTransformSequence(dataset, steps);
+    const preview = applyTransformSequence(dataset, steps, getLocale());
     const lines = preview.results
       .map(
         (r, i) =>
-          `${i + 1}. ${describeTransform(r.step, dataset)}${r.error ? ` — skipped: ${r.error}` : ` (${formatCount(r.affected)} changed)`}. `,
+          `${i + 1}. ${describeTransform(r.step, dataset, getLocale())}${r.error ? ` — skipped: ${r.error}` : ` (${fc(r.affected)} changed)`}. `,
       )
       .join(' ');
     const errorCount = preview.results.filter((r) => r.error).length;
     confirm = {
       title,
       message:
-        `This will: ${lines}You can undo this afterwards (Ctrl+Z).` +
-        (errorCount > 0 ? ` ${errorCount} step${errorCount === 1 ? '' : 's'} will be skipped (see above).` : ''),
+        t('editor.applyStepsIntro', { lines }) +
+        (errorCount > 0 ? t('editor.applyStepsSkipped', { count: errorCount }) : ''),
       confirmLabel,
       action: () => {
         pushHistory();
@@ -490,7 +840,7 @@
         filters = filters.filter((f) => ids.has(f.columnId));
         sorts = sorts.filter((s) => ids.has(s.columnId));
         if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
-        notify(`${title} done. Use Undo (Ctrl+Z) to revert.`);
+        notify(t('editor.toastStepsDone', { title }));
       },
     };
   }
@@ -515,7 +865,7 @@
   function navigateToCell(ref: CellRef) {
     const viewIdx = viewRows.indexOf(ref.row);
     if (viewIdx < 0) {
-      notify('That match is hidden by your current search or filters. Clear them to jump to it.', 'info');
+      notify(t('editor.toastMatchHidden'), 'info');
       return;
     }
     highlight = { ...ref };
@@ -556,7 +906,7 @@
       rows[ri] = r;
     }
     setDataset({ ...dataset, rows });
-    notify(`Replaced "${find}" in ${formatCount(matches.length)} cells. Use Undo (Ctrl+Z) to revert.`);
+    notify(t('editor.toastReplaced', { find, count: fc(matches.length) }));
     return matches.length;
   }
 
@@ -566,7 +916,7 @@
     presets = addPreset(presets, preset);
     selectedPresetId = preset.id;
     presetName = '';
-    notify(`Saved view preset "${preset.name}".`);
+    notify(t('editor.toastPresetSaved', { name: preset.name }));
   }
 
   function applyPreset(id: string) {
@@ -575,14 +925,14 @@
     search = preset.search;
     filters = preset.filters.map((f) => ({ ...f }));
     sorts = preset.sorts.map((s) => ({ ...s }));
-    notify(`Applied preset "${preset.name}".`);
+    notify(t('editor.toastPresetApplied', { name: preset.name }));
   }
 
   /* ---------------- cleaning profiles ---------------- */
   function saveNewProfile(name: string, steps: TransformStep[]) {
     const profile = createProfile(name, steps);
     profiles = addProfile(profiles, profile);
-    notify(`Saved cleaning profile "${profile.name}".`);
+    notify(t('editor.toastProfileSaved', { name: profile.name }));
   }
 
   /* ---------------- export ---------------- */
@@ -665,17 +1015,17 @@
       }
       exportOpen = false;
       notify(
-        `Exported ${config.fileName} (${formatCount(exportedRows)} rows).` +
+        t('editor.toastExported', { name: config.fileName, count: exportedRows }) +
           (templateWarningCount > 0
-            ? ` ${templateWarningCount} template item${templateWarningCount === 1 ? '' : 's'} skipped (see template preview).`
+            ? t('editor.toastTemplateSkipped', { count: templateWarningCount })
             : ''),
       );
     } catch (err) {
       if (err instanceof ExportCancelledError) {
-        notify('Export cancelled — nothing was downloaded.', 'info');
+        notify(t('editor.toastExportCancelled'), 'info');
       } else {
         console.error(err);
-        notify('Export failed. Please try again — your data has not changed.', 'error');
+        notify(t('editor.toastExportFailed'), 'error');
       }
     } finally {
       exporting = false;
@@ -704,20 +1054,50 @@
   }
 </script>
 
-<div class="flex h-full flex-col">
+<div
+  class="relative flex h-full flex-col"
+  ondragenter={(e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragCounter++;
+  }}
+  ondragover={(e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  }}
+  ondragleave={(e) => {
+    if (!dragHasFiles(e)) return;
+    dragCounter = Math.max(0, dragCounter - 1);
+  }}
+  ondrop={(e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragCounter = 0;
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (files.length) onDropFiles(files);
+  }}
+>
+  {#if draggingFiles}
+    <div
+      class="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-2xl border-2 border-dashed border-accent bg-accentsoft/80"
+      data-testid="drop-overlay"
+    >
+      <p class="px-6 text-center text-base font-semibold text-fg">{t('dnd.dropHint')}</p>
+    </div>
+  {/if}
+
   <!-- Toolbar -->
   <div class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
     <button
       class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
       onclick={onClose}
-      title="Start again with a new file"
+      title={t('editor.newFileTitle')}
     >
-      <ChevronLeft size={17} /> New file
+      <ChevronLeft size={17} /> {t('editor.newFile')}
     </button>
     <div class="min-w-0">
       <p class="max-w-44 truncate text-sm font-semibold text-fg sm:max-w-64" title={dataset.name}>{dataset.name}</p>
       <p class="text-xs text-faint">
-        {formatCount(viewRows.length)} of {formatCount(dataset.rows.length)} rows
+        {t('editor.rowsOf', { shown: fc(viewRows.length), total: fc(dataset.rows.length), count: dataset.rows.length })}
       </p>
     </div>
 
@@ -725,10 +1105,11 @@
       <Search size={16} class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
       <input
         type="search"
+        bind:this={searchInput}
         bind:value={search}
-        placeholder="Search all data…"
+        placeholder={t('editor.searchPh')}
         class="w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-8 text-sm text-fg placeholder:text-faint"
-        aria-label="Search all data"
+        aria-label={t('editor.searchAria')}
         data-testid="global-search"
       />
     </div>
@@ -736,19 +1117,19 @@
     <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFindReplace ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showFindReplace = !showFindReplace)}
-      title="Find & replace text in cells"
+      title={t('editor.replaceTitle')}
       data-testid="findreplace-toggle"
     >
-      <Replace size={15} /> <span class="hidden sm:inline">Replace</span>
+      <Replace size={15} /> <span class="hidden sm:inline">{t('editor.replace')}</span>
     </button>
 
     <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showTransform ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showTransform = !showTransform)}
-      title="Transform this data (split, merge, reformat…)"
+      title={t('editor.transformTitle')}
       data-testid="transform-toggle"
     >
-      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">Transform</span>
+      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">{t('editor.transform')}</span>
     </button>
 
     <button
@@ -756,7 +1137,7 @@
       onclick={() => (showFilters = !showFilters)}
       data-testid="filters-toggle"
     >
-      <Filter size={15} /> Filters
+      <Filter size={15} /> {t('editor.filters')}
       {#if filters.length}<span class="rounded-full bg-accent px-1.5 text-xs font-bold text-accentfg">{filters.length}</span>{/if}
     </button>
 
@@ -765,7 +1146,20 @@
       onclick={() => (showColumns = !showColumns)}
       data-testid="columns-toggle"
     >
-      <LayoutGrid size={15} /> Columns
+      <LayoutGrid size={15} /> {t('editor.columns')}
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {qualityOpen ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (qualityOpen = !qualityOpen)}
+      aria-label={t('quality.openAria')}
+      title={t('quality.openAria')}
+      data-testid="quality-toggle"
+    >
+      <ClipboardCheck size={15} /> <span class="hidden sm:inline">{t('quality.title')}</span>
+      {#if qualityReport && qualityReport.issueCount > 0}
+        <span class="rounded-full bg-warning px-1.5 text-xs font-bold text-white">{qualityReport.issueCount}</span>
+      {/if}
     </button>
 
     <div class="relative">
@@ -774,39 +1168,39 @@
         onclick={() => (cleanOpen = !cleanOpen)}
         data-testid="clean-toggle"
       >
-        <Wand2 size={15} /> Clean up <ChevronDown size={14} />
+        <Wand2 size={15} /> {t('editor.cleanUp')} <ChevronDown size={14} />
       </button>
       {#if cleanOpen}
         <div class="fixed inset-0 z-30" role="presentation" onclick={() => (cleanOpen = false)}></div>
         <div class="absolute right-0 z-40 mt-1 w-64 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyRows')}>
-            Remove empty rows <span class="text-xs text-faint">{formatCount(stats.emptyRows)}</span>
+            {t('clean.emptyRows')} <span class="text-xs text-faint">{fc(stats.emptyRows)}</span>
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('duplicates')}>
-            Remove duplicate rows <span class="text-xs text-faint">{formatCount(stats.duplicateRows)}</span>
+            {t('clean.duplicates')} <span class="text-xs text-faint">{fc(stats.duplicateRows)}</span>
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('trim')}>
-            Trim whitespace <span class="text-xs text-faint">{formatCount(untrimmedCount())}</span>
+            {t('clean.trim')} <span class="text-xs text-faint">{fc(untrimmedCount())}</span>
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('names')}>
-            Normalize column names
+            {t('clean.names')}
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyCols')}>
-            Remove empty columns <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
+            {t('clean.emptyCols')} <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
           </button>
           {#if profiles.length > 0}
             <div class="my-1 border-t border-line"></div>
-            <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">Profiles</p>
+            <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">{t('editor.profilesHeading')}</p>
             {#each profiles as p (p.id)}
               <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, 'Apply profile')}>
                 <span class="truncate">{p.name}</span>
-                <span class="ml-2 shrink-0 text-xs text-faint">{p.steps.length} steps</span>
+                <span class="ml-2 shrink-0 text-xs text-faint">{t('editor.profileSteps', { count: p.steps.length })}</span>
               </button>
             {/each}
           {/if}
           <div class="my-1 border-t border-line"></div>
           <button class="flex w-full items-center px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { cleanOpen = false; profilesOpen = true; }}>
-            Cleaning profiles…
+            {t('editor.cleaningProfilesMenu')}
           </button>
         </div>
       {/if}
@@ -816,10 +1210,20 @@
       class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
       onclick={undo}
       disabled={history.length === 0}
-      title="Undo (Ctrl+Z)"
-      aria-label="Undo"
+      title={t('editor.undoTitle')}
+      aria-label={t('editor.undoAria')}
     >
       <Undo2 size={16} />
+    </button>
+    <button
+      class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
+      onclick={redo}
+      disabled={redoStack.length === 0}
+      title={t('editor.redoTitle')}
+      aria-label={t('editor.redoAria')}
+      data-testid="redo-button"
+    >
+      <Redo2 size={16} />
     </button>
 
     <button
@@ -828,7 +1232,7 @@
       disabled={exporting}
       data-testid="export-open"
     >
-      <Download size={15} /> Export
+      <Download size={15} /> {t('editor.export')}
     </button>
   </div>
 
@@ -836,7 +1240,7 @@
   {#if showFilters}
     <div class="border-b border-line bg-surface2 px-3 py-3 sm:px-4 animate-fade-up">
       {#if filters.length === 0}
-        <p class="text-sm text-muted">No filters yet. Add one to show only rows that match a condition — you can combine several.</p>
+        <p class="text-sm text-muted">{t('editor.noFilters')}</p>
       {:else}
         <div class="flex flex-wrap items-center gap-2">
           {#each filters as f, i (i)}
@@ -850,7 +1254,7 @@
                   const c = columnById(id);
                   updateFilter(i, { columnId: id, op: c ? defaultOp(c.type) : 'contains', value: '' });
                 }}
-                aria-label="Filter column"
+                aria-label={t('editor.filterColumnAria')}
               >
                 {#each dataset.columns as c (c.id)}
                   <option value={c.id}>{c.label}</option>
@@ -860,10 +1264,10 @@
                 class="rounded-md border border-line bg-surface px-1.5 py-1 text-sm text-fg"
                 value={f.op}
                 onchange={(e) => updateFilter(i, { op: (e.currentTarget as HTMLSelectElement).value as FilterOp })}
-                aria-label="Filter condition"
+                aria-label={t('editor.filterConditionAria')}
               >
                 {#each opsForType(col?.type ?? 'text') as op (op)}
-                  <option value={op}>{OP_LABELS[op]}</option>
+                  <option value={op}>{opLabel(op)}</option>
                 {/each}
               </select>
               {#if f.op !== 'empty' && f.op !== 'notEmpty'}
@@ -872,11 +1276,11 @@
                   type={col?.type === 'date' ? 'date' : col?.type === 'number' || col?.type === 'currency' ? 'number' : 'text'}
                   step="any"
                   bind:value={f.value}
-                  placeholder={col?.type === 'boolean' ? 'true / false' : 'Value…'}
-                  aria-label="Filter value"
+                  placeholder={col?.type === 'boolean' ? t('editor.filterBoolPh') : t('editor.filterValuePh')}
+                  aria-label={t('editor.filterValueAria')}
                 />
               {/if}
-              <button class="rounded-md p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label="Remove filter">
+              <button class="rounded-md p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label={t('editor.removeFilterAria')}>
                 <X size={14} />
               </button>
             </div>
@@ -885,43 +1289,43 @@
       {/if}
       <div class="mt-2.5 flex flex-wrap gap-2">
         <button class="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90" onclick={addFilter}>
-          <Plus size={14} /> Add filter
+          <Plus size={14} /> {t('editor.addFilter')}
         </button>
         {#if filters.length > 0}
           <button class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg hover:bg-surface2" onclick={() => (filters = [])}>
-            <Eraser size={14} /> Clear all filters
+            <Eraser size={14} /> {t('editor.clearFilters')}
           </button>
         {/if}
       </div>
 
       <!-- View presets (stored in this browser) -->
       <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-        <span class="text-xs font-semibold tracking-wide text-faint uppercase">View presets</span>
+        <span class="text-xs font-semibold tracking-wide text-faint uppercase">{t('editor.viewPresets')}</span>
         <input
           bind:value={presetName}
-          placeholder="Name for current search/filters/sort"
+          placeholder={t('editor.presetNamePh')}
           class="w-56 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
-          aria-label="Preset name"
+          aria-label={t('editor.presetNameAria')}
           data-testid="preset-name"
         />
         <button class="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={saveCurrentPreset} data-testid="preset-save">
-          Save current view
+          {t('editor.savePreset')}
         </button>
         {#if presets.length > 0}
-          <select bind:value={selectedPresetId} class="max-w-48 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label="Saved preset" data-testid="preset-select">
-            <option value="">Choose a preset…</option>
+          <select bind:value={selectedPresetId} class="max-w-48 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label={t('editor.savedPresetAria')} data-testid="preset-select">
+            <option value="">{t('editor.choosePreset')}</option>
             {#each presets as p (p.id)}
               <option value={p.id}>{p.name}</option>
             {/each}
           </select>
           <button class="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40" disabled={!selectedPresetId} onclick={() => applyPreset(selectedPresetId)} data-testid="preset-apply">
-            Apply
+            {t('common.apply')}
           </button>
           <button
             class="rounded-lg border border-line bg-surface p-1.5 text-faint hover:bg-dangersoft hover:text-danger disabled:opacity-40"
             disabled={!selectedPresetId}
-            onclick={() => { presets = removePreset(presets, selectedPresetId); selectedPresetId = ''; notify('Preset deleted.', 'info'); }}
-            aria-label="Delete selected preset"
+            onclick={() => { presets = removePreset(presets, selectedPresetId); selectedPresetId = ''; notify(t('editor.toastPresetDeleted'), 'info'); }}
+            aria-label={t('editor.deletePresetAria')}
           >
             <Trash2 size={14} />
           </button>
@@ -946,19 +1350,19 @@
     <div class="flex min-w-0 flex-1 flex-col">
       {#if dataset.rows.length === 0}
         <div class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-          <p class="text-base font-medium text-fg">This file has no data rows</p>
-          <p class="max-w-sm text-sm text-muted">It only contains a header (or is empty). Go back and choose a file with data, or add rows by editing… there are none to edit yet.</p>
+          <p class="text-base font-medium text-fg">{t('editor.noDataTitle')}</p>
+          <p class="max-w-sm text-sm text-muted">{t('editor.noDataText')}</p>
         </div>
       {:else if viewRows.length === 0}
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <p class="text-base font-medium text-fg">No rows match</p>
-          <p class="max-w-sm text-sm text-muted">Your search or filters hide every row. Clear them to see the full data again.</p>
+          <p class="text-base font-medium text-fg">{t('editor.noMatchTitle')}</p>
+          <p class="max-w-sm text-sm text-muted">{t('editor.noMatchText')}</p>
           <button class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accentfg hover:opacity-90" onclick={clearView}>
-            Clear search & filters
+            {t('editor.clearSearchFilters')}
           </button>
         </div>
       {:else}
-        <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto" data-testid="data-table">
+        <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto" data-testid="data-table" onscroll={() => { if (colMenu) closeColMenu(false); }}>
           <div style="width: {totalWidth}px; min-width: 100%;">
             <!-- Header -->
             <div class="sticky top-0 z-20 flex border-b border-line-strong bg-surface2 shadow-[0_1px_0_0_var(--line)]">
@@ -973,13 +1377,14 @@
                 {@const si = sortIndex(col.id)}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class="group relative shrink-0 border-r border-line select-none"
-                  style="width: {dWidth}px; min-width: {dWidth}px;"
+                  class="group relative shrink-0 border-r border-line select-none {frozenCells.has(col.id) ? 'sticky z-30 bg-surface2' : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''} {highlightColId === col.id ? 'shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
+                  style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                   draggable={renamingId !== col.id}
                   ondragstart={() => (dragColId = col.id)}
                   ondragend={() => (dragColId = null)}
                   ondragover={(e) => e.preventDefault()}
                   ondrop={(e) => { e.preventDefault(); if (dragColId) moveColumn(dragColId, col.id); }}
+                  oncontextmenu={(e) => { e.preventDefault(); openColMenu(col.id, e.clientX, e.clientY); }}
                 >
                   {#if renamingId === col.id}
                     <input
@@ -991,14 +1396,14 @@
                         if (e.key === 'Enter') renameColumn(col.id, renameValue);
                         if (e.key === 'Enter' || e.key === 'Escape') renamingId = null;
                       }}
-                      aria-label="Rename column"
+                      aria-label={t('editor.renameAria')}
                     />
                   {:else}
                     <button
                       class="flex w-full items-center gap-1.5 px-2.5 py-2.5 text-left"
                       onclick={(e) => toggleSort(col.id, e.shiftKey)}
                       ondblclick={() => { renamingId = col.id; renameValue = col.label; }}
-                      title={`${col.label} — ${DATA_TYPE_LABELS[col.type]}. Click to sort, Shift+click to sort by multiple columns, double-click to rename, drag to reorder.`}
+                      title={t('editor.colHeaderTitle', { label: col.label, type: t(`types.${col.type}` as TranslationKey) })}
                     >
                       <Icon size={13} class="shrink-0 text-faint" />
                       <span class="truncate text-sm font-semibold {col.type === 'text' ? 'text-fg' : 'text-fg'}">{col.label}</span>
@@ -1013,11 +1418,26 @@
                       {/if}
                     </button>
                   {/if}
+                  <button
+                    id={`col-menu-btn-${col.id}`}
+                    class="absolute top-1/2 right-2.5 z-10 -translate-y-1/2 rounded p-0.5 text-faint opacity-0 transition-opacity hover:bg-surface3 hover:text-fg focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      const rect = (e.currentTarget as HTMLButtonElement).getBoundingClientRect();
+                      openColMenu(col.id, rect.left, rect.bottom + 4);
+                    }}
+                    oncontextmenu={(e) => e.preventDefault()}
+                    aria-label={t('contextmenu.buttonAria', { label: col.label })}
+                    title={t('editor.columns')}
+                    data-testid="column-menu-button"
+                  >
+                    <ChevronDown size={13} />
+                  </button>
                   <div
                     class="absolute top-0 right-0 h-full w-2 cursor-col-resize hover:bg-accent/40"
                     onmousedown={(e) => startResize(e, col.id)}
                     role="presentation"
-                    title="Drag to resize"
+                    title={t('editor.resizeTitle')}
                   ></div>
                 </div>
               {/each}
@@ -1036,15 +1456,15 @@
                     class="sticky left-0 z-10 flex shrink-0 items-center justify-end border-r border-line pr-2 text-xs text-faint {vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface'}"
                     style="width: {ROW_NUM_WIDTH}px; min-width: {ROW_NUM_WIDTH}px;"
                   >
-                    {formatCount(rowIdx + 1)}
+                    {fc(rowIdx + 1)}
                   </div>
                   {#each displayCols as { col, idx, dWidth } (col.id)}
                     {@const raw = row[idx] ?? ''}
                     {@const isEditing = editing?.row === rowIdx && editing?.col === idx}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div
-                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
-                      style="width: {dWidth}px; min-width: {dWidth}px;"
+                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {frozenCells.has(col.id) ? 'sticky z-10' : ''} {frozenCells.has(col.id) ? (vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface') : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''} {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
+                      style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                       title={raw}
                       ondblclick={() => startEdit(rowIdx, idx)}
                     >
@@ -1058,13 +1478,13 @@
                             if (e.key === 'Enter') commitEdit();
                             if (e.key === 'Escape') editing = null;
                           }}
-                          aria-label={`Edit ${col.label}`}
+                          aria-label={t('editor.editCellAria', { label: col.label })}
                         />
                       {:else if raw.trim() === ''}
                         <span class="text-faint">—</span>
                       {:else}
                         <span class="truncate {col.type === 'number' || col.type === 'currency' ? 'tabular-nums' : ''}">
-                          {formatCell(raw, col.type, col.currencySymbol, col.percent)}
+                          {formatCell(raw, col.type, col.currencySymbol, col.percent, getLocaleTag(), t('editor.yes'), t('editor.no'))}
                         </span>
                       {/if}
                     </div>
@@ -1078,29 +1498,100 @@
 
       <!-- Overview / status bar -->
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-3 py-2 text-xs text-muted sm:px-4">
-        <span><strong class="font-semibold text-fg">{formatCount(viewRows.length)}</strong> shown</span>
-        <span>{formatCount(stats.totalRows)} rows · {stats.totalColumns} columns</span>
-        <span>{formatCount(stats.emptyCells)} empty cells</span>
-        {#if stats.duplicateRows > 0}<span class="text-warning">{formatCount(stats.duplicateRows)} duplicate rows</span>{/if}
-        {#if stats.emptyRows > 0}<span class="text-warning">{formatCount(stats.emptyRows)} empty rows</span>{/if}
-        {#if stats.emptyColumns.length > 0}<span class="text-warning">{stats.emptyColumns.length} empty columns</span>{/if}
+        <span><strong class="font-semibold text-fg">{fc(viewRows.length)}</strong> {t('editor.shownCount')}</span>
+        <span>{t('home.rows', { count: fc(stats.totalRows) })} · {t('home.columns', { count: fc(stats.totalColumns) })}</span>
+        <span>{t('editor.emptyCells', { count: stats.emptyCells })}</span>
+        {#if stats.duplicateRows > 0}<span class="text-warning">{t('editor.duplicateRows', { count: stats.duplicateRows })}</span>{/if}
+        {#if stats.emptyRows > 0}<span class="text-warning">{t('editor.emptyRows', { count: stats.emptyRows })}</span>{/if}
+        {#if stats.emptyColumns.length > 0}<span class="text-warning">{t('editor.emptyColumns', { count: stats.emptyColumns.length })}</span>{/if}
+        {#if qualityReport && qualityReport.issueCount > 0}
+          <button
+            class="inline-flex items-center gap-1 font-medium text-warning hover:underline"
+            onclick={() => (qualityOpen = true)}
+            data-testid="quality-chip"
+          >
+            <AlertTriangle size={12} /> {t('quality.issues', { count: qualityReport.issueCount })}
+          </button>
+        {/if}
         <span class="ml-auto hidden items-center gap-2 lg:flex">
-          {#each Object.entries(DATA_TYPE_LABELS) as [t, label]}
-            {#if stats.typeCounts[t as DataType] > 0}
-              <span class="rounded-full bg-surface2 px-2 py-0.5 font-medium text-fg">{stats.typeCounts[t as DataType]} {label}</span>
+          {#each ['text', 'number', 'currency', 'date', 'boolean'] as const as dt (dt)}
+            {#if stats.typeCounts[dt] > 0}
+              <span class="rounded-full bg-surface2 px-2 py-0.5 font-medium text-fg">{fc(stats.typeCounts[dt])} {t(`types.${dt}` as TranslationKey)}</span>
             {/if}
           {/each}
-          {#if filters.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{filters.length} filters active</span>{/if}
-          {#if sorts.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{sorts.length} sort levels</span>{/if}
+          {#if filters.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{t('editor.filtersActive', { count: filters.length })}</span>{/if}
+          {#if sorts.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{t('editor.sortLevels', { count: sorts.length })}</span>{/if}
         </span>
       </div>
     </div>
+
+    {#if qualityOpen}
+      <aside
+        class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card"
+        aria-label={t('quality.title')}
+        data-testid="quality-panel"
+      >
+        <div class="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 class="text-sm font-semibold text-fg">{t('quality.title')}</h2>
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (qualityOpen = false)} aria-label={t('common.close')}>
+            <X size={16} />
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+          {#if !qualityReport}
+            <p class="text-sm text-muted">{t('common.loading')}</p>
+          {:else if qualityGroups.length === 0}
+            <p class="flex items-center gap-2 text-sm text-success"><Check size={15} /> {t('quality.clean')}</p>
+          {:else}
+            {#if qualityReport.sampled}
+              <p class="mb-3 text-xs text-muted">{t('quality.sampledNote', { count: fc(qualityReport.scannedRows) })}</p>
+            {/if}
+            {#snippet findingRows(certain: boolean)}
+              {#each qualityGroups as g (g.q.columnId)}
+                {@const rows = g.findings.filter((f) => f.certain === certain)}
+                {#if rows.length > 0}
+                  <button
+                    class="mt-3 mb-1 flex w-full items-center gap-2 text-left text-sm font-semibold text-fg hover:text-accent"
+                    onclick={() => selectQualityColumn(g.q.columnId)}
+                    data-testid="quality-column-{g.q.columnId}"
+                  >
+                    <span class="min-w-0 flex-1 truncate">{g.q.label}</span>
+                    <span class="rounded-full bg-surface2 px-2 py-0.5 text-[11px] font-medium text-muted">{t(`types.${g.q.type}` as TranslationKey)}</span>
+                  </button>
+                  {#each rows as f (f.kind)}
+                    {@const act = qualityAction(f)}
+                    <div class="flex items-center gap-2 py-1 pl-3 text-sm">
+                      <span class="h-2 w-2 shrink-0 rounded-full {f.certain ? 'bg-warning' : 'border border-accent bg-transparent'}" aria-hidden="true"></span>
+                      <span class="min-w-0 flex-1 text-muted">
+                        {t(QUALITY_KIND_KEYS[f.kind])}
+                        <span class="whitespace-nowrap font-medium text-fg">{fc(f.count)}</span>
+                        {#if qualityReport && qualityReport.scannedRows > 0}
+                          <span class="whitespace-nowrap text-xs text-faint">({fc(Math.round((f.count / qualityReport.scannedRows) * 100))}%)</span>
+                        {/if}
+                      </span>
+                      {#if act}
+                        <button class="shrink-0 text-xs font-medium text-accent hover:underline" onclick={act.run}>{act.label}</button>
+                      {/if}
+                    </div>
+                  {/each}
+                {/if}
+              {/each}
+            {/snippet}
+            <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('quality.factsNote')}</h3>
+            {@render findingRows(true)}
+            <h3 class="mt-4 text-xs font-semibold tracking-wide text-faint uppercase">{t('quality.likelyNote')}</h3>
+            {@render findingRows(false)}
+          {/if}
+        </div>
+      </aside>
+    {/if}
 
     {#if showTransform}
       <TransformPanel
         {dataset}
         {profiles}
-        onClose={() => (showTransform = false)}
+        initialSteps={transformPreset ?? undefined}
+        onClose={() => { showTransform = false; transformPreset = null; }}
         onApplySteps={(steps, title) => requestApplySteps(steps, title, 'Apply transformations')}
         onSaveProfile={saveNewProfile}
         onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
@@ -1113,8 +1604,8 @@
     {#if showColumns}
       <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
         <div class="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 class="text-sm font-semibold text-fg">Columns</h2>
-          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label="Close columns panel">
+          <h2 class="text-sm font-semibold text-fg">{t('editor.columns')}</h2>
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label={t('editor.closeColumnsAria')}>
             <X size={16} />
           </button>
         </div>
@@ -1126,8 +1617,8 @@
                 <button
                   class="rounded-md p-1.5 {col.visible ? 'text-accent' : 'text-faint hover:bg-surface3'}"
                   onclick={() => setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, visible: !c.visible } : c)))}
-                  title={col.visible ? 'Hide column' : 'Show column'}
-                  aria-label={col.visible ? `Hide ${col.label}` : `Show ${col.label}`}
+                  title={col.visible ? t('editor.hideColumnTitle') : t('editor.showColumnTitle')}
+                  aria-label={col.visible ? t('editor.hideAria', { label: col.label }) : t('editor.showAria', { label: col.label })}
                 >
                   {#if col.visible}<Eye size={16} />{:else}<EyeOff size={16} />{/if}
                 </button>
@@ -1136,49 +1627,80 @@
                   class="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-sm font-medium text-fg"
                   value={col.label}
                   onchange={(e) => renameColumn(col.id, (e.currentTarget as HTMLInputElement).value)}
-                  aria-label="Column name"
+                  aria-label={t('editor.columnNameAria')}
                 />
               </div>
               <div class="mt-1.5 flex items-center gap-1.5 pl-8">
                 <select
                   class="rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg"
                   value={col.type}
-                  onchange={(e) => {
-                    pushHistory();
-                    const t = (e.currentTarget as HTMLSelectElement).value as DataType;
-                    setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, type: t } : c)));
-                  }}
-                  aria-label="Column type"
+                  onchange={(e) => changeColumnType(col.id, (e.currentTarget as HTMLSelectElement).value as DataType)}
+                  aria-label={t('editor.columnTypeAria')}
                 >
-                  {#each Object.entries(DATA_TYPE_LABELS) as [t, label] (t)}
-                    <option value={t}>{label}</option>
+                  {#each ['text', 'number', 'currency', 'date', 'boolean'] as const as dt (dt)}
+                    <option value={dt}>{t(`types.${dt}` as TranslationKey)}</option>
                   {/each}
                 </select>
-                <span class="text-[11px] text-faint">{DATA_TYPE_LABELS[col.type]}</span>
+                <span class="text-[11px] text-faint">{t(`types.${col.type}` as TranslationKey)}</span>
                 <span class="ml-auto flex items-center gap-0.5">
-                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === 0} onclick={() => moveColumnBy(col.id, -1)} title="Move left" aria-label={`Move ${col.label} left`}>‹</button>
-                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === dataset.columns.length - 1} onclick={() => moveColumnBy(col.id, 1)} title="Move right" aria-label={`Move ${col.label} right`}>›</button>
-                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => duplicateColumn(col.id)} title="Duplicate column" aria-label={`Duplicate ${col.label}`}><Copy size={13} /></button>
-                  <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => confirm = { title: 'Remove column', message: `“${col.label}” and all its values will be removed. You can undo this afterwards.`, confirmLabel: 'Remove column', action: () => removeColumn(col.id) }} title="Remove column" aria-label={`Remove ${col.label}`}><Trash2 size={13} /></button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === 0} onclick={() => moveColumnBy(col.id, -1)} title={t('editor.moveLeftTitle')} aria-label={t('editor.moveLeftAria', { label: col.label })}>‹</button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === dataset.columns.length - 1} onclick={() => moveColumnBy(col.id, 1)} title={t('editor.moveRightTitle')} aria-label={t('editor.moveRightAria', { label: col.label })}>›</button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => duplicateColumn(col.id)} title={t('editor.duplicateTitle')} aria-label={t('editor.duplicateAria', { label: col.label })}><Copy size={13} /></button>
+                  <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => confirm = { title: t('editor.removeTitle'), message: t('editor.removeColumnMsg', { label: col.label }), confirmLabel: t('editor.removeTitle'), danger: true, action: () => removeColumn(col.id) }} title={t('editor.removeTitle')} aria-label={t('editor.removeAria', { label: col.label })}><Trash2 size={13} /></button>
                 </span>
               </div>
               {#if emptyColumnIds.has(col.id)}
-                <p class="mt-1 pl-8 text-[11px] text-warning">This column is completely empty.</p>
+                <p class="mt-1 pl-8 text-[11px] text-warning">{t('editor.emptyColumnNote')}</p>
               {/if}
             </div>
           {/each}
         </div>
-        <p class="border-t border-line px-4 py-2.5 text-xs text-faint">Changes are saved in this browser automatically.</p>
+        <p class="border-t border-line px-4 py-2.5 text-xs text-faint">{t('editor.savedNote')}</p>
       </aside>
     {/if}
   </div>
 </div>
 
+{#if colMenu}
+  {@const menuCol = dataset.columns.find((c) => c.id === colMenu!.colId)}
+  <div class="fixed inset-0 z-40" role="presentation" onclick={() => closeColMenu(false)}></div>
+  <div
+    bind:this={colMenuEl}
+    class="fixed z-50 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-card animate-pop-in"
+    style="left: {colMenu.x}px; top: {colMenu.y}px"
+    role="menu"
+    aria-label={menuCol ? t('contextmenu.buttonAria', { label: menuCol.label }) : undefined}
+    onkeydown={onColMenuKeydown}
+    data-testid="column-context-menu"
+  >
+    {#each colMenuItems as item, i (item.id)}
+      {#if item.id === 'unfreeze' || item.id === 'delete'}
+        <div class="my-1 border-t border-line"></div>
+      {/if}
+      <button
+        role="menuitem"
+        data-menu-item
+        tabindex={i === colMenuActive ? 0 : -1}
+        disabled={item.disabled}
+        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm {item.indent ? 'pl-7' : ''} {item.danger ? 'text-danger hover:bg-dangersoft' : 'text-fg hover:bg-surface2'} disabled:cursor-not-allowed disabled:opacity-40"
+        onclick={() => activateMenuItem(item)}
+        onmouseenter={() => (colMenuActive = i)}
+      >
+        {#if item.checked}<Check size={13} class="shrink-0 text-accent" />{:else}<span class="w-[13px] shrink-0"></span>{/if}
+        <span class="min-w-0 flex-1 truncate">{item.label}</span>
+        {#if item.expandable}
+          <ChevronDown size={13} class="shrink-0 text-faint transition-transform {colMenuTypeOpen ? 'rotate-180' : ''}" />
+        {/if}
+      </button>
+    {/each}
+  </div>
+{/if}
+
 <Dialog
   open={confirm !== null}
   title={confirm?.title ?? ''}
   confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
-  danger={confirm?.title === 'Remove column'}
+  danger={confirm?.danger ?? false}
   onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
   onCancel={() => (confirm = null)}
 >
