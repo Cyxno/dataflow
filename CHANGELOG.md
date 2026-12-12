@@ -5,6 +5,43 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-12
+
+Export Engine 2.0, XLSX import and productivity features.
+
+### Added
+- **XLSX import** (.xlsx/.xlsm): worksheet selection, header detection,
+  shared/inline strings, style-driven date & percent conversion.
+  Formula cells import as their last calculated values with explicit
+  counts and a preview warning — never silently. Legacy .xls gets a
+  plain-language "save as .xlsx" message.
+- **Find & Replace**: substring search (all columns or one, optional
+  case sensitivity), match counter, next/previous navigation with
+  scroll-to-cell and highlighting, replace one / replace all (undoable).
+- **Saved filter presets**: name and reuse search + filters + sort
+  combinations (localStorage, browser-local only).
+- **Cleaning profiles**: save ordered clean-up step sequences and
+  re-apply them under a single confirmation + undo (localStorage).
+
+### Changed
+- **Export Engine 2.0**: hand-rolled XLSX writer (fflate zip) running
+  in a Web Worker with progress reporting and cancellation. Benchmarks
+  at 100k rows: ~0.7 s vs ExcelJS ~2.7 s / +900 MB heap; 250k-row
+  export ≈ 2.8 s with flat main-thread heap. Same formatting as before
+  (styled headers, banding, freeze panes, AutoFilter, typed cells,
+  number/currency/date formats). Large-export memory warnings added.
+  ExcelJS is now a dev-only test dependency; the 940 kB runtime chunk
+  is gone (worker chunk ≈ 19 kB).
+
+### Fixed
+- CSV parsing no longer overflows the call stack on very large files
+  (300k+ rows) — column width is computed with a loop instead of
+  spreading rows into `Math.max`.
+- Excel exports now actually run in the Web Worker: Svelte $state
+  proxies are not structured-cloneable, so the job is sent to the
+  worker as JSON text (previously it silently fell back to blocking
+  main-thread generation and cancellation was a no-op).
+
 ## [0.1.1] — 2026-12-12
 
 Stabilization pass: production audit, real Docker build validation on

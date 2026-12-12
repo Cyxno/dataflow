@@ -8,9 +8,8 @@ import { generateXlsx, type XlsxWriteOptions } from './xlsx-writer.js';
 import type { Column } from './types.js';
 
 interface WorkerRequest {
-  columns: Column[];
-  rows: string[][];
-  options: XlsxWriteOptions;
+  /** JSON-encoded { columns, rows, options } — see excel.ts for why not structured clone. */
+  payload: string;
 }
 
 const ctx = self as unknown as {
@@ -19,7 +18,11 @@ const ctx = self as unknown as {
 };
 
 ctx.onmessage = async (ev) => {
-  const { columns, rows, options } = ev.data;
+  const { columns, rows, options } = JSON.parse(ev.data.payload) as {
+    columns: Column[];
+    rows: string[][];
+    options: XlsxWriteOptions;
+  };
   try {
     const bytes = await generateXlsx(columns, rows, options, {
       yieldLoop: true,

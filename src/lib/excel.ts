@@ -94,7 +94,10 @@ function buildViaWorker(
       cleanup();
       reject(new Error('Workbook worker failed'));
     };
-    worker.postMessage({ columns, rows, options });
+    // NB: rows/columns may be Svelte $state proxies, which are NOT
+    // structured-cloneable (postMessage throws DataCloneError).
+    // Send a JSON string instead; the worker parses it off-thread.
+    worker.postMessage({ payload: JSON.stringify({ columns, rows, options }) });
   });
 }
 

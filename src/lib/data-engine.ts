@@ -329,6 +329,50 @@ export function findInconsistentValue(column: Column, rows: string[][], colIndex
   return null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Find & Replace                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface CellRef {
+  row: number;
+  col: number;
+}
+
+export interface FindOptions {
+  find: string;
+  /** Restrict to one column index; undefined = all columns. */
+  columnIndex?: number | undefined;
+  caseSensitive?: boolean | undefined;
+}
+
+/** Finds all cells containing `find` (substring), in reading order. */
+export function findCells(rows: string[][], opts: FindOptions): CellRef[] {
+  const needle = opts.caseSensitive ? opts.find : opts.find.toLowerCase();
+  if (needle === '') return [];
+  const out: CellRef[] = [];
+  const colFrom = Math.max(0, opts.columnIndex ?? 0);
+  const colTo = opts.columnIndex === undefined ? Number.POSITIVE_INFINITY : opts.columnIndex;
+  rows.forEach((row, ri) => {
+    const end = Math.min(row.length - 1, colTo);
+    for (let ci = colFrom; ci <= end; ci++) {
+      const v = row[ci] ?? '';
+      if ((opts.caseSensitive ? v : v.toLowerCase()).includes(needle)) out.push({ row: ri, col: ci });
+    }
+  });
+  return out;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Replaces every occurrence of `find` inside a single cell value. */
+export function replaceInCell(value: string, find: string, replace: string, caseSensitive: boolean): string {
+  if (find === '') return value;
+  if (caseSensitive) return value.split(find).join(replace);
+  return value.replace(new RegExp(escapeRegExp(find), 'gi'), replace);
+}
+
 /** Neutralise spreadsheet formula injection for text cells. */
 export function sanitizeForSpreadsheet(value: string): string {
   const s = String(value ?? '');

@@ -78,7 +78,9 @@ export function parseCsvText(
     return { rows, delimiter, warnings, errors };
   }
 
-  const width = Math.max(...rows.map((r) => r.length));
+  // NB: never Math.max(...rows) — spreading 250k+ rows overflows the call stack.
+  let width = 0;
+  for (const r of rows) if (r.length > width) width = r.length;
   if (width <= 1 && rows.length > 1) {
     warnings.push(
       'Only one column was found. If your file uses a different separator (such as “;”), pick it above.',
