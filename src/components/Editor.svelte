@@ -1564,9 +1564,9 @@
                       <span class="h-2 w-2 shrink-0 rounded-full {f.certain ? 'bg-warning' : 'border border-accent bg-transparent'}" aria-hidden="true"></span>
                       <span class="min-w-0 flex-1 text-muted">
                         {t(QUALITY_KIND_KEYS[f.kind])}
-                        <span class="font-medium text-fg">{fc(f.count)}</span>
+                        <span class="whitespace-nowrap font-medium text-fg">{fc(f.count)}</span>
                         {#if qualityReport && qualityReport.scannedRows > 0}
-                          <span class="text-xs text-faint">({fc(Math.round((f.count / qualityReport.scannedRows) * 100))}%)</span>
+                          <span class="whitespace-nowrap text-xs text-faint">({fc(Math.round((f.count / qualityReport.scannedRows) * 100))}%)</span>
                         {/if}
                       </span>
                       {#if act}

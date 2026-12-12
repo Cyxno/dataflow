@@ -892,6 +892,66 @@ test('freeze: through second column pins both; freeze persists across refresh', 
   expect(first2!.x).toBeLessThan(200);
 });
 
+test('quality: sample data shows findings, panel opens, column select works', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByTestId('quality-chip')).toBeVisible({ timeout: 10000 });
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('quality-panel')).toBeVisible();
+  await expect(page.getByTestId('quality-panel')).toContainText('Empty cells');
+  await expect(page.getByTestId('quality-panel')).toContainText('Duplicate values');
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('quality-panel')).toHaveCount(0);
+});
+
+test('quality: hidden column becomes visible when its finding is clicked', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: /Try the sample data/ }).click();
+  // hide Product via Columns panel
+  await page.getByTestId('columns-toggle').click();
+  await page.getByRole('button', { name: 'Hide Product' }).click();
+  await expect(page.getByText('Product', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByTestId('quality-toggle').click();
+  const panel = page.getByTestId('quality-panel');
+  await expect(panel).toBeVisible();
+  // Product column header button inside the panel (empty-cell findings exist for it)
+  await panel.locator('button', { hasText: 'Product' }).first().click();
+  await expect(page.getByText('Product', { exact: true }).first()).toBeVisible();
+});
+
+test('quality: padded cells deep-link to Transform trim preset and apply', async ({ page }) => {
+  const paddedPath = path.join(process.cwd(), 'tests/fixtures/quality-padded.csv');
+  fs.writeFileSync(paddedPath, 'Name,City\n"  Ada  "," Paris"\nBob,Lyon\n"  Bob",Nice\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(paddedPath);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('quality-toggle').click();
+  const panel = page.getByTestId('quality-panel');
+  await expect(panel).toContainText('Leading/trailing spaces');
+  await panel.getByRole('button', { name: /Fix in Transform/ }).first().click();
+  const transformPanel = page.getByRole('complementary', { name: 'Transformations' });
+  await expect(transformPanel).toBeVisible();
+  await expect(transformPanel).toContainText('Trim whitespace');
+  await expect(page.locator('[data-testid="data-table"] [title="  Ada  "]')).toHaveCount(1);
+  await page.getByTestId('transform-apply-all').click();
+  await page.getByRole('button', { name: 'Apply transformations' }).click();
+  await expect(page.locator('[data-testid="data-table"] [title="Ada"]')).toHaveCount(1);
+  await expect(page.locator('[data-testid="data-table"] [title="  Ada  "]')).toHaveCount(0);
+});
+
+test('quality: clean dataset reports no issues', async ({ page }) => {
+  const cleanPath = path.join(process.cwd(), 'tests/fixtures/quality-clean.csv');
+  fs.writeFileSync(cleanPath, 'Id,Name\n1,Ada\n2,Bob\n3,Cid\n');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(cleanPath);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('quality-panel')).toContainText('No issues found', { timeout: 10000 });
+  await expect(page.getByTestId('quality-chip')).toHaveCount(0);
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();
