@@ -200,6 +200,40 @@ test('large export shows memory warning and can be cancelled', async ({ page }) 
   await expect(page.getByText(/Export cancelled/)).toBeVisible();
 });
 
+test('legacy v1 project in IndexedDB migrates to a workbook and opens', async ({ page }) => {
+  await page.addInitScript(async () => {
+    const record = {
+      id: 'legacy-1',
+      name: 'legacy-people',
+      columns: [{ id: 'c1', label: 'Name', type: 'text', visible: true, width: 120 }],
+      rows: [['Ada'], ['Bob']],
+      updatedAt: Date.now(),
+      rowCount: 2,
+    };
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('sheetslicer', 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains('projects')) {
+          req.result.createObjectStore('projects', { keyPath: 'id' });
+        }
+      };
+      req.onsuccess = () => {
+        const tx = req.result.transaction('projects', 'readwrite');
+        tx.objectStore('projects').put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      };
+      req.onerror = () => reject(req.error);
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByText('legacy-people')).toBeVisible();
+  await page.getByRole('button', { name: /legacy-people/ }).first().click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Ada', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 rows · 1 columns')).toBeVisible();
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();

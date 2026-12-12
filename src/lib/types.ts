@@ -54,6 +54,48 @@ export interface ViewOptions {
   search: string;
 }
 
+/**
+ * One worksheet inside a Workbook. The `dataset` keeps the exact 0.2.x
+ * shape; worksheet identity is the stable `id` — never the name or the
+ * position — so renames/reorders cannot break references.
+ */
+export interface Worksheet {
+  id: string;
+  /** Excel-safe display name (≤31 chars, unique within the workbook). */
+  name: string;
+  dataset: Dataset;
+}
+
+/**
+ * A workbook: one or more worksheets plus the active sheet.
+ * CSV imports create a 1-sheet workbook; XLSX imports may create many
+ * (Phase B). The 0.2 single-dataset workflows operate on sheet 0.
+ */
+export interface Workbook {
+  id: string;
+  name: string;
+  sheets: Worksheet[];
+  activeSheetId: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/**
+ * Per-sheet editor view state, extracted from the Editor component in
+ * Phase A (0.3) so sheets can retain their own search/filter/sort and
+ * undo history independently. History snapshots are JSON strings of
+ * `{ columns, rows }`, exactly as the 0.2 Editor stored them.
+ */
+export interface SheetViewState {
+  search: string;
+  filters: ColumnFilter[];
+  sorts: SortSpec[];
+  /** Undo snapshot stack (per sheet — never shared across sheets). */
+  history: string[];
+  /** First visible row index in the current view (scroll restore). */
+  scrollRowIndex: number;
+}
+
 export interface DatasetStats {
   totalRows: number;
   totalColumns: number;

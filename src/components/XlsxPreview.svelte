@@ -8,7 +8,7 @@
     fileName: string;
     sheets: XlsxSheetInfo[];
     loadSheet: (target: string) => Promise<ParsedSheet>;
-    onOpen: (payload: { labels: string[]; dataRows: string[][] }) => void;
+    onOpen: (payload: { labels: string[]; dataRows: string[][]; sheetName: string }) => void;
     onBack: () => void;
   }
   let { fileName, sheets, loadSheet, onOpen, onBack }: Props = $props();
@@ -148,7 +148,7 @@
     <button
       class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
       disabled={!parsed || loading || dataRows.length === 0}
-      onclick={() => onOpen({ labels, dataRows })}
+      onclick={() => onOpen({ labels, dataRows, sheetName: sheets.find((s) => s.target === target)?.name ?? 'Sheet' })}
       data-testid="open-editor-xlsx"
     >
       Open in editor <ArrowRight size={16} />

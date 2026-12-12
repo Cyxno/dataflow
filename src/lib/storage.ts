@@ -1,32 +1,181 @@
 /**
- * Local persistence in IndexedDB: recently opened projects survive reloads.
- * Nothing ever leaves the device. Datasets larger than the cap are kept
- * only for the current session (with a note in the UI).
+ * Local persistence in IndexedDB — v2 (workbooks).
+ *
+ * v1 records (single-dataset "projects" from 0.1/0.2) are migrated on
+ * read: a v1 record becomes a 1-sheet workbook. The migration is a pure
+ * function (`storedRecordToWorkbook`) so it is unit-testable without a
+ * real IndexedDB. Nothing ever leaves the device.
+ *
+ * Persistence cap: a workbook whose total cell count (summed across
+ * sheets) exceeds PERSIST_CELL_CAP is kept only for the current
+ * session — same threshold as 0.2, now applied per workbook.
  */
-import type { Dataset } from './types.js';
+import type { Column, Workbook, Worksheet } from './types.js';
+import { uid } from './types.js';
+import { uniqueSheetName, workbookCellCount } from './workbook.js';
 
-export interface StoredProject {
+export interface StoredSheet {
   id: string;
   name: string;
-  columns: Dataset['columns'];
+  columns: Column[];
   rows: string[][];
-  updatedAt: number;
-  rowCount: number;
 }
 
-export interface RecentProject {
+export interface StoredWorkbook {
+  /** Schema version of the stored record. */
+  version: 2;
+  id: string;
+  name: string;
+  sheets: StoredSheet[];
+  activeSheetId: string;
+  createdAt: number;
+  updatedAt: number;
+  totalCells: number;
+}
+
+export interface RecentWorkbook {
   id: string;
   name: string;
   updatedAt: number;
-  rowCount: number;
+  totalRows: number;
+  sheetCount: number;
+  /** Column count of the first sheet (for the recents line). */
   columnCount: number;
 }
 
-/** Above this many cells we skip persisting the full dataset. */
+/** Above this many cells (per workbook) we skip persisting the data. */
 export const PERSIST_CELL_CAP = 250_000;
 
 const DB_NAME = 'sheetslicer';
 const STORE = 'projects';
+
+/* ------------------------------------------------------------------ */
+/* Pure conversion / migration (unit-tested)                           */
+/* ------------------------------------------------------------------ */
+
+function isColumnArray(v: unknown): v is Column[] {
+  return (
+    Array.isArray(v) &&
+    v.every(
+      (c) =>
+        c != null &&
+        typeof c === 'object' &&
+        typeof (c as Column).id === 'string' &&
+        typeof (c as Column).label === 'string' &&
+        typeof (c as Column).type === 'string',
+    )
+  );
+}
+
+function isRows(v: unknown): v is string[][] {
+  return Array.isArray(v) && v.every((r) => Array.isArray(r) && r.every((c) => typeof c === 'string'));
+}
+
+function toStoredSheet(id: string, name: string, columns: Column[], rows: string[][]): StoredSheet {
+  return { id, name, columns, rows };
+}
+
+/**
+ * Converts any stored record (v1 project or v2 workbook) into a v2
+ * StoredWorkbook, or null when the record is corrupt/unrecognised.
+ * Sheet names are re-sanitized and de-duplicated on migration so a
+ * hand-edited or legacy record can never produce an invalid workbook.
+ */
+export function storedRecordToWorkbook(record: unknown): StoredWorkbook | null {
+  if (record == null || typeof record !== 'object') return null;
+  const r = record as Record<string, unknown>;
+  const id = typeof r.id === 'string' ? r.id : '';
+  const name = typeof r.name === 'string' && r.name !== '' ? r.name : 'Untitled';
+  const updatedAt = typeof r.updatedAt === 'number' ? r.updatedAt : Date.now();
+  const createdAt = typeof r.createdAt === 'number' ? r.createdAt : updatedAt;
+  if (id === '') return null;
+
+  // --- v2: { version: 2, sheets: [...] }
+  if (r.version === 2 && Array.isArray(r.sheets)) {
+    const sheets: StoredSheet[] = [];
+    const usedNames: { id: string; name: string }[] = [];
+    for (const raw of r.sheets) {
+      if (raw == null || typeof raw !== 'object') continue;
+      const s = raw as Record<string, unknown>;
+      if (!isColumnArray(s.columns) || !isRows(s.rows)) continue;
+      const sheetId = typeof s.id === 'string' && s.id !== '' ? s.id : uid();
+      const sheetName = uniqueSheetName(
+        typeof s.name === 'string' ? s.name : 'Sheet',
+        usedNames,
+      );
+      usedNames.push({ id: sheetId, name: sheetName });
+      sheets.push(toStoredSheet(sheetId, sheetName, s.columns, s.rows));
+    }
+    if (sheets.length === 0) return null;
+    const activeSheetId =
+      typeof r.activeSheetId === 'string' && sheets.some((s) => s.id === r.activeSheetId)
+        ? r.activeSheetId
+        : sheets[0]!.id;
+    const totalCells = sheets.reduce((sum, s) => sum + s.rows.length * Math.max(1, s.columns.length), 0);
+    return { version: 2, id, name, sheets, activeSheetId, createdAt, updatedAt, totalCells };
+  }
+
+  // --- v1: { id, name, columns, rows, updatedAt, rowCount } (0.1/0.2 project)
+  if (isColumnArray(r.columns) && isRows(r.rows)) {
+    const sheetId = `${id}-sheet`;
+    const sheetName = uniqueSheetName(name, []);
+    const totalCells = r.rows.length * Math.max(1, r.columns.length);
+    return {
+      version: 2,
+      id,
+      name,
+      sheets: [toStoredSheet(sheetId, sheetName, r.columns, r.rows)],
+      activeSheetId: sheetId,
+      createdAt,
+      updatedAt,
+      totalCells,
+    };
+  }
+
+  return null;
+}
+
+/** Converts a Workbook to the stored v2 record shape (strips nothing else — view state is never stored). */
+export function workbookToStored(workbook: Workbook): StoredWorkbook {
+  return {
+    version: 2,
+    id: workbook.id,
+    name: workbook.name,
+    sheets: workbook.sheets.map((s) =>
+      toStoredSheet(s.id, s.name, s.dataset.columns, s.dataset.rows),
+    ),
+    activeSheetId: workbook.activeSheetId,
+    createdAt: workbook.createdAt,
+    updatedAt: Date.now(),
+    totalCells: workbookCellCount(workbook),
+  };
+}
+
+/** Converts a stored record (any version) into a live Workbook. */
+export function storedToWorkbook(stored: StoredWorkbook): Workbook {
+  const sheets: Worksheet[] = stored.sheets.map((s) => ({
+    id: s.id,
+    name: s.name,
+    dataset: { id: s.id, name: stored.name, columns: s.columns, rows: s.rows },
+  }));
+  return {
+    id: stored.id,
+    name: stored.name,
+    sheets,
+    activeSheetId: stored.activeSheetId,
+    createdAt: stored.createdAt,
+    updatedAt: stored.updatedAt,
+  };
+}
+
+/** True when the workbook is small enough to persist (per-workbook cap). */
+export function shouldPersistWorkbook(workbook: Workbook): boolean {
+  return workbookCellCount(workbook) <= PERSIST_CELL_CAP;
+}
+
+/* ------------------------------------------------------------------ */
+/* IndexedDB access                                                    */
+/* ------------------------------------------------------------------ */
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -53,35 +202,30 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
   );
 }
 
-export async function saveProject(dataset: Dataset): Promise<boolean> {
-  const cells = dataset.rows.length * Math.max(1, dataset.columns.length);
-  if (cells > PERSIST_CELL_CAP) return false;
+/** Persists a workbook. Returns false when over the cell cap or storage is unavailable. */
+export async function saveWorkbook(workbook: Workbook): Promise<boolean> {
+  if (!shouldPersistWorkbook(workbook)) return false;
   try {
-    const record: StoredProject = {
-      id: dataset.id,
-      name: dataset.name,
-      columns: dataset.columns,
-      rows: dataset.rows,
-      updatedAt: Date.now(),
-      rowCount: dataset.rows.length,
-    };
-    await tx('readwrite', (s) => s.put(record) as IDBRequest<string>);
+    await tx('readwrite', (s) => s.put(workbookToStored(workbook)) as IDBRequest<string>);
     return true;
   } catch {
     return false;
   }
 }
 
-export async function listProjects(): Promise<RecentProject[]> {
+export async function listWorkbooks(): Promise<RecentWorkbook[]> {
   try {
-    const all = await tx<StoredProject[]>('readonly', (s) => s.getAll() as IDBRequest<StoredProject[]>);
+    const all = await tx<unknown[]>('readonly', (s) => s.getAll() as IDBRequest<unknown[]>);
     return all
-      .map((p) => ({
-        id: p.id,
-        name: p.name,
-        updatedAt: p.updatedAt,
-        rowCount: p.rowCount,
-        columnCount: p.columns.length,
+      .map((rec) => storedRecordToWorkbook(rec))
+      .filter((rec): rec is StoredWorkbook => rec !== null)
+      .map((rec) => ({
+        id: rec.id,
+        name: rec.name,
+        updatedAt: rec.updatedAt,
+        totalRows: rec.sheets.reduce((sum, s) => sum + s.rows.length, 0),
+        sheetCount: rec.sheets.length,
+        columnCount: rec.sheets[0]?.columns.length ?? 0,
       }))
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, 12);
@@ -90,20 +234,17 @@ export async function listProjects(): Promise<RecentProject[]> {
   }
 }
 
-export async function loadProject(id: string): Promise<Dataset | null> {
+export async function loadWorkbook(id: string): Promise<Workbook | null> {
   try {
-    const p = await tx<StoredProject | undefined>(
-      'readonly',
-      (s) => s.get(id) as IDBRequest<StoredProject | undefined>,
-    );
-    if (!p) return null;
-    return { id: p.id, name: p.name, columns: p.columns, rows: p.rows };
+    const rec = await tx<unknown>('readonly', (s) => s.get(id) as IDBRequest<unknown>);
+    const stored = storedRecordToWorkbook(rec);
+    return stored ? storedToWorkbook(stored) : null;
   } catch {
     return null;
   }
 }
 
-export async function deleteProject(id: string): Promise<void> {
+export async function deleteWorkbook(id: string): Promise<void> {
   try {
     await tx('readwrite', (s) => s.delete(id));
   } catch {

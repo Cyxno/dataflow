@@ -14,24 +14,49 @@
   } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
   import { SAMPLE_CSV } from './lib/sample';
-  import type { Column, Dataset } from './lib/types';
+  import type { Column, Dataset, SheetViewState, Workbook } from './lib/types';
   import { uid } from './lib/types';
   import {
-    deleteProject,
-    listProjects,
-    loadProject,
-    saveProject,
+    activeSheet,
+    createSheetViewState,
+    replaceSheetDataset,
+    workbookCellCount,
+    workbookFromDataset,
+  } from './lib/workbook';
+  import {
+    deleteWorkbook,
+    listWorkbooks,
+    loadWorkbook,
+    saveWorkbook,
     PERSIST_CELL_CAP,
-    type RecentProject,
+    type RecentWorkbook,
   } from './lib/storage';
 
   type View = 'home' | 'preview' | 'xlsx-preview' | 'editor';
 
   let view = $state<View>('home');
-  let dataset = $state<Dataset | null>(null);
+  let workbook = $state<Workbook | null>(null);
+  /** Per-sheet editor view state (search/filters/sorts/undo history), keyed by sheet id. */
+  let viewStates = $state<Record<string, SheetViewState>>({});
   let pendingFile = $state<{ name: string; text: string } | null>(null);
   let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
-  let recents = $state<RecentProject[]>([]);
+  let recents = $state<RecentWorkbook[]>([]);
+
+  const currentSheet = $derived(workbook ? activeSheet(workbook) : undefined);
+  const currentViewState = $derived(
+    workbook && currentSheet ? (viewStates[currentSheet.id] ?? createSheetViewState()) : undefined,
+  );
+
+  function ensureViewState(sheetId: string): SheetViewState {
+    viewStates[sheetId] ??= createSheetViewState();
+    return viewStates[sheetId];
+  }
+
+  function openWorkbook(wb: Workbook) {
+    workbook = wb;
+    for (const sheet of wb.sheets) ensureViewState(sheet.id);
+    view = 'editor';
+  }
   let theme = $state<'light' | 'dark'>(
     (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'light',
   );
@@ -56,13 +81,14 @@
   }
 
   async function refreshRecents() {
-    recents = await listProjects();
+    recents = await listWorkbooks();
   }
   onMount(refreshRecents);
 
-  async function persist(ds: Dataset) {
-    const cells = ds.rows.length * Math.max(1, ds.columns.length);
-    const saved = await saveProject(ds);
+  async function persistWorkbook() {
+    if (!workbook) return;
+    const cells = workbookCellCount(workbook);
+    const saved = await saveWorkbook(workbook);
     if (!saved && cells > PERSIST_CELL_CAP && !warnedLarge) {
       warnedLarge = true;
       notify(
@@ -135,11 +161,15 @@
     }
   }
 
-  function openFromRows(name: string, payload: { labels: string[]; dataRows: string[][] }) {
-    dataset = buildDataset(payload.labels, payload.dataRows, name);
-    view = 'editor';
-    void persist(dataset);
-    notify(`Opened ${name} — ${dataset.rows.length.toLocaleString()} rows ready to tidy.`);
+  function openFromRows(
+    name: string,
+    payload: { labels: string[]; dataRows: string[][] },
+    sheetName?: string,
+  ) {
+    const ds = buildDataset(payload.labels, payload.dataRows, name);
+    openWorkbook(workbookFromDataset(name, ds, sheetName));
+    void persistWorkbook();
+    notify(`Opened ${name} — ${ds.rows.length.toLocaleString()} rows ready to tidy.`);
   }
 
   function openFromPreview(payload: { labels: string[]; dataRows: string[][] }) {
@@ -147,9 +177,9 @@
     openFromRows(pendingFile.name, payload);
   }
 
-  function openFromXlsxPreview(payload: { labels: string[]; dataRows: string[][] }) {
+  function openFromXlsxPreview(payload: { labels: string[]; dataRows: string[][]; sheetName: string }) {
     if (!pendingXlsx) return;
-    openFromRows(pendingXlsx.name, payload);
+    openFromRows(pendingXlsx.name, payload, payload.sheetName);
   }
 
   async function loadXlsxSheet(target: string) {
@@ -162,33 +192,32 @@
   function openSample() {
     const parsed = parseCsvText(SAMPLE_CSV);
     const { labels, dataRows } = splitHeader(parsed.rows, true);
-    dataset = buildDataset(labels, dataRows, 'Sample orders');
-    view = 'editor';
-    void persist(dataset);
+    const ds = buildDataset(labels, dataRows, 'Sample orders');
+    openWorkbook(workbookFromDataset('Sample orders', ds));
+    void persistWorkbook();
     notify('Sample data loaded — try sorting by Price or removing the duplicate row.');
   }
 
   async function openRecent(id: string) {
-    const ds = await loadProject(id);
-    if (!ds) {
+    const wb = await loadWorkbook(id);
+    if (!wb) {
       notify('That file is no longer available on this device.', 'error');
       void refreshRecents();
       return;
     }
-    dataset = ds;
-    view = 'editor';
+    openWorkbook(wb);
   }
 
   async function removeRecent(id: string) {
-    await deleteProject(id);
+    await deleteWorkbook(id);
     void refreshRecents();
     notify('Removed from recently opened on this device.', 'info');
   }
 
   function backHome() {
-    if (dataset) void persist(dataset);
+    if (workbook) void persistWorkbook();
     view = 'home';
-    dataset = null;
+    workbook = null;
     pendingFile = null;
     pendingXlsx = null;
     void refreshRecents();
@@ -249,8 +278,17 @@
           onBack={backHome}
         />
       </div>
-    {:else if view === 'editor' && dataset}
-      <Editor bind:dataset onClose={backHome} onPersist={persist} {notify} />
+    {:else if view === 'editor' && workbook && currentSheet && currentViewState}
+      <Editor
+        dataset={currentSheet.dataset}
+        viewState={currentViewState}
+        onDatasetChange={(ds) => {
+          if (workbook && currentSheet) workbook = replaceSheetDataset(workbook, currentSheet.id, ds);
+        }}
+        onClose={backHome}
+        onDidChange={persistWorkbook}
+        {notify}
+      />
     {/if}
   </main>
 </div>

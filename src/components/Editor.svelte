@@ -1,5 +1,6 @@
 <script lang="ts">
   import { get } from 'svelte/store';
+  import { untrack } from 'svelte';
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import {
     ArrowDown,
@@ -32,6 +33,7 @@
     DataType,
     Dataset,
     FilterOp,
+    SheetViewState,
     SortSpec,
   } from '../lib/types';
   import { DATA_TYPE_LABELS, uid } from '../lib/types';
@@ -75,19 +77,35 @@
 
   interface Props {
     dataset: Dataset;
+    /** Per-sheet view state owned by the parent (survives sheet switches). */
+    viewState: SheetViewState;
+    onDatasetChange: (ds: Dataset) => void;
     onClose: () => void;
-    onPersist: (ds: Dataset) => void;
+    onDidChange: () => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset = $bindable(), onClose, onPersist, notify }: Props = $props();
+  let { dataset, viewState, onDatasetChange, onClose, onDidChange, notify }: Props = $props();
+
+  /** All dataset mutations go through here so the parent workbook stays in sync. */
+  function setDataset(ds: Dataset) {
+    onDatasetChange(ds);
+  }
 
   const ROW_HEIGHT = 38;
   const ROW_NUM_WIDTH = 52;
 
-  /* ---------------- view state ---------------- */
-  let search = $state('');
-  let filters = $state<ColumnFilter[]>([]);
-  let sorts = $state<SortSpec[]>([]);
+  /* ---------------- view state (mirrors the parent-owned SheetViewState) ---------------- */
+  let search = $state(viewState.search);
+  let filters = $state<ColumnFilter[]>(viewState.filters);
+  let sorts = $state<SortSpec[]>(viewState.sorts);
+  // Keep the parent's per-sheet state current on every change (undo history included).
+  $effect(() => {
+    viewState.search = search;
+    viewState.filters = filters;
+    viewState.sorts = sorts;
+    viewState.history = history;
+    viewState.scrollRowIndex = scrollRowIndex;
+  });
   let showFilters = $state(false);
   let showColumns = $state(false);
   let showFindReplace = $state(false);
@@ -199,15 +217,27 @@
   const virtualItems = $derived($virtualizer.getVirtualItems());
   const virtualTotal = $derived($virtualizer.getTotalSize());
 
-  /* ---------------- persistence (debounced) ---------------- */
+  /* ---------------- persistence (debounced; parent owns the workbook) ---------------- */
   $effect(() => {
-    const ds = dataset;
-    const t = setTimeout(() => onPersist(ds), 700);
+    void dataset;
+    const t = setTimeout(() => onDidChange(), 700);
     return () => clearTimeout(t);
   });
 
-  /* ---------------- undo ---------------- */
-  let history = $state<string[]>([]);
+  /* ---------------- per-sheet scroll position ---------------- */
+  let scrollRowIndex = $state(viewState.scrollRowIndex);
+  $effect(() => {
+    const first = virtualItems[0]?.index;
+    if (first !== undefined && first !== scrollRowIndex) scrollRowIndex = first;
+  });
+  // Restore scroll position once, when this sheet mounts with a saved position.
+  $effect(() => {
+    const target = untrack(() => scrollRowIndex);
+    if (target > 0) get(virtualizer).scrollToIndex(target, { align: 'start' });
+  });
+
+  /* ---------------- undo (per-sheet history lives in viewState) ---------------- */
+  let history = $state<string[]>(viewState.history);
   function snapshot(): string {
     return JSON.stringify({ columns: dataset.columns, rows: dataset.rows });
   }
@@ -219,7 +249,7 @@
     if (!last) return;
     const parsed = JSON.parse(last) as { columns: Column[]; rows: string[][] };
     history = history.slice(0, -1);
-    dataset = { ...dataset, columns: parsed.columns, rows: parsed.rows };
+    setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
     notify('Undone. Last change reverted.');
   }
   $effect(() => {
@@ -235,7 +265,7 @@
 
   /* ---------------- column operations ---------------- */
   function setColumns(columns: Column[], rows: string[][] = dataset.rows) {
-    dataset = { ...dataset, columns, rows };
+    setDataset({ ...dataset, columns, rows });
   }
 
   function renameColumn(id: string, label: string) {
@@ -304,10 +334,10 @@
     const startW = col.width;
     const onMove = (ev: MouseEvent) => {
       const w = Math.min(520, Math.max(72, startW + (ev.clientX - startX)));
-      dataset = {
+      setDataset({
         ...dataset,
         columns: dataset.columns.map((c) => (c.id === colId ? { ...c, width: w } : c)),
-      };
+      });
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -390,7 +420,7 @@
     const r = [...(rows[row] ?? [])];
     r[col] = value;
     rows[row] = r;
-    dataset = { ...dataset, rows };
+    setDataset({ ...dataset, rows });
   }
 
   /* ---------------- cleaning ---------------- */
@@ -447,7 +477,7 @@
       action: () => {
         pushHistory();
         const next = applyCleanOps(ops);
-        dataset = { ...dataset, columns: next.columns, rows: next.rows };
+        setDataset({ ...dataset, columns: next.columns, rows: next.rows });
         const ids = new Set(next.columns.map((c) => c.id));
         filters = filters.filter((f) => ids.has(f.columnId));
         sorts = sorts.filter((s) => ids.has(s.columnId));
@@ -489,7 +519,7 @@
     const r = [...(rows[ref.row] ?? [])];
     r[ref.col] = next;
     rows[ref.row] = r;
-    dataset = { ...dataset, rows };
+    setDataset({ ...dataset, rows });
   }
 
   function replaceAllCells(
@@ -513,7 +543,7 @@
       for (const ci of cols) r[ci] = replaceInCell(r[ci] ?? '', find, replace, caseSensitive);
       rows[ri] = r;
     }
-    dataset = { ...dataset, rows };
+    setDataset({ ...dataset, rows });
     notify(`Replaced "${find}" in ${formatCount(matches.length)} cells. Use Undo (Ctrl+Z) to revert.`);
     return matches.length;
   }

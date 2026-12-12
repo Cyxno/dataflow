@@ -11,11 +11,11 @@
     Wand2,
     FileDown,
   } from 'lucide-svelte';
-  import type { RecentProject } from '../lib/storage';
+  import type { RecentWorkbook } from '../lib/storage';
   import { formatCount } from '../lib/format';
 
   interface Props {
-    recents: RecentProject[];
+    recents: RecentWorkbook[];
     onFile: (file: File) => void;
     onSample: () => void;
     onOpenRecent: (id: string) => void;
@@ -131,7 +131,7 @@
               <span class="min-w-0">
                 <span class="block truncate text-sm font-medium text-fg">{r.name}</span>
                 <span class="block text-xs text-faint">
-                  {formatCount(r.rowCount)} rows · {r.columnCount} columns · {timeAgo(r.updatedAt)}
+                  {formatCount(r.totalRows)} rows · {r.columnCount} columns{#if r.sheetCount > 1} · {r.sheetCount} sheets{/if} · {timeAgo(r.updatedAt)}
                 </span>
               </span>
             </button>
