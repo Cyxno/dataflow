@@ -5,6 +5,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.1] — 2026-12-12
+
+Stabilization pass: production audit, real Docker build validation on
+Unraid, real-world dataset validation (Dutch/European CSVs, formula-like
+values, 50k-row and 260k-cell files) and a performance audit.
+
+### Fixed
+- Cell editor and column-rename inputs now receive focus (with text
+  selected) when opened. Previously keyboard input went to the page,
+  so edits typed right after double-clicking a cell were lost.
+
+### Added
+- Real-world regression tests (`src/lib/realworld.test.ts`) covering
+  Dutch semicolon CSVs, European decimals, EUR currency, ambiguous
+  day-first dates, quoted delimiters, Unicode, formula-injection
+  exports (verified by reopening XLSX files), and large datasets.
+- End-to-end test for inline cell editing focus/commit.
+
 ## [0.1.0] — 2026-12-12
 
 First MVP.

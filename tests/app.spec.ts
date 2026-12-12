@@ -97,6 +97,21 @@ test('large file (5,000 rows) renders via virtualization and scrolls', async ({ 
   await expect(page.getByText('Row number 5000', { exact: true })).toBeVisible();
 });
 
+test('double-click cell editing focuses the input and commits on Enter', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  // Name column contains "Ada"; double-click the first Ada cell to edit it.
+  await page.getByText('Ada', { exact: true }).first().dblclick();
+  const input = page.locator('.cell-input');
+  await expect(input).toBeVisible();
+  await expect(input).toBeFocused();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Zed');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Zed', { exact: true })).toBeVisible();
+});
+
 test('theme toggle switches to dark mode', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: /dark theme/i }).click();

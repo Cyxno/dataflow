@@ -475,6 +475,12 @@
     filters = [];
     sorts = [];
   }
+
+  /** Focus an input as soon as it mounts and select its text (cell/rename editing). */
+  function focusAndSelect(node: HTMLInputElement) {
+    node.focus();
+    node.select();
+  }
 </script>
 
 <div class="flex h-full flex-col">
@@ -680,6 +686,7 @@
                   {#if renamingId === col.id}
                     <input
                       class="w-full bg-surface px-2 py-2 text-sm font-semibold text-fg outline-2 outline-accent"
+                      use:focusAndSelect
                       bind:value={renameValue}
                       onblur={() => { renameColumn(col.id, renameValue); renamingId = null; }}
                       onkeydown={(e) => {
@@ -746,6 +753,7 @@
                       {#if isEditing && editing}
                         <input
                           class="cell-input"
+                          use:focusAndSelect
                           bind:value={editing.value}
                           onblur={commitEdit}
                           onkeydown={(e) => {
