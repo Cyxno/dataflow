@@ -64,7 +64,7 @@
   let workbook = $state<Workbook | null>(null);
   /** Per-sheet editor view state (search/filters/sorts/undo history), keyed by sheet id. */
   let viewStates = $state<Record<string, SheetViewState>>({});
-  let pendingFile = $state<{ name: string; text: string } | null>(null);
+  let pendingFile = $state<{ name: string; text: string; bytes: ArrayBuffer } | null>(null);
   let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
   let recents = $state<RecentWorkbook[]>([]);
 
@@ -239,8 +239,9 @@
         pendingXlsx = { name: file.name.replace(/\.(xlsx|xlsm)$/i, ''), data, sheets };
         view = 'xlsx-preview';
       } else {
-        const text = await file.text();
-        pendingFile = { name: file.name.replace(/\.csv$/i, ''), text };
+        const bytes = await file.arrayBuffer();
+        const text = new TextDecoder().decode(bytes);
+        pendingFile = { name: file.name.replace(/\.csv$/i, ''), text, bytes };
         view = 'preview';
       }
     } catch (err) {
@@ -651,6 +652,7 @@
         <ImportPreview
           fileName={pendingFile.name}
           text={pendingFile.text}
+          bytes={pendingFile.bytes}
           onOpen={openFromPreview}
           onBack={backHome}
         />

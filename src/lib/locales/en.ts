@@ -673,6 +673,26 @@ export const en = {
   'quality.actionDedupe': 'Remove duplicates…',
   'quality.actionReviewType': 'Review type…',
   'quality.actionLowercase': 'Make lowercase…',
+
+  'importprof.title': 'Import profile',
+  'importprof.auto': 'Auto-detect (no profile)',
+  'importprof.saveAs': 'Save current settings as profile',
+  'importprof.namePh': 'Profile name',
+  'importprof.duplicate': 'Duplicate profile',
+  'importprof.delete': 'Delete profile',
+  'importprof.deleteTitle': 'Delete import profile?',
+  'importprof.deleteMsg': 'Profile “{name}” will be deleted. This cannot be undone.',
+  'importprof.modified': 'Modified',
+  'importprof.decimal': 'Decimal separator',
+  'importprof.thousands': 'Thousands separator',
+  'importprof.thousandsNone': 'None',
+  'importprof.dateFormat': 'Date format',
+  'importprof.dateAuto': 'Auto (heuristic)',
+  'importprof.encoding': 'Encoding',
+  'importprof.custom': 'Custom…',
+  'importprof.invalidDelimiter': 'Enter exactly one character as the custom separator.',
+  'importprof.nameRequired': 'Give the profile a name first.',
+  'importprof.saved': 'Profile saved.',
 } as const;
 
 export type TranslationKey = keyof typeof en;
