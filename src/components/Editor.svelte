@@ -246,11 +246,10 @@
   const virtualItems = $derived($virtualizer.getVirtualItems());
   const virtualTotal = $derived($virtualizer.getTotalSize());
 
-  /* ---------------- persistence (debounced; parent owns the workbook) ---------------- */
+  /* ---------------- persistence signal (debounce + status live in App) ---------------- */
   $effect(() => {
     void dataset;
-    const t = setTimeout(() => onDidChange(), 700);
-    return () => clearTimeout(t);
+    onDidChange();
   });
 
   /* ---------------- per-sheet scroll position ---------------- */

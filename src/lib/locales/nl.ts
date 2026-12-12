@@ -608,4 +608,11 @@ export const nl: TranslationDict = {
   'shortcuts.help': 'Dit overzicht',
   'shortcuts.openAria': 'Sneltoetsen tonen',
   'shortcuts.note': 'Sneltoetsen werken buiten tekstvelden. Ctrl op Windows/Linux, Cmd (⌘) op macOS.',
+
+  'save.saved': 'Opgeslagen',
+  'save.savedAt': 'Opgeslagen {time}',
+  'save.dirty': 'Niet-opgeslagen wijzigingen',
+  'save.saving': 'Opslaan…',
+  'save.failed': 'Opslaan mislukt — opnieuw',
+  'save.sessionOnly': 'Alleen deze sessie (groot bestand)',
 };

@@ -41,4 +41,11 @@ export const de: Partial<TranslationDict> = {
   'shortcuts.help': 'Diese Übersicht',
   'shortcuts.openAria': 'Tastaturkürzel anzeigen',
   'shortcuts.note': 'Kürzel funktionieren außerhalb von Textfeldern. Ctrl unter Windows/Linux, Cmd (⌘) unter macOS.',
+
+  'save.saved': 'Gespeichert',
+  'save.savedAt': 'Gespeichert {time}',
+  'save.dirty': 'Nicht gespeicherte Änderungen',
+  'save.saving': 'Speichern…',
+  'save.failed': 'Speichern fehlgeschlagen — erneut',
+  'save.sessionOnly': 'Nur diese Sitzung (große Datei)',
 };

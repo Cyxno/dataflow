@@ -41,4 +41,11 @@ export const fr: Partial<TranslationDict> = {
   'shortcuts.help': 'Cet aperçu',
   'shortcuts.openAria': 'Afficher les raccourcis clavier',
   'shortcuts.note': 'Les raccourcis fonctionnent hors des champs de texte. Ctrl sous Windows/Linux, Cmd (⌘) sous macOS.',
+
+  'save.saved': 'Enregistré',
+  'save.savedAt': 'Enregistré à {time}',
+  'save.dirty': 'Modifications non enregistrées',
+  'save.saving': 'Enregistrement…',
+  'save.failed': 'Échec de l’enregistrement — réessayer',
+  'save.sessionOnly': 'Session uniquement (gros fichier)',
 };

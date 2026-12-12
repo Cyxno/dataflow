@@ -631,6 +631,13 @@ export const en = {
   'shortcuts.help': 'This overview',
   'shortcuts.openAria': 'Show keyboard shortcuts',
   'shortcuts.note': 'Shortcuts work outside text fields. Ctrl on Windows/Linux, Cmd (⌘) on macOS.',
+
+  'save.saved': 'Saved',
+  'save.savedAt': 'Saved {time}',
+  'save.dirty': 'Unsaved changes',
+  'save.saving': 'Saving…',
+  'save.failed': 'Save failed — retry',
+  'save.sessionOnly': 'Session only (large file)',
 } as const;
 
 export type TranslationKey = keyof typeof en;

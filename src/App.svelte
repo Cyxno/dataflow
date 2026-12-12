@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { getLocale, getLocaleTag, setLocale, t } from './lib/i18n.svelte';
   import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
-  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info, Keyboard } from 'lucide-svelte';
+  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2 } from 'lucide-svelte';
   import Home from './components/Home.svelte';
   import ImportPreview from './components/ImportPreview.svelte';
   import XlsxPreview from './components/XlsxPreview.svelte';
@@ -21,6 +21,13 @@
   } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
   import { formatCount } from './lib/format';
+  import {
+    beginSave,
+    completeSave,
+    createSaveState,
+    markDirty,
+    type SaveState,
+  } from './lib/save-status';
   import { SAMPLE_CSV } from './lib/sample';
   import type { Column, Dataset, SheetViewState, Workbook } from './lib/types';
   import { uid } from './lib/types';
@@ -71,6 +78,8 @@
   }
 
   function openWorkbook(wb: Workbook) {
+    clearTimeout(saveTimer);
+    saveState = createSaveState(saveState.requestSeq);
     workbook = wb;
     for (const sheet of wb.sheets) ensureViewState(sheet.id);
     view = 'editor';
@@ -131,15 +140,43 @@
   }
   onMount(refreshRecents);
 
-  async function persistWorkbook() {
+  // Autosave status (Phase C): dirty -> saving -> saved/error, race-guarded by sequence.
+  let saveState = $state<SaveState>(createSaveState());
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Signals a workbook change: mark dirty and debounce the actual save. */
+  function scheduleSave() {
     if (!workbook) return;
-    const cells = workbookCellCount(workbook);
-    const saved = await saveWorkbook(workbook);
-    if (!saved && cells > PERSIST_CELL_CAP && !warnedLarge) {
-      warnedLarge = true;
-      notify(t('app.toastLargeNotPersisted'), 'info');
+    saveState = markDirty(saveState);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => void runSave(), 700);
+  }
+
+  /** Immediate save attempt (open/switch/close paths + retry affordance). */
+  async function runSave() {
+    if (!workbook) return;
+    const wb = workbook;
+    const begun = beginSave(saveState);
+    saveState = begun.state;
+    const cells = workbookCellCount(wb);
+    if (cells > PERSIST_CELL_CAP) {
+      saveState = completeSave(saveState, begun.seq, 'skipped', Date.now());
+      if (!warnedLarge) {
+        warnedLarge = true;
+        notify(t('app.toastLargeNotPersisted'), 'info');
+      }
+      return;
     }
+    const saved = await saveWorkbook(wb);
+    // A workbook switch during the write discards this completion entirely.
+    if (workbook?.id !== wb.id) return;
+    saveState = completeSave(saveState, begun.seq, saved ? 'saved' : 'error', Date.now());
     if (saved) void refreshRecents();
+  }
+
+  function persistWorkbook() {
+    clearTimeout(saveTimer);
+    void runSave();
   }
 
   function buildDataset(labels: string[], dataRows: string[][], name: string): Dataset {
@@ -537,6 +574,35 @@
       >
         <Keyboard size={16} />
       </button>
+      {#if saveState.status === 'saved'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="saved">
+          <Check size={13} class="text-success" />
+          {saveState.lastSavedAt
+            ? t('save.savedAt', { time: new Date(saveState.lastSavedAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }) })
+            : t('save.saved')}
+        </span>
+      {:else if saveState.status === 'dirty'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="dirty">
+          <CircleDashed size={13} /> {t('save.dirty')}
+        </span>
+      {:else if saveState.status === 'saving'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="saving">
+          <Loader2 size={13} class="animate-spin" /> {t('save.saving')}
+        </span>
+      {:else if saveState.status === 'session'}
+        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="session">
+          <CircleDashed size={13} /> {t('save.sessionOnly')}
+        </span>
+      {:else}
+        <button
+          class="hidden items-center gap-1 rounded-md px-1 text-xs font-medium text-danger hover:bg-dangersoft sm:inline-flex"
+          onclick={persistWorkbook}
+          data-testid="save-status-error"
+          title={t('save.failed')}
+        >
+          <AlertCircle size={13} /> {t('save.failed')}
+        </button>
+      {/if}
       <select
         value={getLocale()}
         onchange={(e) => setLocale((e.currentTarget as HTMLSelectElement).value as Locale)}
@@ -637,7 +703,7 @@
                 if (wb && sheet) workbook = replaceSheetDataset(wb, sheet.id, ds);
               }}
               onClose={backHome}
-              onDidChange={persistWorkbook}
+              onDidChange={scheduleSave}
               {notify}
             />
           {/key}
