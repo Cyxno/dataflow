@@ -359,7 +359,7 @@ export const nl: TranslationDict = {
   'editor.resizeTitle': 'Sleep om de breedte aan te passen',
   'editor.renameAria': 'Kolom hernoemen',
   'editor.editCellAria': '{label} bewerken',
-  'editor.shownCount': '{count} getoond',
+  'editor.shownCount': 'getoond',
   'editor.emptyCells': { one: '{count} lege cel', other: '{count} lege cellen' },
   'editor.duplicateRows': { one: '{count} dubbele rij', other: '{count} dubbele rijen' },
   'editor.emptyRows': { one: '{count} lege rij', other: '{count} lege rijen' },

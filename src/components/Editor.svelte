@@ -37,7 +37,9 @@
     SheetViewState,
     SortSpec,
   } from '../lib/types';
-  import { DATA_TYPE_LABELS, uid } from '../lib/types';
+  import { uid } from '../lib/types';
+  import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
+  import type { TranslationKey } from '../lib/locales/en.js';
   import {
     applyView,
     computeStats,
@@ -81,6 +83,7 @@
     type XlsxProgress,
   } from '../lib/excel';
   import { formatCell, formatCount } from '../lib/format';
+  const fc = (n: number) => formatCount(n, getLocaleTag());
   import Dialog from './Dialog.svelte';
   import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
   import FindReplace from './FindReplace.svelte';
@@ -149,6 +152,7 @@
     title: string;
     message: string;
     confirmLabel: string;
+    danger?: boolean;
     action: () => void;
   } | null>(null);
 
@@ -282,7 +286,7 @@
     const parsed = JSON.parse(last) as { columns: Column[]; rows: string[][] };
     history = history.slice(0, -1);
     setDataset({ ...dataset, columns: parsed.columns, rows: parsed.rows });
-    notify('Undone. Last change reverted.');
+    notify(t('editor.toastUndone'));
   }
   $effect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -398,19 +402,7 @@
   }
 
   /* ---------------- filtering ---------------- */
-  const OP_LABELS: Record<FilterOp, string> = {
-    contains: 'contains',
-    equals: 'is exactly',
-    notContains: 'does not contain',
-    gt: 'greater than',
-    gte: 'at least',
-    lt: 'less than',
-    lte: 'at most',
-    before: 'before',
-    after: 'after',
-    empty: 'is empty',
-    notEmpty: 'is not empty',
-  };
+  const opLabel = (op: FilterOp): string => t(`ops.${op}` as TranslationKey);
   function opsForType(type: DataType): FilterOp[] {
     if (type === 'number' || type === 'currency')
       return ['contains', 'equals', 'gt', 'gte', 'lt', 'lte', 'empty', 'notEmpty'];
@@ -469,19 +461,19 @@
    */
   function requestApplySteps(steps: TransformStep[], title: string, confirmLabel: string) {
     cleanOpen = false;
-    const preview = applyTransformSequence(dataset, steps);
+    const preview = applyTransformSequence(dataset, steps, getLocale());
     const lines = preview.results
       .map(
         (r, i) =>
-          `${i + 1}. ${describeTransform(r.step, dataset)}${r.error ? ` — skipped: ${r.error}` : ` (${formatCount(r.affected)} changed)`}. `,
+          `${i + 1}. ${describeTransform(r.step, dataset, getLocale())}${r.error ? ` — skipped: ${r.error}` : ` (${fc(r.affected)} changed)`}. `,
       )
       .join(' ');
     const errorCount = preview.results.filter((r) => r.error).length;
     confirm = {
       title,
       message:
-        `This will: ${lines}You can undo this afterwards (Ctrl+Z).` +
-        (errorCount > 0 ? ` ${errorCount} step${errorCount === 1 ? '' : 's'} will be skipped (see above).` : ''),
+        t('editor.applyStepsIntro', { lines }) +
+        (errorCount > 0 ? t('editor.applyStepsSkipped', { count: errorCount }) : ''),
       confirmLabel,
       action: () => {
         pushHistory();
@@ -490,7 +482,7 @@
         filters = filters.filter((f) => ids.has(f.columnId));
         sorts = sorts.filter((s) => ids.has(s.columnId));
         if (highlight && !ids.has(dataset.columns[highlight.col]?.id ?? '')) highlight = null;
-        notify(`${title} done. Use Undo (Ctrl+Z) to revert.`);
+        notify(t('editor.toastStepsDone', { title }));
       },
     };
   }
@@ -515,7 +507,7 @@
   function navigateToCell(ref: CellRef) {
     const viewIdx = viewRows.indexOf(ref.row);
     if (viewIdx < 0) {
-      notify('That match is hidden by your current search or filters. Clear them to jump to it.', 'info');
+      notify(t('editor.toastMatchHidden'), 'info');
       return;
     }
     highlight = { ...ref };
@@ -556,7 +548,7 @@
       rows[ri] = r;
     }
     setDataset({ ...dataset, rows });
-    notify(`Replaced "${find}" in ${formatCount(matches.length)} cells. Use Undo (Ctrl+Z) to revert.`);
+    notify(t('editor.toastReplaced', { find, count: fc(matches.length) }));
     return matches.length;
   }
 
@@ -566,7 +558,7 @@
     presets = addPreset(presets, preset);
     selectedPresetId = preset.id;
     presetName = '';
-    notify(`Saved view preset "${preset.name}".`);
+    notify(t('editor.toastPresetSaved', { name: preset.name }));
   }
 
   function applyPreset(id: string) {
@@ -575,14 +567,14 @@
     search = preset.search;
     filters = preset.filters.map((f) => ({ ...f }));
     sorts = preset.sorts.map((s) => ({ ...s }));
-    notify(`Applied preset "${preset.name}".`);
+    notify(t('editor.toastPresetApplied', { name: preset.name }));
   }
 
   /* ---------------- cleaning profiles ---------------- */
   function saveNewProfile(name: string, steps: TransformStep[]) {
     const profile = createProfile(name, steps);
     profiles = addProfile(profiles, profile);
-    notify(`Saved cleaning profile "${profile.name}".`);
+    notify(t('editor.toastProfileSaved', { name: profile.name }));
   }
 
   /* ---------------- export ---------------- */
@@ -665,17 +657,17 @@
       }
       exportOpen = false;
       notify(
-        `Exported ${config.fileName} (${formatCount(exportedRows)} rows).` +
+        t('editor.toastExported', { name: config.fileName, count: exportedRows }) +
           (templateWarningCount > 0
-            ? ` ${templateWarningCount} template item${templateWarningCount === 1 ? '' : 's'} skipped (see template preview).`
+            ? t('editor.toastTemplateSkipped', { count: templateWarningCount })
             : ''),
       );
     } catch (err) {
       if (err instanceof ExportCancelledError) {
-        notify('Export cancelled — nothing was downloaded.', 'info');
+        notify(t('editor.toastExportCancelled'), 'info');
       } else {
         console.error(err);
-        notify('Export failed. Please try again — your data has not changed.', 'error');
+        notify(t('editor.toastExportFailed'), 'error');
       }
     } finally {
       exporting = false;
@@ -710,14 +702,14 @@
     <button
       class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
       onclick={onClose}
-      title="Start again with a new file"
+      title={t('editor.newFileTitle')}
     >
-      <ChevronLeft size={17} /> New file
+      <ChevronLeft size={17} /> {t('editor.newFile')}
     </button>
     <div class="min-w-0">
       <p class="max-w-44 truncate text-sm font-semibold text-fg sm:max-w-64" title={dataset.name}>{dataset.name}</p>
       <p class="text-xs text-faint">
-        {formatCount(viewRows.length)} of {formatCount(dataset.rows.length)} rows
+        {t('editor.rowsOf', { shown: fc(viewRows.length), total: dataset.rows.length, count: dataset.rows.length })}
       </p>
     </div>
 
@@ -726,9 +718,9 @@
       <input
         type="search"
         bind:value={search}
-        placeholder="Search all data…"
+        placeholder={t('editor.searchPh')}
         class="w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-8 text-sm text-fg placeholder:text-faint"
-        aria-label="Search all data"
+        aria-label={t('editor.searchAria')}
         data-testid="global-search"
       />
     </div>
@@ -736,19 +728,19 @@
     <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFindReplace ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showFindReplace = !showFindReplace)}
-      title="Find & replace text in cells"
+      title={t('editor.replaceTitle')}
       data-testid="findreplace-toggle"
     >
-      <Replace size={15} /> <span class="hidden sm:inline">Replace</span>
+      <Replace size={15} /> <span class="hidden sm:inline">{t('editor.replace')}</span>
     </button>
 
     <button
       class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showTransform ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
       onclick={() => (showTransform = !showTransform)}
-      title="Transform this data (split, merge, reformat…)"
+      title={t('editor.transformTitle')}
       data-testid="transform-toggle"
     >
-      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">Transform</span>
+      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">{t('editor.transform')}</span>
     </button>
 
     <button
@@ -756,7 +748,7 @@
       onclick={() => (showFilters = !showFilters)}
       data-testid="filters-toggle"
     >
-      <Filter size={15} /> Filters
+      <Filter size={15} /> {t('editor.filters')}
       {#if filters.length}<span class="rounded-full bg-accent px-1.5 text-xs font-bold text-accentfg">{filters.length}</span>{/if}
     </button>
 
@@ -765,7 +757,7 @@
       onclick={() => (showColumns = !showColumns)}
       data-testid="columns-toggle"
     >
-      <LayoutGrid size={15} /> Columns
+      <LayoutGrid size={15} /> {t('editor.columns')}
     </button>
 
     <div class="relative">
@@ -774,39 +766,39 @@
         onclick={() => (cleanOpen = !cleanOpen)}
         data-testid="clean-toggle"
       >
-        <Wand2 size={15} /> Clean up <ChevronDown size={14} />
+        <Wand2 size={15} /> {t('editor.cleanUp')} <ChevronDown size={14} />
       </button>
       {#if cleanOpen}
         <div class="fixed inset-0 z-30" role="presentation" onclick={() => (cleanOpen = false)}></div>
         <div class="absolute right-0 z-40 mt-1 w-64 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyRows')}>
-            Remove empty rows <span class="text-xs text-faint">{formatCount(stats.emptyRows)}</span>
+            {t('clean.emptyRows')} <span class="text-xs text-faint">{fc(stats.emptyRows)}</span>
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('duplicates')}>
-            Remove duplicate rows <span class="text-xs text-faint">{formatCount(stats.duplicateRows)}</span>
+            {t('clean.duplicates')} <span class="text-xs text-faint">{fc(stats.duplicateRows)}</span>
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('trim')}>
-            Trim whitespace <span class="text-xs text-faint">{formatCount(untrimmedCount())}</span>
+            {t('clean.trim')} <span class="text-xs text-faint">{fc(untrimmedCount())}</span>
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('names')}>
-            Normalize column names
+            {t('clean.names')}
           </button>
           <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyCols')}>
-            Remove empty columns <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
+            {t('clean.emptyCols')} <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
           </button>
           {#if profiles.length > 0}
             <div class="my-1 border-t border-line"></div>
-            <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">Profiles</p>
+            <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">{t('editor.profilesHeading')}</p>
             {#each profiles as p (p.id)}
               <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, 'Apply profile')}>
                 <span class="truncate">{p.name}</span>
-                <span class="ml-2 shrink-0 text-xs text-faint">{p.steps.length} steps</span>
+                <span class="ml-2 shrink-0 text-xs text-faint">{t('editor.profileSteps', { count: p.steps.length })}</span>
               </button>
             {/each}
           {/if}
           <div class="my-1 border-t border-line"></div>
           <button class="flex w-full items-center px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { cleanOpen = false; profilesOpen = true; }}>
-            Cleaning profiles…
+            {t('editor.cleaningProfilesMenu')}
           </button>
         </div>
       {/if}
@@ -816,8 +808,8 @@
       class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
       onclick={undo}
       disabled={history.length === 0}
-      title="Undo (Ctrl+Z)"
-      aria-label="Undo"
+      title={t('editor.undoTitle')}
+      aria-label={t('editor.undoAria')}
     >
       <Undo2 size={16} />
     </button>
@@ -828,7 +820,7 @@
       disabled={exporting}
       data-testid="export-open"
     >
-      <Download size={15} /> Export
+      <Download size={15} /> {t('editor.export')}
     </button>
   </div>
 
@@ -836,7 +828,7 @@
   {#if showFilters}
     <div class="border-b border-line bg-surface2 px-3 py-3 sm:px-4 animate-fade-up">
       {#if filters.length === 0}
-        <p class="text-sm text-muted">No filters yet. Add one to show only rows that match a condition — you can combine several.</p>
+        <p class="text-sm text-muted">{t('editor.noFilters')}</p>
       {:else}
         <div class="flex flex-wrap items-center gap-2">
           {#each filters as f, i (i)}
@@ -850,7 +842,7 @@
                   const c = columnById(id);
                   updateFilter(i, { columnId: id, op: c ? defaultOp(c.type) : 'contains', value: '' });
                 }}
-                aria-label="Filter column"
+                aria-label={t('editor.filterColumnAria')}
               >
                 {#each dataset.columns as c (c.id)}
                   <option value={c.id}>{c.label}</option>
@@ -860,10 +852,10 @@
                 class="rounded-md border border-line bg-surface px-1.5 py-1 text-sm text-fg"
                 value={f.op}
                 onchange={(e) => updateFilter(i, { op: (e.currentTarget as HTMLSelectElement).value as FilterOp })}
-                aria-label="Filter condition"
+                aria-label={t('editor.filterConditionAria')}
               >
                 {#each opsForType(col?.type ?? 'text') as op (op)}
-                  <option value={op}>{OP_LABELS[op]}</option>
+                  <option value={op}>{opLabel(op)}</option>
                 {/each}
               </select>
               {#if f.op !== 'empty' && f.op !== 'notEmpty'}
@@ -872,11 +864,11 @@
                   type={col?.type === 'date' ? 'date' : col?.type === 'number' || col?.type === 'currency' ? 'number' : 'text'}
                   step="any"
                   bind:value={f.value}
-                  placeholder={col?.type === 'boolean' ? 'true / false' : 'Value…'}
-                  aria-label="Filter value"
+                  placeholder={col?.type === 'boolean' ? t('editor.filterBoolPh') : t('editor.filterValuePh')}
+                  aria-label={t('editor.filterValueAria')}
                 />
               {/if}
-              <button class="rounded-md p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label="Remove filter">
+              <button class="rounded-md p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label={t('editor.removeFilterAria')}>
                 <X size={14} />
               </button>
             </div>
@@ -885,43 +877,43 @@
       {/if}
       <div class="mt-2.5 flex flex-wrap gap-2">
         <button class="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90" onclick={addFilter}>
-          <Plus size={14} /> Add filter
+          <Plus size={14} /> {t('editor.addFilter')}
         </button>
         {#if filters.length > 0}
           <button class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg hover:bg-surface2" onclick={() => (filters = [])}>
-            <Eraser size={14} /> Clear all filters
+            <Eraser size={14} /> {t('editor.clearFilters')}
           </button>
         {/if}
       </div>
 
       <!-- View presets (stored in this browser) -->
       <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-        <span class="text-xs font-semibold tracking-wide text-faint uppercase">View presets</span>
+        <span class="text-xs font-semibold tracking-wide text-faint uppercase">{t('editor.viewPresets')}</span>
         <input
           bind:value={presetName}
-          placeholder="Name for current search/filters/sort"
+          placeholder={t('editor.presetNamePh')}
           class="w-56 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
-          aria-label="Preset name"
+          aria-label={t('editor.presetNameAria')}
           data-testid="preset-name"
         />
         <button class="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={saveCurrentPreset} data-testid="preset-save">
-          Save current view
+          {t('editor.savePreset')}
         </button>
         {#if presets.length > 0}
-          <select bind:value={selectedPresetId} class="max-w-48 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label="Saved preset" data-testid="preset-select">
-            <option value="">Choose a preset…</option>
+          <select bind:value={selectedPresetId} class="max-w-48 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label={t('editor.savedPresetAria')} data-testid="preset-select">
+            <option value="">{t('editor.choosePreset')}</option>
             {#each presets as p (p.id)}
               <option value={p.id}>{p.name}</option>
             {/each}
           </select>
           <button class="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40" disabled={!selectedPresetId} onclick={() => applyPreset(selectedPresetId)} data-testid="preset-apply">
-            Apply
+            {t('common.apply')}
           </button>
           <button
             class="rounded-lg border border-line bg-surface p-1.5 text-faint hover:bg-dangersoft hover:text-danger disabled:opacity-40"
             disabled={!selectedPresetId}
-            onclick={() => { presets = removePreset(presets, selectedPresetId); selectedPresetId = ''; notify('Preset deleted.', 'info'); }}
-            aria-label="Delete selected preset"
+            onclick={() => { presets = removePreset(presets, selectedPresetId); selectedPresetId = ''; notify(t('editor.toastPresetDeleted'), 'info'); }}
+            aria-label={t('editor.deletePresetAria')}
           >
             <Trash2 size={14} />
           </button>
@@ -946,15 +938,15 @@
     <div class="flex min-w-0 flex-1 flex-col">
       {#if dataset.rows.length === 0}
         <div class="flex flex-1 flex-col items-center justify-center gap-2 p-8 text-center">
-          <p class="text-base font-medium text-fg">This file has no data rows</p>
-          <p class="max-w-sm text-sm text-muted">It only contains a header (or is empty). Go back and choose a file with data, or add rows by editing… there are none to edit yet.</p>
+          <p class="text-base font-medium text-fg">{t('editor.noDataTitle')}</p>
+          <p class="max-w-sm text-sm text-muted">{t('editor.noDataText')}</p>
         </div>
       {:else if viewRows.length === 0}
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <p class="text-base font-medium text-fg">No rows match</p>
-          <p class="max-w-sm text-sm text-muted">Your search or filters hide every row. Clear them to see the full data again.</p>
+          <p class="text-base font-medium text-fg">{t('editor.noMatchTitle')}</p>
+          <p class="max-w-sm text-sm text-muted">{t('editor.noMatchText')}</p>
           <button class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accentfg hover:opacity-90" onclick={clearView}>
-            Clear search & filters
+            {t('editor.clearSearchFilters')}
           </button>
         </div>
       {:else}
@@ -991,14 +983,14 @@
                         if (e.key === 'Enter') renameColumn(col.id, renameValue);
                         if (e.key === 'Enter' || e.key === 'Escape') renamingId = null;
                       }}
-                      aria-label="Rename column"
+                      aria-label={t('editor.renameAria')}
                     />
                   {:else}
                     <button
                       class="flex w-full items-center gap-1.5 px-2.5 py-2.5 text-left"
                       onclick={(e) => toggleSort(col.id, e.shiftKey)}
                       ondblclick={() => { renamingId = col.id; renameValue = col.label; }}
-                      title={`${col.label} — ${DATA_TYPE_LABELS[col.type]}. Click to sort, Shift+click to sort by multiple columns, double-click to rename, drag to reorder.`}
+                      title={t('editor.colHeaderTitle', { label: col.label, type: t(`types.${col.type}` as TranslationKey) })}
                     >
                       <Icon size={13} class="shrink-0 text-faint" />
                       <span class="truncate text-sm font-semibold {col.type === 'text' ? 'text-fg' : 'text-fg'}">{col.label}</span>
@@ -1017,7 +1009,7 @@
                     class="absolute top-0 right-0 h-full w-2 cursor-col-resize hover:bg-accent/40"
                     onmousedown={(e) => startResize(e, col.id)}
                     role="presentation"
-                    title="Drag to resize"
+                    title={t('editor.resizeTitle')}
                   ></div>
                 </div>
               {/each}
@@ -1036,7 +1028,7 @@
                     class="sticky left-0 z-10 flex shrink-0 items-center justify-end border-r border-line pr-2 text-xs text-faint {vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface'}"
                     style="width: {ROW_NUM_WIDTH}px; min-width: {ROW_NUM_WIDTH}px;"
                   >
-                    {formatCount(rowIdx + 1)}
+                    {fc(rowIdx + 1)}
                   </div>
                   {#each displayCols as { col, idx, dWidth } (col.id)}
                     {@const raw = row[idx] ?? ''}
@@ -1058,13 +1050,13 @@
                             if (e.key === 'Enter') commitEdit();
                             if (e.key === 'Escape') editing = null;
                           }}
-                          aria-label={`Edit ${col.label}`}
+                          aria-label={t('editor.editCellAria', { label: col.label })}
                         />
                       {:else if raw.trim() === ''}
                         <span class="text-faint">—</span>
                       {:else}
                         <span class="truncate {col.type === 'number' || col.type === 'currency' ? 'tabular-nums' : ''}">
-                          {formatCell(raw, col.type, col.currencySymbol, col.percent)}
+                          {formatCell(raw, col.type, col.currencySymbol, col.percent, getLocaleTag(), t('editor.yes'), t('editor.no'))}
                         </span>
                       {/if}
                     </div>
@@ -1078,20 +1070,20 @@
 
       <!-- Overview / status bar -->
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-3 py-2 text-xs text-muted sm:px-4">
-        <span><strong class="font-semibold text-fg">{formatCount(viewRows.length)}</strong> shown</span>
-        <span>{formatCount(stats.totalRows)} rows · {stats.totalColumns} columns</span>
-        <span>{formatCount(stats.emptyCells)} empty cells</span>
-        {#if stats.duplicateRows > 0}<span class="text-warning">{formatCount(stats.duplicateRows)} duplicate rows</span>{/if}
-        {#if stats.emptyRows > 0}<span class="text-warning">{formatCount(stats.emptyRows)} empty rows</span>{/if}
-        {#if stats.emptyColumns.length > 0}<span class="text-warning">{stats.emptyColumns.length} empty columns</span>{/if}
+        <span><strong class="font-semibold text-fg">{fc(viewRows.length)}</strong> {t('editor.shownCount')}</span>
+        <span>{t('home.rows', { count: fc(stats.totalRows) })} · {t('home.columns', { count: fc(stats.totalColumns) })}</span>
+        <span>{t('editor.emptyCells', { count: stats.emptyCells })}</span>
+        {#if stats.duplicateRows > 0}<span class="text-warning">{t('editor.duplicateRows', { count: stats.duplicateRows })}</span>{/if}
+        {#if stats.emptyRows > 0}<span class="text-warning">{t('editor.emptyRows', { count: stats.emptyRows })}</span>{/if}
+        {#if stats.emptyColumns.length > 0}<span class="text-warning">{t('editor.emptyColumns', { count: stats.emptyColumns.length })}</span>{/if}
         <span class="ml-auto hidden items-center gap-2 lg:flex">
-          {#each Object.entries(DATA_TYPE_LABELS) as [t, label]}
-            {#if stats.typeCounts[t as DataType] > 0}
-              <span class="rounded-full bg-surface2 px-2 py-0.5 font-medium text-fg">{stats.typeCounts[t as DataType]} {label}</span>
+          {#each ['text', 'number', 'currency', 'date', 'boolean'] as const as dt (dt)}
+            {#if stats.typeCounts[dt] > 0}
+              <span class="rounded-full bg-surface2 px-2 py-0.5 font-medium text-fg">{fc(stats.typeCounts[dt])} {t(`types.${dt}` as TranslationKey)}</span>
             {/if}
           {/each}
-          {#if filters.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{filters.length} filters active</span>{/if}
-          {#if sorts.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{sorts.length} sort levels</span>{/if}
+          {#if filters.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{t('editor.filtersActive', { count: filters.length })}</span>{/if}
+          {#if sorts.length > 0}<span class="rounded-full bg-accentsoft px-2 py-0.5 font-medium text-fg">{t('editor.sortLevels', { count: sorts.length })}</span>{/if}
         </span>
       </div>
     </div>
@@ -1113,8 +1105,8 @@
     {#if showColumns}
       <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label="Columns">
         <div class="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 class="text-sm font-semibold text-fg">Columns</h2>
-          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label="Close columns panel">
+          <h2 class="text-sm font-semibold text-fg">{t('editor.columns')}</h2>
+          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label={t('editor.closeColumnsAria')}>
             <X size={16} />
           </button>
         </div>
@@ -1126,8 +1118,8 @@
                 <button
                   class="rounded-md p-1.5 {col.visible ? 'text-accent' : 'text-faint hover:bg-surface3'}"
                   onclick={() => setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, visible: !c.visible } : c)))}
-                  title={col.visible ? 'Hide column' : 'Show column'}
-                  aria-label={col.visible ? `Hide ${col.label}` : `Show ${col.label}`}
+                  title={col.visible ? t('editor.hideColumnTitle') : t('editor.showColumnTitle')}
+                  aria-label={col.visible ? t('editor.hideAria', { label: col.label }) : t('editor.showAria', { label: col.label })}
                 >
                   {#if col.visible}<Eye size={16} />{:else}<EyeOff size={16} />{/if}
                 </button>
@@ -1136,7 +1128,7 @@
                   class="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-sm font-medium text-fg"
                   value={col.label}
                   onchange={(e) => renameColumn(col.id, (e.currentTarget as HTMLInputElement).value)}
-                  aria-label="Column name"
+                  aria-label={t('editor.columnNameAria')}
                 />
               </div>
               <div class="mt-1.5 flex items-center gap-1.5 pl-8">
@@ -1148,27 +1140,27 @@
                     const t = (e.currentTarget as HTMLSelectElement).value as DataType;
                     setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, type: t } : c)));
                   }}
-                  aria-label="Column type"
+                  aria-label={t('editor.columnTypeAria')}
                 >
-                  {#each Object.entries(DATA_TYPE_LABELS) as [t, label] (t)}
-                    <option value={t}>{label}</option>
+                  {#each ['text', 'number', 'currency', 'date', 'boolean'] as const as dt (dt)}
+                    <option value={dt}>{t(`types.${dt}` as TranslationKey)}</option>
                   {/each}
                 </select>
-                <span class="text-[11px] text-faint">{DATA_TYPE_LABELS[col.type]}</span>
+                <span class="text-[11px] text-faint">{t(`types.${col.type}` as TranslationKey)}</span>
                 <span class="ml-auto flex items-center gap-0.5">
-                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === 0} onclick={() => moveColumnBy(col.id, -1)} title="Move left" aria-label={`Move ${col.label} left`}>‹</button>
-                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === dataset.columns.length - 1} onclick={() => moveColumnBy(col.id, 1)} title="Move right" aria-label={`Move ${col.label} right`}>›</button>
-                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => duplicateColumn(col.id)} title="Duplicate column" aria-label={`Duplicate ${col.label}`}><Copy size={13} /></button>
-                  <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => confirm = { title: 'Remove column', message: `“${col.label}” and all its values will be removed. You can undo this afterwards.`, confirmLabel: 'Remove column', action: () => removeColumn(col.id) }} title="Remove column" aria-label={`Remove ${col.label}`}><Trash2 size={13} /></button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === 0} onclick={() => moveColumnBy(col.id, -1)} title={t('editor.moveLeftTitle')} aria-label={t('editor.moveLeftAria', { label: col.label })}>‹</button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={ci === dataset.columns.length - 1} onclick={() => moveColumnBy(col.id, 1)} title={t('editor.moveRightTitle')} aria-label={t('editor.moveRightAria', { label: col.label })}>›</button>
+                  <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg" onclick={() => duplicateColumn(col.id)} title={t('editor.duplicateTitle')} aria-label={t('editor.duplicateAria', { label: col.label })}><Copy size={13} /></button>
+                  <button class="rounded p-1 text-muted hover:bg-dangersoft hover:text-danger" onclick={() => confirm = { title: t('editor.removeTitle'), message: t('editor.removeColumnMsg', { label: col.label }), confirmLabel: t('editor.removeTitle'), danger: true, action: () => removeColumn(col.id) }} title={t('editor.removeTitle')} aria-label={t('editor.removeAria', { label: col.label })}><Trash2 size={13} /></button>
                 </span>
               </div>
               {#if emptyColumnIds.has(col.id)}
-                <p class="mt-1 pl-8 text-[11px] text-warning">This column is completely empty.</p>
+                <p class="mt-1 pl-8 text-[11px] text-warning">{t('editor.emptyColumnNote')}</p>
               {/if}
             </div>
           {/each}
         </div>
-        <p class="border-t border-line px-4 py-2.5 text-xs text-faint">Changes are saved in this browser automatically.</p>
+        <p class="border-t border-line px-4 py-2.5 text-xs text-faint">{t('editor.savedNote')}</p>
       </aside>
     {/if}
   </div>
@@ -1178,7 +1170,7 @@
   open={confirm !== null}
   title={confirm?.title ?? ''}
   confirmLabel={confirm?.confirmLabel ?? 'Confirm'}
-  danger={confirm?.title === 'Remove column'}
+  danger={confirm?.danger ?? false}
   onConfirm={() => { const a = confirm?.action; confirm = null; a?.(); }}
   onCancel={() => (confirm = null)}
 >

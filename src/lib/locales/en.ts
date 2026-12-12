@@ -375,7 +375,7 @@ export const en = {
   'editor.resizeTitle': 'Drag to resize',
   'editor.renameAria': 'Rename column',
   'editor.editCellAria': 'Edit {label}',
-  'editor.shownCount': '{count} shown',
+  'editor.shownCount': 'shown',
   'editor.emptyCells': { one: '{count} empty cell', other: '{count} empty cells' },
   'editor.duplicateRows': { one: '{count} duplicate row', other: '{count} duplicate rows' },
   'editor.emptyRows': { one: '{count} empty row', other: '{count} empty rows' },
