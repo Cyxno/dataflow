@@ -44,9 +44,9 @@ export interface XlsxProgress {
   /** Total data rows across all sheets. */
   totalRows: number;
   /** 0-based index of the sheet currently being generated (multi-sheet). */
-  sheetIndex?: number;
-  sheetName?: string;
-  totalSheets?: number;
+  sheetIndex?: number | undefined;
+  sheetName?: string | undefined;
+  totalSheets?: number | undefined;
 }
 
 export interface XlsxSheetExport {

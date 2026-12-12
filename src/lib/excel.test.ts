@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { buildXlsxBuffer, exportSize } from './excel.js';
-import { generateXlsx, generateXlsxWorkbook } from './xlsx-writer.js';
+import { generateXlsx, generateXlsxWorkbook, type XlsxProgress } from './xlsx-writer.js';
 import type { Column } from './types.js';
 
 const columns: Column[] = [
@@ -48,7 +48,7 @@ describe('ExcelJS export', () => {
     for (let i = 1; i <= 100_000; i++) {
       bigRows.push([`Item ${i % 500}`, String((i % 1000) + 0.5), '2026-02-14', i % 2 === 0 ? 'true' : 'false']);
     }
-    const progress: { rowsDone: number; totalRows: number }[] = [];
+    const progress: XlsxProgress[] = [];
     const t0 = performance.now();
     const bytes = await generateXlsx(columns, bigRows, {
       sheetName: 'Big',
@@ -82,7 +82,7 @@ describe('ExcelJS export', () => {
   });
 
   it('exports a multi-sheet workbook: order, names, types, formats, empty sheet', async () => {
-    const progress: { sheetIndex?: number; sheetName?: string; totalSheets?: number; rowsDone: number }[] = [];
+    const progress: XlsxProgress[] = [];
     const bytes = await generateXlsxWorkbook(
       [
         {
