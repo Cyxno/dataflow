@@ -10,3 +10,4 @@ tests/fixtures/big.csv
 qa-shot.mjs
 tests/fixtures/big250k.csv
 tests/fixtures/sample*.xlsx
+tests/fixtures/empty-sheet.xlsx

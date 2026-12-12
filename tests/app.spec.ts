@@ -202,7 +202,7 @@ test('multi-sheet export: entire workbook, selected sheets, active only', async 
   await dlAll.saveAs(allPath);
   {
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(fs.readFileSync(allPath));
+    await wb.xlsx.load(fs.readFileSync(allPath).buffer.slice(0) as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(['Mensen', 'Tweede']);
     expect(wb.getWorksheet('Mensen')!.rowCount).toBe(3);
     expect(wb.getWorksheet('Mensen')!.autoFilter).toBeTruthy();
@@ -221,7 +221,7 @@ test('multi-sheet export: entire workbook, selected sheets, active only', async 
   await dlSel.saveAs(selPath);
   {
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(fs.readFileSync(selPath));
+    await wb.xlsx.load(fs.readFileSync(selPath).buffer.slice(0) as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(['Mensen']);
   }
 
@@ -237,7 +237,7 @@ test('multi-sheet export: entire workbook, selected sheets, active only', async 
   await dlAct.saveAs(actPath);
   {
     const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(fs.readFileSync(actPath));
+    await wb.xlsx.load(fs.readFileSync(actPath).buffer.slice(0) as ArrayBuffer);
     expect(wb.worksheets.map((w) => w.name)).toEqual(['CustomName']);
     expect(wb.getWorksheet('CustomName')!.getRow(2).getCell(1).value).toBe('Ada');
   }
