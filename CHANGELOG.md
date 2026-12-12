@@ -20,6 +20,14 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   trim/skip-empty/keep-sources — with a live preview on the exact
   result and one undo step per application. Existing profiles and
   transform sequences keep working unchanged.
+- **Group & aggregate** (0.4.0 Fase 3): group by one or more columns
+  (blank keys form their own group by default) with count, count
+  non-empty, sum, average, min, max, median, distinct count, first and
+  last — multiple at once, sorted by group key or aggregate value.
+  Results land on a new worksheet by default (original untouched) or
+  replace the current sheet after confirmation as one undo step.
+  Non-numeric values are skipped and reported, never treated as zero;
+  currency metadata carries over to aggregate columns.
 
 ## [0.2.0] — 2026-12-12
 

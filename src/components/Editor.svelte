@@ -15,6 +15,7 @@
     Eye,
     EyeOff,
     Filter,
+    Group,
     Hash,
     AlertTriangle,
     ClipboardCheck,
@@ -110,6 +111,7 @@
   import TransformPanel from './TransformPanel.svelte';
   import DuplicateFinder from './DuplicateFinder.svelte';
   import SplitMergeDialog from './SplitMergeDialog.svelte';
+  import GroupAggregateDialog from './GroupAggregateDialog.svelte';
   import TemplatesDialog from './TemplatesDialog.svelte';
 
   interface Props {
@@ -125,9 +127,11 @@
     onFrozenChange: (ids: string[]) => void;
     onClose: () => void;
     onDidChange: () => void;
+    /** Append a prepared dataset as a new worksheet (group & aggregate); returns the final unique sheet name. */
+    onAddSheet?: (name: string, dataset: Dataset) => string;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, notify }: Props =
     $props();
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
@@ -158,6 +162,7 @@
   let transformPreset = $state<TransformStep[] | null>(null);
   let showDuplicates = $state(false);
   let showSplitMerge = $state(false);
+  let showGroup = $state(false);
 
   /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
   let qualityOpen = $state(false);
@@ -442,6 +447,7 @@
     if (showTransform) { showTransform = false; transformPreset = null; return true; }
     if (showDuplicates) { showDuplicates = false; return true; }
     if (showSplitMerge) { showSplitMerge = false; return true; }
+    if (showGroup) { showGroup = false; return true; }
     if (qualityOpen) { qualityOpen = false; return true; }
     if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
@@ -882,6 +888,29 @@
     notify(t('editor.toastStepsDone', { title: t('sm.title') }));
   }
 
+  /**
+   * Group & aggregate apply (0.4.0 Fase 3). New-sheet path delegates to the
+   * parent workbook (source sheet untouched). Replace path keeps sheet
+   * identity (dataset id/name) and is exactly one undo step.
+   */
+  function applyGroupNewSheet(name: string, result: Dataset) {
+    const finalName = onAddSheet?.(name, result) ?? name;
+    showGroup = false;
+    notify(t('grp.toastSheetAdded', { name: finalName }));
+  }
+
+  function applyGroupReplace(result: Dataset) {
+    const highlightedId = highlight ? (dataset.columns[highlight.col]?.id ?? '') : '';
+    pushHistory();
+    setDataset({ ...result, id: dataset.id, name: dataset.name });
+    const ids = new Set(result.columns.map((c) => c.id));
+    filters = filters.filter((f) => ids.has(f.columnId));
+    sorts = sorts.filter((s) => ids.has(s.columnId));
+    if (highlight && !ids.has(highlightedId)) highlight = null;
+    showGroup = false;
+    notify(t('grp.toastReplaced'));
+  }
+
   function requestCleanOps(ops: CleanOpKind[], title: string, confirmLabel: string) {
     requestApplySteps(ops.map(cleanOpToStep), title, confirmLabel);
   }
@@ -1185,6 +1214,15 @@
       data-testid="sm-open"
     >
       <Scissors size={15} /> <span class="hidden sm:inline">{t('sm.openButton')}</span>
+    </button>
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showGroup ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+      onclick={() => (showGroup = !showGroup)}
+      title={t('grp.openTitle')}
+      data-testid="grp-open"
+    >
+      <Group size={15} /> <span class="hidden sm:inline">{t('grp.openButton')}</span>
     </button>
 
     <button
@@ -1668,6 +1706,15 @@
         {dataset}
         onClose={() => (showSplitMerge = false)}
         onApply={applySplitMerge}
+      />
+    {/if}
+
+    {#if showGroup}
+      <GroupAggregateDialog
+        {dataset}
+        onClose={() => (showGroup = false)}
+        onApplyNewSheet={applyGroupNewSheet}
+        onApplyReplace={applyGroupReplace}
       />
     {/if}
 

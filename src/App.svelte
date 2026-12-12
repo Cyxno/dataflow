@@ -467,6 +467,16 @@
     view = workbook ? 'editor' : 'home';
   }
 
+  /** Group & aggregate (0.4.0 Fase 3): append the result as a new worksheet, source untouched. Returns the final unique sheet name. */
+  function addGroupedSheet(name: string, ds: Dataset): string {
+    if (!workbook) return name;
+    const wb = appendDatasetsToWorkbook(workbook, [{ name, dataset: ds }]);
+    const finalName = wb.sheets[wb.sheets.length - 1]!.name;
+    openWorkbook(wb);
+    void persistWorkbook();
+    return finalName;
+  }
+
   function commitMerge(payload: MergeCommitPayload) {
     const ds = buildDataset(payload.result.labels, payload.result.rows, payload.name);
     const dupNote =
@@ -716,6 +726,7 @@
               }}
               onClose={backHome}
               onDidChange={scheduleSave}
+              onAddSheet={addGroupedSheet}
               {notify}
             />
           {/key}

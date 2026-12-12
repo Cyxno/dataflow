@@ -143,6 +143,55 @@ test('split/merge dialog cancel leaves data untouched (0.4.0 Fase 2)', async ({ 
   await expect(page.getByText('4 of 4 rows')).toBeVisible();
 });
 
+test('group & aggregate creates a new worksheet and leaves the source intact (0.4.0 Fase 3)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/grp-sales.csv');
+  fs.writeFileSync(file, ['Klant;Product;Bedrag', 'Jan;A;100', 'Jan;B;150', 'Piet;A;75'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('grp-open').click();
+  await expect(page.getByTestId('grp-dialog')).toBeVisible();
+  await expect(page.getByTestId('grp-preview')).toContainText('250');
+  await page.getByTestId('grp-apply').click();
+  // New grouped worksheet is active and shows the aggregated result.
+  await expect(page.getByTestId('sheet-tab').filter({ hasText: 'Grouped result' })).toBeVisible();
+  await expect(page.getByText('250', { exact: true })).toBeVisible();
+  // Back on the source sheet: everything is untouched.
+  await page.getByTestId('sheet-tab').filter({ hasText: 'grp-sales' }).first().click();
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByTestId('data-table').getByText('Bedrag')).toBeVisible();
+  await expect(page.getByText('150', { exact: true })).toBeVisible();
+});
+
+test('group & aggregate replace-current applies as one undo step (0.4.0 Fase 3)', async ({ page }) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/grp-sales.csv');
+  fs.writeFileSync(file, ['Klant;Product;Bedrag', 'Jan;A;100', 'Jan;B;150', 'Piet;A;75'].join('\n'));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('grp-open').click();
+  await page.getByTestId('grp-replace-current').check();
+  await expect(page.getByTestId('grp-replace-warning')).toBeVisible();
+  await page.getByTestId('grp-apply').click();
+  await expect(page.getByText('250', { exact: true })).toBeVisible();
+  await expect(page.getByText('2 of 2 rows')).toBeVisible();
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('3 of 3 rows')).toBeVisible();
+  await expect(page.getByTestId('data-table').getByText('Bedrag')).toBeVisible();
+  await expect(page.getByText('150', { exact: true })).toBeVisible();
+});
+
+test('group & aggregate cancel leaves data untouched (0.4.0 Fase 3)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('grp-open').click();
+  await expect(page.getByTestId('grp-dialog')).toBeVisible();
+  await page.getByTestId('grp-cancel').click();
+  await expect(page.getByTestId('grp-dialog')).toHaveCount(0);
+  await expect(page.getByText('4 of 4 rows')).toBeVisible();
+});
+
 test('column panel can hide a column', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
