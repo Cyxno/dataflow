@@ -45,7 +45,7 @@ export interface ExportTemplate {
   updatedAt: number;
 }
 
-const KEY = 'sheetslicer-export-templates-v1';
+const KEY = 'sheetslicer-export-templates-v1'; // Legacy SheetSlicer-era key — FROZEN: renaming orphans existing user data.
 const MAX_TEMPLATES = 30;
 
 /* ------------------------------------------------------------------ */
