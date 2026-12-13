@@ -133,7 +133,9 @@
           : authKind === 'basic'
             ? basicPass
             : undefined;
-    return { authSecret, headerSecrets };
+    const out: { authSecret?: string; headerSecrets: Record<string, string> } = { headerSecrets };
+    if (authSecret !== undefined) out.authSecret = authSecret;
+    return out;
   }
 
   async function testConnection(conn: ApiConnection): Promise<void> {
