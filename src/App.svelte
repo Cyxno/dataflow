@@ -4,26 +4,14 @@
   import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
   import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2 } from 'lucide-svelte';
   import Home from './components/Home.svelte';
-  import ImportPreview from './components/ImportPreview.svelte';
-  import JsonPreview from './components/JsonPreview.svelte';
-  import XmlPreview from './components/XmlPreview.svelte';
-  import OdsPreview from './components/OdsPreview.svelte';
-  import type { XmlImportAdapter } from './lib/formats/xml-adapter';
-  import type { OdsImportAdapter } from './lib/formats/ods-adapter';
-  import XlsxPreview from './components/XlsxPreview.svelte';
+  import ImportWizard from './components/ImportWizard.svelte';
+  import { classifyImportFiles } from './lib/formats/import-session';
   import Editor from './components/Editor.svelte';
   import SheetTabs from './components/SheetTabs.svelte';
   import Dialog from './components/Dialog.svelte';
   import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
   import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
-  import {
-    listXlsxSheets,
-    parseXlsxSheet,
-    parseXlsxWorkbook,
-    XlsxImportError,
-    type XlsxSheetInfo,
-  } from './lib/xlsx-import';
   import { detectType } from './lib/data-engine';
   import { formatCount } from './lib/format';
   import {
@@ -50,7 +38,6 @@
     replaceSheetDataset,
     workbookCellCount,
     workbookFromDataset,
-    worksheetsFromDatasets,
   } from './lib/workbook';
   import {
     deleteWorkbook,
@@ -61,7 +48,7 @@
     type RecentWorkbook,
   } from './lib/storage';
 
-  type View = 'home' | 'preview' | 'xlsx-preview' | 'json-preview' | 'xml-preview' | 'ods-preview' | 'merge' | 'editor';
+  type View = 'home' | 'import' | 'merge' | 'editor';
 
   interface MergeFileState extends MergeWizardSource {
     text: string;
@@ -71,25 +58,9 @@
   let workbook = $state<Workbook | null>(null);
   /** Per-sheet editor view state (search/filters/sorts/undo history), keyed by sheet id. */
   let viewStates = $state<Record<string, SheetViewState>>({});
-  let pendingFile = $state<{
-    name: string;
-    text: string;
-    bytes: ArrayBuffer;
-    format: 'csv' | 'tsv';
-  } | null>(null);
-  let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
-  let pendingJson = $state<{ name: string; text: string; bytes: ArrayBuffer } | null>(null);
-  let pendingXml = $state<{
-    name: string;
-    text: string;
-    bytes: ArrayBuffer;
-    adapter: XmlImportAdapter;
-  } | null>(null);
-  let pendingOds = $state<{
-    name: string;
-    bytes: ArrayBuffer;
-    adapter: OdsImportAdapter;
-  } | null>(null);
+  /** Unified import session (0.5.0 Fase 6): files enter through one wizard. */
+  let importSession = $state<{ id: number; files: File[]; append: boolean } | null>(null);
+  let sessionSeq = 0;
   let recents = $state<RecentWorkbook[]>([]);
 
   const currentSheet = $derived(workbook ? activeSheet(workbook) : undefined);
@@ -112,8 +83,7 @@
   let theme = $state<'light' | 'dark'>(
     (document.documentElement.dataset.theme as 'light' | 'dark') ?? 'light',
   );
-  /** When true, the next import appends sheets to the current workbook instead of replacing it. */
-  let importAppend = $state(false);
+  // (Append intent lives on the import session, captured at start.)
   let pendingDeleteSheetId = $state<string | null>(null);
   let appendCsvInput = $state<HTMLInputElement | null>(null);
   let appendXlsxInput = $state<HTMLInputElement | null>(null);
@@ -247,169 +217,34 @@
     return { id: uid(), name, columns, rows };
   }
 
-  async function handleFile(file: File, opts: { append?: boolean } = {}) {
-    importAppend = !!opts.append && workbook !== null;
-    const isXlsx = /\.(xlsx|xlsm)$/i.test(file.name);
-    const isLegacyXls = /\.xls$/i.test(file.name) && !isXlsx;
-    // TSV (Fase 2) shares the delimited-text preview path; the format
-    // tag only steers the preview's default delimiter and profiles.
-    const isTsv = /\.(tsv|tab)$/i.test(file.name) || file.type.includes('tab-separated');
-    const isCsv =
-      !isXlsx &&
-      !isLegacyXls &&
-      (isTsv ||
-        /\.csv$/i.test(file.name) ||
-        /\.txt$/i.test(file.name) ||
-        file.type.includes('csv') ||
-        file.type === 'text/plain');
-    if (isLegacyXls) {
-      notify(t('app.toastOldXls'), 'error');
-      return;
-    }
-    // JSON (Fase 3) and XML (Fase 4) get their own configuration previews.
-    const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
-    const isXml =
-      /\.xml$/i.test(file.name) || file.type === 'text/xml' || file.type === 'application/xml';
-    const isOds =
-      /\.ods$/i.test(file.name) ||
-      file.type === 'application/vnd.oasis.opendocument.spreadsheet';
-    if (!isCsv && !isXlsx && !isJson && !isXml && !isOds) {
-      notify(t('app.toastNotCsvXlsx', { name: file.name }), 'error');
-      return;
-    }
-    if (file.size > 100 * 1024 * 1024) {
+  /** Starts a Unified Import Wizard session (0.5.0 Fase 6). */
+  function startImportSession(files: File[], append: boolean): void {
+    if (files.some((f) => f.size > 100 * 1024 * 1024)) {
       notify(t('app.toastTooBig'), 'error');
       return;
     }
-    try {
-      if (isOds) {
-        const bytes = await file.arrayBuffer();
-        // Lazy chunk: keeps the ODS engine out of the initial bundle.
-        const mod = await import('./lib/formats/ods-adapter.js');
-        void mod.ensureOdsAdaptersRegistered();
-        pendingOds = {
-          name: file.name.replace(/\.ods$/i, ''),
-          bytes,
-          adapter: new mod.OdsImportAdapter(),
-        };
-        view = 'ods-preview';
-      } else if (isXml) {
-        const bytes = await file.arrayBuffer();
-        const text = new TextDecoder().decode(bytes);
-        // Lazy chunk: keeps fast-xml-parser out of the main bundle.
-        const mod = await import('./lib/formats/xml-adapter.js');
-        void mod.ensureXmlAdaptersRegistered();
-        pendingXml = {
-          name: file.name.replace(/\.xml$/i, ''),
-          text,
-          bytes,
-          adapter: new mod.XmlImportAdapter(),
-        };
-        view = 'xml-preview';
-      } else if (isJson) {
-        const bytes = await file.arrayBuffer();
-        const text = new TextDecoder().decode(bytes);
-        pendingJson = { name: file.name.replace(/\.json$/i, ''), text, bytes };
-        view = 'json-preview';
-      } else if (isXlsx) {
-        const data = new Uint8Array(await file.arrayBuffer());
-        const sheets = listXlsxSheets(data);
-        pendingXlsx = { name: file.name.replace(/\.(xlsx|xlsm)$/i, ''), data, sheets };
-        view = 'xlsx-preview';
-      } else {
-        const bytes = await file.arrayBuffer();
-        const text = new TextDecoder().decode(bytes);
-        pendingFile = {
-          name: file.name.replace(/\.(csv|tsv|tab|txt)$/i, ''),
-          text,
-          bytes,
-          format: isTsv ? 'tsv' : 'csv',
-        };
-        view = 'preview';
-      }
-    } catch (err) {
-      if (err instanceof XlsxImportError) notify(err.message, 'error');
-      else notify(t('app.toastUnreadable'), 'error');
-    }
+    importSession = {
+      id: ++sessionSeq,
+      files,
+      append: append && workbook !== null,
+    };
+    view = 'import';
   }
 
-  function openFromRows(
-    name: string,
-    payload: { labels: string[]; dataRows: string[][] },
-    sheetName?: string,
-  ) {
-    const ds = buildDataset(payload.labels, payload.dataRows, name);
-    if (importAppend && workbook) {
-      const wb = appendDatasetsToWorkbook(workbook, [{ name: sheetName ?? name, dataset: ds }]);
-      importAppend = false;
-      openWorkbook(wb);
-      void persistWorkbook();
-      notify(t('app.toastAddedSheet', { count: formatCount(ds.rows.length, getLocaleTag()) }));
+  async function handleFile(file: File, opts: { append?: boolean } = {}) {
+    if (/\.xls$/i.test(file.name) && !/\.xlsx$/i.test(file.name)) {
+      notify(t('app.toastOldXls'), 'error');
       return;
     }
-    openWorkbook(workbookFromDataset(name, ds, sheetName));
-    void persistWorkbook();
-    notify(t('app.toastOpened', { name, count: formatCount(ds.rows.length, getLocaleTag()) }));
+    startImportSession([file], !!opts.append);
   }
 
-  function openAllFromXlsxPreview(payload: {
-    sheets: { sheetName: string; labels: string[]; dataRows: string[][] }[];
-    failedSheets: string[];
-  }) {
-    if (!pendingXlsx || payload.sheets.length === 0) return;
-    const entries = payload.sheets.map((s) => ({
-      name: s.sheetName,
-      dataset: buildDataset(s.labels, s.dataRows, pendingXlsx!.name),
-    }));
-    const failedNote =
-      payload.failedSheets.length > 0
-        ? t('app.toastFailedSheets', { count: formatCount(payload.failedSheets.length, getLocaleTag()) })
-        : '';
-    if (importAppend && workbook) {
-      const wb = appendDatasetsToWorkbook(workbook, entries);
-      importAppend = false;
-      openWorkbook(wb);
-      void persistWorkbook();
-      notify(
-        t('app.toastAddedWorksheets', {
-          count: formatCount(entries.length, getLocaleTag()),
-          name: workbook.name,
-          failed: failedNote,
-        }),
-      );
-      return;
-    }
-    const wb = createWorkbook(pendingXlsx.name, worksheetsFromDatasets(entries));
-    openWorkbook(wb);
-    void persistWorkbook();
-    notify(
-      t('app.toastOpenedWorkbook', { name: pendingXlsx.name, count: formatCount(entries.length, getLocaleTag()) }) +
-        failedNote,
-    );
-  }
-
-  async function loadAllXlsxSheets(
-    onProgress: (done: number, total: number, currentName: string) => void,
-  ) {
-    if (!pendingXlsx) throw new Error('No workbook loaded.');
-    await new Promise<void>((r) => setTimeout(r, 0));
-    return parseXlsxWorkbook(pendingXlsx.data, { onProgress });
-  }
-
-  function openFromPreview(payload: { labels: string[]; dataRows: string[][] }) {
-    if (!pendingFile) return;
-    openFromRows(pendingFile.name, payload);
-  }
-
-  function openFromXlsxPreview(payload: { labels: string[]; dataRows: string[][]; sheetName: string }) {
-    if (!pendingXlsx) return;
-    openFromRows(pendingXlsx.name, payload, payload.sheetName);
-  }
 
   /** Builds worksheets from an adapter import result, attaching provenance (Fase 3/4). */
   function worksheetsFromImportResults(
     sheets: ImportSheetResult[],
     existing: Worksheet[],
+    datasetName: string,
   ): Worksheet[] {
     const acc: Worksheet[] = [...existing];
     return sheets.map((s) => {
@@ -418,7 +253,7 @@
         buildDataset(
           s.labels,
           s.dataRows,
-          pendingXml?.name ?? pendingJson?.name ?? pendingOds?.name ?? 'SheetSlicer data',
+          datasetName,
           s.columnSources,
           s.columnTypes,
         ),
@@ -430,18 +265,17 @@
     });
   }
 
-  /** Shared open/append flow for adapter import results (JSON Fase 3, XML Fase 4). */
-  function openImportResults(workbookName: string, sheets: ImportSheetResult[]) {
+  /** Shared open/append flow for Unified Import Wizard results (Fase 6). */
+  function openImportResults(workbookName: string, sheets: ImportSheetResult[], append: boolean) {
     if (sheets.length === 0) return;
-    if (importAppend && workbook) {
-      const added = worksheetsFromImportResults(sheets, workbook.sheets);
+    if (append && workbook) {
+      const added = worksheetsFromImportResults(sheets, workbook.sheets, workbookName);
       const wb: Workbook = {
         ...workbook,
         sheets: [...workbook.sheets, ...added],
         activeSheetId: added[0]!.id,
         updatedAt: Date.now(),
       };
-      importAppend = false;
       openWorkbook(wb);
       void persistWorkbook();
       notify(
@@ -453,7 +287,7 @@
       );
       return;
     }
-    const wb = createWorkbook(workbookName, worksheetsFromImportResults(sheets, []));
+    const wb = createWorkbook(workbookName, worksheetsFromImportResults(sheets, [], workbookName));
     openWorkbook(wb);
     void persistWorkbook();
     notify(
@@ -464,26 +298,14 @@
     );
   }
 
-  function openFromJsonPreview(payload: { sheets: ImportSheetResult[] }) {
-    if (!pendingJson) return;
-    openImportResults(pendingJson.name, payload.sheets);
-  }
-
-  function openFromXmlPreview(payload: { sheets: ImportSheetResult[] }) {
-    if (!pendingXml) return;
-    openImportResults(pendingXml.name, payload.sheets);
-  }
-
-  function openFromOdsPreview(payload: { sheets: ImportSheetResult[] }) {
-    if (!pendingOds) return;
-    openImportResults(pendingOds.name, payload.sheets);
-  }
-
-  async function loadXlsxSheet(target: string) {
-    if (!pendingXlsx) throw new Error('No workbook loaded.');
-    // Parsing is synchronous CPU work; yield once so the loading state paints.
-    await new Promise<void>((r) => setTimeout(r, 0));
-    return parseXlsxSheet(pendingXlsx.data, target);
+  function cancelImportSession() {
+    const wasAppend = importSession?.append ?? false;
+    importSession = null;
+    if (wasAppend && workbook) {
+      view = 'editor';
+    } else {
+      backHome();
+    }
   }
 
   function openSample() {
@@ -515,9 +337,7 @@
     if (workbook) void persistWorkbook();
     view = 'home';
     workbook = null;
-    pendingFile = null;
-    pendingXlsx = null;
-    importAppend = false;
+    importSession = null;
     void refreshRecents();
   }
 
@@ -680,70 +500,32 @@
    * Existing worksheets are never overwritten (append semantics throughout).
    */
   function routeDroppedFiles(files: File[]) {
-    const csvs: File[] = [];
-    const xlsxs: File[] = [];
-    const jsons: File[] = [];
-    const xmls: File[] = [];
-    const odss: File[] = [];
-    let invalid = 0;
-    for (const f of files) {
-      if (/\.ods$/i.test(f.name) || f.type === 'application/vnd.oasis.opendocument.spreadsheet') odss.push(f);
-      else if (/\.xml$/i.test(f.name) || f.type === 'text/xml' || f.type === 'application/xml') xmls.push(f);
-      else if (/\.json$/i.test(f.name) || f.type === 'application/json') jsons.push(f);
-      else if (/\.(xlsx|xlsm)$/i.test(f.name) || f.type.includes('spreadsheetml')) xlsxs.push(f);
-      else if (
-        /\.(csv|tsv|tab|txt)$/i.test(f.name) ||
-        f.type.includes('csv') ||
-        f.type.includes('tab-separated') ||
-        f.type === 'text/plain'
-      )
-        csvs.push(f);
-      else invalid++;
+    const cls = classifyImportFiles(files);
+    if (cls.invalidCount > 0) {
+      notify(t('dnd.invalidFiles', { count: formatCount(cls.invalidCount, getLocaleTag()) }), 'error');
     }
-    // Single dropped JSON/XML files import directly; combining several
-    // structured files arrives with the unified wizard (Fase 6).
-    if (odss.length === 1 && csvs.length === 0 && xlsxs.length === 0 && jsons.length === 0 && xmls.length === 0) {
-      if (invalid > 0) {
-        notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
-      }
-      void handleFile(odss[0]!, { append: true });
+    if (cls.route === 'merge') {
+      void openMergeWizard(cls.supported as File[]);
       return;
     }
-    if (odss.length > 0) invalid += odss.length;
-    if (xmls.length === 1 && csvs.length === 0 && xlsxs.length === 0 && jsons.length === 0) {
-      if (invalid > 0) {
-        notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
-      }
-      void handleFile(xmls[0]!, { append: true });
+    if (cls.route === 'wizard') {
+      startImportSession(cls.supported as File[], true);
+    }
+  }
+
+  /** Home "combine files" entry (Fase 6): delimited sets merge, everything else opens the wizard. */
+  function handleCombineFiles(files: File[]) {
+    const cls = classifyImportFiles(files);
+    if (cls.invalidCount > 0 && cls.supported.length === 0) {
+      notify(t('app.toastNotCsvXlsx', { name: files[0]?.name ?? '' }), 'error');
       return;
     }
-    if (xmls.length > 0) invalid += xmls.length;
-    if (jsons.length === 1 && csvs.length === 0 && xlsxs.length === 0) {
-      if (invalid > 0) {
-        notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
-      }
-      void handleFile(jsons[0]!, { append: true });
+    if (cls.route === 'merge') {
+      void openMergeWizard(cls.supported as File[]);
       return;
     }
-    if (jsons.length > 0) invalid += jsons.length;
-    if (invalid > 0) {
-      notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
-    }
-    if (csvs.length === 0 && xlsxs.length === 0) return;
-    if (xlsxs.length > 0 && csvs.length === 0) {
-      void handleFile(xlsxs[0]!, { append: true });
-      if (xlsxs.length > 1) {
-        notify(t('dnd.xlsxOneAtATime', { count: formatCount(xlsxs.length - 1, getLocaleTag()) }), 'info');
-      }
-      return;
-    }
-    if (csvs.length === 1 && xlsxs.length === 0) {
-      void handleFile(csvs[0]!, { append: true });
-      return;
-    }
-    void openMergeWizard(csvs);
-    if (xlsxs.length > 0) {
-      notify(t('dnd.mixedNote'), 'info');
+    if (cls.route === 'wizard') {
+      startImportSession(cls.supported as File[], false);
     }
   }
 
@@ -755,7 +537,6 @@
   }
 
   function pickAppendFile(kind: 'csv' | 'xlsx') {
-    importAppend = workbook !== null;
     if (kind === 'csv') appendCsvInput?.click();
     else appendXlsxInput?.click();
   }
@@ -849,65 +630,28 @@
         <Home
           {recents}
           onFile={handleFile}
-          onCombineFiles={(files) => void openMergeWizard(files)}
+          onCombineFiles={handleCombineFiles}
           onSample={openSample}
           onOpenRecent={openRecent}
           onDeleteRecent={removeRecent}
         />
       </div>
-    {:else if view === 'preview' && pendingFile}
+    {:else if view === 'import' && importSession}
       <div class="h-full overflow-y-auto">
-        <ImportPreview
-          fileName={pendingFile.name}
-          text={pendingFile.text}
-          bytes={pendingFile.bytes}
-          format={pendingFile.format}
-          onOpen={openFromPreview}
-          onBack={backHome}
-        />
-      </div>
-    {:else if view === 'json-preview' && pendingJson}
-      <div class="h-full overflow-y-auto">
-        <JsonPreview
-          fileName={pendingJson.name}
-          text={pendingJson.text}
-          bytes={pendingJson.bytes}
-          onOpen={openFromJsonPreview}
-          onBack={backHome}
-        />
-      </div>
-    {:else if view === 'xml-preview' && pendingXml}
-      <div class="h-full overflow-y-auto">
-        <XmlPreview
-          fileName={pendingXml.name}
-          text={pendingXml.text}
-          bytes={pendingXml.bytes}
-          adapter={pendingXml.adapter}
-          onOpen={openFromXmlPreview}
-          onBack={backHome}
-        />
-      </div>
-    {:else if view === 'ods-preview' && pendingOds}
-      <div class="h-full overflow-y-auto">
-        <OdsPreview
-          fileName={pendingOds.name}
-          bytes={pendingOds.bytes}
-          adapter={pendingOds.adapter}
-          onOpen={openFromOdsPreview}
-          onBack={backHome}
-        />
-      </div>
-    {:else if view === 'xlsx-preview' && pendingXlsx}
-      <div class="h-full overflow-y-auto">
-        <XlsxPreview
-          fileName={pendingXlsx.name}
-          sheets={pendingXlsx.sheets}
-          loadSheet={loadXlsxSheet}
-          loadAllSheets={loadAllXlsxSheets}
-          onOpenSingle={openFromXlsxPreview}
-          onOpenAll={openAllFromXlsxPreview}
-          onBack={backHome}
-        />
+        {#key importSession.id}
+          <ImportWizard
+            files={importSession.files}
+            append={importSession.append}
+            onDone={(payload) => {
+              const wasAppend = importSession?.append ?? false;
+              const name = payload.workbookName;
+              const sheets = payload.sheets;
+              importSession = null;
+              openImportResults(name, sheets, wasAppend);
+            }}
+            onCancel={cancelImportSession}
+          />
+        {/key}
       </div>
     {:else if view === 'merge'}
       <div class="h-full overflow-y-auto">

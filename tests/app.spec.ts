@@ -206,6 +206,39 @@ test('ODS upload → sheet preview → editor → ODS export (0.5.0 Fase 5)', as
   expect(contentXml).toContain('<text:p>Alice</text:p>');
 });
 
+test('wizard: ambiguous file asks for manual format confirmation (0.5.0 Fase 6)', async ({
+  page,
+}) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/ambiguous.csv');
+  fs.writeFileSync(file, JSON.stringify([{ name: 'Alice' }, { name: 'Bob' }]));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await expect(page.getByText('Ambiguous — the format was guessed; please verify.')).toBeVisible();
+  await page.getByTestId('import-format-select').selectOption('json');
+  await expect(page.getByTestId('open-editor-json')).toBeVisible();
+  await page.getByTestId('open-editor-json').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Alice', { exact: true }).first()).toBeVisible();
+});
+
+test('wizard: multiple structured files import as separate worksheets (0.5.0 Fase 6)', async ({
+  page,
+}) => {
+  const csvFile = path.join(process.cwd(), 'tests/fixtures/multi-a.csv');
+  const jsonFile = path.join(process.cwd(), 'tests/fixtures/multi-b.json');
+  fs.writeFileSync(csvFile, 'name,city\nAlice,Amsterdam\n');
+  fs.writeFileSync(jsonFile, JSON.stringify([{ name: 'Bob' }, { name: 'Carol' }]));
+  await page.goto('/');
+  await page.getByTestId('combine-files-button').click();
+  await page.getByTestId('combine-input').setInputFiles([csvFile, jsonFile]);
+  await expect(page.getByText('multi-a.csv')).toBeVisible();
+  await expect(page.getByText('multi-b.json')).toBeVisible();
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+  await expect(page.getByText('Alice', { exact: true }).first()).toBeVisible();
+});
+
 test('search narrows rows and clearing restores them', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
