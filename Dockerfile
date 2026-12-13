@@ -31,7 +31,7 @@ LABEL org.opencontainers.image.title="DataFlow" \
       org.opencontainers.image.description="Privacy-first client-side data workspace" \
       org.opencontainers.image.version="0.5.2" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.source="https://github.com/Cyxno/sheetslicer"
+      org.opencontainers.image.source="https://github.com/Cyxno/dataflow"
 
 ENV PORT=8080
 EXPOSE 8080
