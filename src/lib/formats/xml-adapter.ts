@@ -36,6 +36,7 @@ import {
 import {
   FormatExportError,
   FormatImportError,
+  ImportCancelledError,
   throwIfAborted,
   type AdapterHooks,
   type ExportAdapter,
@@ -652,7 +653,7 @@ export class XmlExportAdapter implements ExportAdapter {
         },
       );
     } catch (err) {
-      if (hooks?.signal?.aborted) throw err;
+      if (hooks?.signal?.aborted) throw new ImportCancelledError();
       throw new FormatExportError(
         `XML export failed: ${err instanceof Error ? err.message : 'could not serialise the data.'}`,
       );

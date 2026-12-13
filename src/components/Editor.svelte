@@ -53,6 +53,7 @@
     freezeThroughColumn,
     pushHistorySnapshot,
     redoSnapshotStep,
+    sanitizeSheetName,
     undoSnapshotStep,
     uniqueCopyLabel,
   } from '../lib/workbook';
@@ -96,9 +97,12 @@
     templateSheetsToExport,
     type ExportTemplate,
   } from '../lib/export-templates';
-  import { buildCsvString } from '../lib/csv';
+  // (CSV export goes through CsvExportAdapter since Fase 7.)
+  import { CsvExportAdapter } from '../lib/formats/csv-adapter.js';
   import { TsvExportAdapter } from '../lib/formats/tsv-adapter.js';
   import { JsonExportAdapter } from '../lib/formats/json-adapter.js';
+  import { ImportCancelledError } from '../lib/formats/types.js';
+  import { strToU8, zipSync } from 'fflate';
   import {
     buildXlsxWorkbookBlob,
     cancelXlsxExport,
@@ -109,7 +113,7 @@
   import { formatCell, formatCount } from '../lib/format';
   const fc = (n: number) => formatCount(n, getLocaleTag());
   import Dialog from './Dialog.svelte';
-  import ExportDialog, { type ExportConfig } from './ExportDialog.svelte';
+  import ExportWizard, { type ExportConfig } from './ExportWizard.svelte';
   import FindReplace from './FindReplace.svelte';
   import ProfilesDialog from './ProfilesDialog.svelte';
   import TransformPanel from './TransformPanel.svelte';
@@ -267,6 +271,7 @@
   let exportOpen = $state(false);
   let exporting = $state(false);
   let exportProgress = $state<XlsxProgress | null>(null);
+  let exportAbort: AbortController | null = null;
 
   let editing = $state<{ row: number; col: number; value: string } | null>(null);
   let renamingId = $state<string | null>(null);
@@ -1045,6 +1050,19 @@
   }
 
   /* ---------------- export ---------------- */
+  /** First representative export rows per sheet for the wizard preview (references only). */
+  function previewRowsForSheet(sheet: (typeof workbookSheets)[number]): string[][] {
+    if (sheet.id === activeSheetId) {
+      return exportSelection('view').rows.slice(0, 8);
+    }
+    const cols = sheet.dataset.columns
+      .map((col, idx) => ({ col, idx }))
+      .filter((v) => v.col.visible);
+    return sheet.dataset.rows
+      .slice(0, 8)
+      .map((r) => cols.map((v) => r[v.idx] ?? ''));
+  }
+
   function exportSelection(mode: 'view' | 'all'): { columns: Column[]; rows: string[][] } {
     if (mode === 'view') {
       const cols = visibleCols;
@@ -1104,6 +1122,7 @@
   async function handleExport(config: ExportConfig) {
     exporting = true;
     exportProgress = null;
+    exportAbort = new AbortController();
     try {
       const sel = exportSelection(config.mode);
       let exportedRows = sel.rows.length;
@@ -1141,10 +1160,10 @@
             format: 'json',
             pretty: config.jsonPretty,
             ...(config.jsonEmptyAs !== 'auto' ? { emptyAs: config.jsonEmptyAs } : {}),
-            multiSheet: config.jsonMultiSheet,
+            multiSheet: sheets.length > 1 ? 'keyed-object' : 'active',
             flattenSeparator: config.jsonSeparator,
           },
-          { onWarning: (m) => exportWarnings.push(m) },
+          { onWarning: (m) => exportWarnings.push(m), signal: exportAbort.signal },
         );
         downloadBlob(blob, config.fileName);
       } else if (config.format === 'xml') {
@@ -1163,7 +1182,7 @@
             ...(config.xmlEmptyAs !== 'auto' ? { emptyAs: config.xmlEmptyAs } : {}),
             flattenSeparator: config.xmlSeparator,
           },
-          { onWarning: (m) => exportWarnings.push(m) },
+          { onWarning: (m) => exportWarnings.push(m), signal: exportAbort.signal },
         );
         downloadBlob(blob, config.fileName);
       } else if (config.format === 'ods') {
@@ -1173,6 +1192,7 @@
         exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
         const { OdsExportAdapter } = await import('../lib/formats/ods-adapter.js');
         const blob = await new OdsExportAdapter().build(sheets, { format: 'ods' }, {
+          signal: exportAbort.signal,
           onProgress: (p) => {
             exportProgress = {
               rowsDone: p.done,
@@ -1182,21 +1202,63 @@
           },
         });
         downloadBlob(blob, config.fileName);
-      } else if (config.format === 'tsv') {
-        // Fase 2: TSV goes through the shared ExportAdapter contract
-        // (fixed tab delimiter, needed-only quoting via PapaParse).
-        const blob = await new TsvExportAdapter().build(
-          [{ name: 'SheetSlicer data', columns: sel.columns, rows: sel.rows }],
-          { format: 'tsv', includeHeader: config.includeHeader },
-        );
-        downloadBlob(blob, config.fileName);
-      } else {
-        const text = buildCsvString(sel.columns, sel.rows, {
-          delimiter: config.csvDelimiter,
-          includeHeader: config.includeHeader,
-        });
-        const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
-        downloadBlob(blob, config.fileName);
+      } else if (config.format === 'csv' || config.format === 'tsv') {
+        // Fase 7: delimited multi-sheet handling — explicit user choice,
+        // never silent merging or dropping. Single resolved sheet (or
+        // 'single' mode) exports exactly one file; 'separate' downloads
+        // one uniquely-named file per sheet; 'zip' packs them (fflate).
+        const sheets = sheetsForExport(config);
+        exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
+        const isCsv = config.format === 'csv';
+        const buildOne = async (sheet: (typeof sheets)[number]) => {
+          if (isCsv) {
+            return new CsvExportAdapter().build([sheet], {
+              format: 'csv',
+              delimiter: config.csvDelimiter,
+              includeHeader: config.includeHeader,
+            });
+          }
+          return new TsvExportAdapter().build([sheet], {
+            format: 'tsv',
+            includeHeader: config.includeHeader,
+          });
+        };
+        const base = config.fileName.replace(/\.[^.]+$/, '') || 'sheetslicer-export';
+        const ext = isCsv ? '.csv' : '.tsv';
+        if (sheets.length <= 1 || config.csvMultiMode === 'single') {
+          const activeName = workbookSheets.find((s) => s.id === activeSheetId)?.name;
+          const sheet =
+            sheets.find((s) => s.name === activeName) ?? sheets[0]!;
+          exportedRows = sheet.rows.length;
+          downloadBlob(await buildOne(sheet), config.fileName);
+        } else if (config.csvMultiMode === 'zip') {
+          const files: Record<string, ReturnType<typeof strToU8>> = {};
+          const used = new Set<string>();
+          for (const sheet of sheets) {
+            const text = await (await buildOne(sheet)).text();
+            let entryName = `${sanitizeSheetName(sheet.name)}${ext}`;
+            let n = 2;
+            while (used.has(entryName)) entryName = `${sanitizeSheetName(sheet.name)}-${n++}${ext}`;
+            used.add(entryName);
+            files[entryName] = strToU8(text);
+          }
+          const zipped = zipSync(files, { level: 6 });
+          downloadBlob(
+            new Blob([zipped.buffer.slice(zipped.byteOffset, zipped.byteOffset + zipped.byteLength) as ArrayBuffer], {
+              type: 'application/zip',
+            }),
+            `${base}.zip`,
+          );
+        } else {
+          const used = new Set<string>();
+          for (const sheet of sheets) {
+            let fileName = `${base}-${sanitizeSheetName(sheet.name)}${ext}`;
+            let n = 2;
+            while (used.has(fileName)) fileName = `${base}-${sanitizeSheetName(sheet.name)}-${n++}${ext}`;
+            used.add(fileName);
+            downloadBlob(await buildOne(sheet), fileName);
+          }
+        }
       }
       exportOpen = false;
       notify(
@@ -1207,7 +1269,7 @@
           (exportWarnings.length > 0 ? ` ${exportWarnings.join(' ')}` : ''),
       );
     } catch (err) {
-      if (err instanceof ExportCancelledError) {
+      if (err instanceof ExportCancelledError || err instanceof ImportCancelledError) {
         notify(t('editor.toastExportCancelled'), 'info');
       } else {
         console.error(err);
@@ -1984,7 +2046,7 @@
   onOpenBuilder={() => { profilesOpen = false; showTransform = true; }}
 />
 
-<ExportDialog
+<ExportWizard
   open={exportOpen}
   defaultName={dataset.name}
   viewRows={viewRows.length}
@@ -1996,6 +2058,7 @@
     name: s.name,
     rows: s.dataset.rows.length,
     columns: s.dataset.columns,
+    previewRows: previewRowsForSheet(s),
     ...(s.source ? { source: s.source } : {}),
   }))}
   {activeSheetId}
@@ -2005,7 +2068,10 @@
   progress={exportProgress}
   onClose={() => (exportOpen = false)}
   onExport={handleExport}
-  onCancelExport={() => cancelXlsxExport()}
+  onCancelExport={() => {
+    exportAbort?.abort();
+    cancelXlsxExport();
+  }}
   onSaveTemplate={(tpl) => (exportTemplates = saveExportTemplate(exportTemplates, tpl))}
   onManageTemplates={() => (templatesOpen = true)}
 />

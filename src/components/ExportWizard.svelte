@@ -23,10 +23,11 @@
     csvDelimiter: string;
     /** Delimited formats only (0.5.0 Fase 2): write the header row. Default true. */
     includeHeader: boolean;
+    /** CSV/TSV with several resolved worksheets (0.5.0 Fase 7): how to handle them. */
+    csvMultiMode: 'single' | 'separate' | 'zip';
     /** JSON only (0.5.0 Fase 3). `jsonEmptyAs: 'auto'` defers to provenance. */
     jsonPretty: boolean;
     jsonEmptyAs: 'auto' | 'omit' | 'null' | 'empty-string';
-    jsonMultiSheet: 'active' | 'keyed-object';
     jsonSeparator: string;
     /** XML only (0.5.0 Fase 4). Empty strings defer to source/defaults. */
     xmlRoot: string;
@@ -34,7 +35,7 @@
     xmlPretty: boolean;
     xmlEmptyAs: 'auto' | 'omit' | 'empty';
     xmlSeparator: string;
-    /** Which worksheets to include (XLSX only; CSV always exports the active sheet). */
+    /** Which worksheets to include (all formats, 0.5.0 Fase 7; templates override for XLSX). */
     sheetScope: 'workbook' | 'active' | 'selected';
     selectedSheetIds: string[];
     /** Export template to apply instead of the scope/rows above (XLSX only). */
@@ -47,6 +48,8 @@
     rows: number;
     columns: Column[];
     source?: SheetSourceMetadata;
+    /** First representative export rows (references only, capped by the editor). */
+    previewRows?: string[][];
   }
 
   interface Props {
@@ -94,11 +97,14 @@
   let selectedIds = $state<Set<string>>(new Set());
   let baseName = $state(defaultName.replace(/\.[^.]+$/, ''));
   let excel = $state<ExcelExportOptions>({ ...DEFAULT_EXCEL_OPTIONS });
-  let csvDelimiter = $state(',');
+  let csvDelimiterChoice = $state(',');
+  let csvCustomChar = $state('');
   let includeHeader = $state(true);
+  // ZIP is the default: browsers block unprompted sequential downloads,
+  // which would silently drop files in 'separate' mode.
+  let csvMultiMode = $state<'single' | 'separate' | 'zip'>('zip');
   let jsonPretty = $state(true);
   let jsonEmptyAs = $state<'auto' | 'omit' | 'null' | 'empty-string'>('auto');
-  let jsonMultiSheet = $state<'active' | 'keyed-object'>('active');
   let jsonSeparator = $state('.');
   let xmlRoot = $state('');
   let xmlRecord = $state('');
@@ -108,6 +114,7 @@
 
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
+  let fileNameInput = $state<HTMLInputElement | null>(null);
 
   const selectedTemplate = $derived(templates.find((t) => t.id === selectedTemplateId) ?? null);
   const templateResolution = $derived(
@@ -143,21 +150,35 @@
     selectedTemplateId = tpl.id;
   }
 
-  // Reset defaults each time the dialog opens.
+  // Reset defaults each time the dialog opens; focus the file name.
   let wasOpen = false;
   $effect(() => {
     if (open && !wasOpen) {
       baseName = defaultName.replace(/\.[^.]+$/, '');
       sheetScope = sheets.length > 1 ? 'workbook' : 'active';
       selectedIds = new Set(sheets.map((s) => s.id));
+      csvMultiMode = 'zip';
       selectedTemplateId = initialTemplateId ?? null;
       if (selectedTemplateId) applyTemplateSelection(selectedTemplateId);
       // XML defaults follow the active sheet's provenance when present.
       const activeSheet = sheets.find((s) => s.id === activeSheetId);
       xmlRoot = activeSheet?.source?.rootElement ?? '';
       xmlRecord = activeSheet?.source?.recordElement ?? '';
+      fileNameInput?.focus();
     }
     wasOpen = open;
+  });
+
+  // Escape closes the wizard, or cancels a running export.
+  $effect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (exporting) onCancelExport?.();
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
   });
 
   const ext = $derived(
@@ -180,6 +201,41 @@
       : sheetScope === 'active'
         ? sheets.filter((s) => s.id === activeSheetId)
         : sheets.filter((s) => selectedIds.has(s.id)),
+  );
+  const isDelimited = $derived(format === 'csv' || format === 'tsv');
+  const expectedFileCount = $derived(
+    isDelimited && selectedSheets.length > 1 && csvMultiMode === 'separate'
+      ? selectedSheets.length
+      : 1,
+  );
+  const overviewWarnings = $derived.by(() => {
+    const w: Array<
+      | 'export.csvEncodingNote'
+      | 'export.csvMultiWarning'
+      | 'export.csvSingleSheetWarning'
+      | 'export.jsonKeyedNote'
+      | 'export.jsonSourceNote'
+      | 'export.xmlDefaultsNote'
+      | 'export.odsUnsupported'
+    > = [];
+    if (isDelimited) {
+      w.push('export.csvEncodingNote');
+      if (selectedSheets.length > 1) w.push('export.csvMultiWarning');
+      if (selectedSheets.length > 1 && csvMultiMode === 'single') w.push('export.csvSingleSheetWarning');
+    }
+    if (format === 'json' && selectedSheets.length > 1) w.push('export.jsonKeyedNote');
+    if (format === 'json' && selectedSheets.some((s) => s.source?.format === 'json')) {
+      w.push('export.jsonSourceNote');
+    }
+    if (format === 'xml' && !selectedSheets.some((s) => s.source?.format === 'xml')) {
+      w.push('export.xmlDefaultsNote');
+    }
+    if (format === 'ods') w.push('export.odsUnsupported');
+    return w;
+  });
+  const previewSheet = $derived(selectedSheets[0] ?? null);
+  const previewColumns = $derived(
+    previewSheet ? previewSheet.columns.filter((c) => c.visible) : [],
   );
   const size = $derived(
     format !== 'xlsx' && format !== 'json' && format !== 'xml' && format !== 'ods'
@@ -230,11 +286,16 @@
       mode,
       fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`,
       excel: { ...excel },
-      csvDelimiter,
+      csvDelimiter:
+        csvDelimiterChoice === '__custom__'
+          ? csvCustomChar.length === 1
+            ? csvCustomChar
+            : ','
+          : csvDelimiterChoice,
       includeHeader,
+      csvMultiMode,
       jsonPretty,
       jsonEmptyAs,
-      jsonMultiSheet,
       jsonSeparator: jsonSeparator.length === 1 ? jsonSeparator : '.',
       xmlRoot: xmlRoot.trim(),
       xmlRecord: xmlRecord.trim(),
@@ -265,6 +326,76 @@
       </div>
 
       <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3 text-sm">
+        <!-- Destination: rows + worksheet scope (all formats, Fase 7) -->
+        <fieldset>
+          <legend class="mb-2 font-medium text-fg">{t('export.destination')}</legend>
+          <div class="space-y-1.5">
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="radio" bind:group={mode} value="view" class="accent-accent" disabled={!!selectedTemplate} />
+              {t('export.viewOnly')}
+              <span class="text-xs text-muted">{t('export.viewOnlyHint', { count: formatCount(viewRows, getLocaleTag()) })}</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="radio" bind:group={mode} value="all" class="accent-accent" disabled={!!selectedTemplate} />
+              {t('export.allData')}
+              <span class="text-xs text-muted">{t('export.allDataHint', { count: formatCount(totalRows, getLocaleTag()) })}</span>
+            </label>
+          </div>
+          {#if sheets.length > 1 && !selectedTemplate}
+            <div class="mt-3 space-y-1.5">
+              <p class="font-medium text-fg">{t('export.sheetsQuestion')}</p>
+              <label class="flex cursor-pointer items-center gap-2 text-fg">
+                <input type="radio" bind:group={sheetScope} value="workbook" class="accent-accent" data-testid="scope-workbook" />
+                {t('export.scopeWorkbook')}
+                <span class="text-xs text-muted">{t('export.scopeWorkbookHint', { count: formatCount(sheets.length, getLocaleTag()) })}</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg">
+                <input type="radio" bind:group={sheetScope} value="active" class="accent-accent" data-testid="scope-active" />
+                {t('export.scopeActive')}
+                <span class="text-xs text-muted">(“{sheets.find((s) => s.id === activeSheetId)?.name}”)</span>
+              </label>
+              <label class="flex cursor-pointer items-center gap-2 text-fg">
+                <input type="radio" bind:group={sheetScope} value="selected" class="accent-accent" data-testid="scope-selected" />
+                {t('export.scopeSelected')}
+              </label>
+            </div>
+            {#if sheetScope === 'selected'}
+              <div class="mt-2 max-h-40 space-y-0.5 overflow-y-auto rounded-lg border border-line bg-surface p-2" data-testid="sheet-picker">
+                {#each sheets as s (s.id)}
+                  <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-fg hover:bg-surface2">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(s.id)}
+                      onchange={(e) => toggleSheet(s.id, (e.currentTarget as HTMLInputElement).checked)}
+                      class="h-4 w-4 accent-accent"
+                    />
+                    <span class="min-w-0 flex-1 truncate font-medium">{s.name}</span>
+                    <span class="shrink-0 text-xs text-muted">{t('home.rows', { count: formatCount(s.rows, getLocaleTag()) })} · {t('home.columns', { count: formatCount(s.columns.length, getLocaleTag()) })}</span>
+                  </label>
+                {/each}
+              </div>
+            {/if}
+            <p class="mt-1.5 text-xs text-muted">{t('export.scopeNote')}</p>
+            {#if isDelimited && selectedSheets.length > 1}
+              <div class="mt-3 space-y-1.5">
+                <p class="font-medium text-fg">{t('export.csvMultiMode')}</p>
+                <label class="flex cursor-pointer items-center gap-2 text-fg">
+                  <input type="radio" bind:group={csvMultiMode} value="separate" class="accent-accent" data-testid="export-csv-multi-separate" />
+                  {t('export.csvMultiSeparate')}
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 text-fg">
+                  <input type="radio" bind:group={csvMultiMode} value="zip" class="accent-accent" data-testid="export-csv-multi-zip" />
+                  {t('export.csvMultiZip')}
+                </label>
+                <label class="flex cursor-pointer items-center gap-2 text-fg">
+                  <input type="radio" bind:group={csvMultiMode} value="single" class="accent-accent" data-testid="export-csv-multi-single" />
+                  {t('export.csvMultiSingle')}
+                </label>
+              </div>
+            {/if}
+          {/if}
+        </fieldset>
+
         <!-- Format -->
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('export.format')}</legend>
@@ -371,67 +502,6 @@
           </fieldset>
         {/if}
 
-        <!-- Rows -->
-        <fieldset>
-          <legend class="mb-2 font-medium text-fg">{t('export.rowsQuestion')}</legend>
-          <div class="space-y-1.5">
-            <label class="flex cursor-pointer items-center gap-2 text-fg">
-              <input type="radio" bind:group={mode} value="view" class="accent-accent" disabled={!!selectedTemplate} />
-              {t('export.viewOnly')}
-              <span class="text-xs text-muted">{t('export.viewOnlyHint', { count: formatCount(viewRows, getLocaleTag()) })}</span>
-            </label>
-            <label class="flex cursor-pointer items-center gap-2 text-fg">
-              <input type="radio" bind:group={mode} value="all" class="accent-accent" disabled={!!selectedTemplate} />
-              {t('export.allData')}
-              <span class="text-xs text-muted">{t('export.allDataHint', { count: formatCount(totalRows, getLocaleTag()) })}</span>
-            </label>
-          </div>
-        </fieldset>
-
-        <!-- Worksheets (XLSX multi-sheet) -->
-        {#if (format === 'xlsx' || format === 'ods') && sheets.length > 1 && !selectedTemplate}
-          <fieldset>
-            <legend class="mb-2 font-medium text-fg">{t('export.sheetsQuestion')}</legend>
-            <div class="space-y-1.5">
-              <label class="flex cursor-pointer items-center gap-2 text-fg">
-                <input type="radio" bind:group={sheetScope} value="workbook" class="accent-accent" data-testid="scope-workbook" />
-                {t('export.scopeWorkbook')}
-                <span class="text-xs text-muted">{t('export.scopeWorkbookHint', { count: formatCount(sheets.length, getLocaleTag()) })}</span>
-              </label>
-              <label class="flex cursor-pointer items-center gap-2 text-fg">
-                <input type="radio" bind:group={sheetScope} value="active" class="accent-accent" data-testid="scope-active" />
-                {t('export.scopeActive')}
-                <span class="text-xs text-muted">(“{sheets.find((s) => s.id === activeSheetId)?.name}”)</span>
-              </label>
-              <label class="flex cursor-pointer items-center gap-2 text-fg">
-                <input type="radio" bind:group={sheetScope} value="selected" class="accent-accent" data-testid="scope-selected" />
-                {t('export.scopeSelected')}
-              </label>
-            </div>
-            {#if sheetScope === 'selected'}
-              <div class="mt-2 max-h-40 space-y-0.5 overflow-y-auto rounded-lg border border-line bg-surface p-2" data-testid="sheet-picker">
-                {#each sheets as s (s.id)}
-                  <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-fg hover:bg-surface2">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.has(s.id)}
-                      onchange={(e) => toggleSheet(s.id, (e.currentTarget as HTMLInputElement).checked)}
-                      class="h-4 w-4 accent-accent"
-                    />
-                    <span class="min-w-0 flex-1 truncate font-medium">{s.name}</span>
-                    <span class="shrink-0 text-xs text-muted">{t('home.rows', { count: formatCount(s.rows, getLocaleTag()) })} · {t('home.columns', { count: formatCount(s.columns.length, getLocaleTag()) })}</span>
-                  </label>
-                {/each}
-              </div>
-            {/if}
-            <p class="mt-1.5 text-xs text-muted">
-              {t('export.scopeNote')}
-            </p>
-          </fieldset>
-        {:else if (format === 'csv' || format === 'tsv') && sheets.length > 1}
-          <p class="text-xs text-muted">{t('export.csvActiveOnly')}</p>
-        {/if}
-
         {#if size !== 'normal'}
           <div
             class="flex gap-2 rounded-lg border px-3 py-2.5 text-xs {size === 'huge'
@@ -465,15 +535,6 @@
             </p>
           </div>
         {/if}
-
-        <!-- File name -->
-        <label class="block">
-          <span class="mb-1 block font-medium text-fg">{t('export.fileName')}</span>
-          <div class="flex items-center gap-1">
-            <input bind:value={baseName} class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-filename" />
-            <span class="text-muted">{ext}</span>
-          </div>
-        </label>
 
         {#if format === 'xlsx'}
           <div class="space-y-3 rounded-lg bg-surface2 p-3">
@@ -520,15 +581,6 @@
                 />
               </label>
             </div>
-            {#if sheets.length > 1}
-              <label class="block">
-                <span class="mb-1 block text-xs font-medium text-muted">{t('export.jsonMultiSheet')}</span>
-                <select bind:value={jsonMultiSheet} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-json-multisheet">
-                  <option value="active">{t('export.jsonMultiActive')}</option>
-                  <option value="keyed-object">{t('export.jsonMultiKeyed')}</option>
-                </select>
-              </label>
-            {/if}
           </div>
         {:else if format === 'xml'}
           <div class="space-y-3 rounded-lg bg-surface2 p-3">
@@ -585,15 +637,21 @@
               {t('export.includeHeader')}
             </label>
           </div>
-        {:else}
+        {:else if format === 'csv'}
           <div class="space-y-2">
             <label class="block">
               <span class="mb-1 block font-medium text-fg">{t('export.separator')}</span>
-              <select bind:value={csvDelimiter} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg">
-                <option value=",">Comma ( , )</option>
-                <option value=";">Semicolon ( ; )</option>
-                <option value={'\t'}>Tab</option>
-              </select>
+              <div class="flex items-center gap-2">
+                <select bind:value={csvDelimiterChoice} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-delimiter">
+                  <option value=",">Comma ( , )</option>
+                  <option value=";">Semicolon ( ; )</option>
+                  <option value={'\t'}>Tab</option>
+                  <option value="__custom__">{t('export.customDelimiter')}</option>
+                </select>
+                {#if csvDelimiterChoice === '__custom__'}
+                  <input bind:value={csvCustomChar} maxlength="1" class="w-14 rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-custom" aria-label={t('export.customDelimiter')} />
+                {/if}
+              </div>
             </label>
             <label class="flex cursor-pointer items-center gap-2 text-fg">
               <input type="checkbox" bind:checked={includeHeader} class="h-4 w-4 accent-accent" data-testid="export-include-header" />
@@ -601,10 +659,60 @@
             </label>
           </div>
         {/if}
+
+        <!-- Overview (Fase 7): file name, scope, warnings, preview -->
+        <div class="space-y-3 rounded-lg border border-line bg-surface2 p-3" data-testid="export-overview">
+          <label class="block">
+            <span class="mb-1 block font-medium text-fg">{t('export.fileName')}</span>
+            <div class="flex items-center gap-1">
+              <input bind:this={fileNameInput} bind:value={baseName} class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-filename" />
+              <span class="text-muted">{ext}</span>
+            </div>
+          </label>
+          <p class="text-xs text-muted" role="status">
+            {t('export.expectedFiles', { count: formatCount(expectedFileCount, getLocaleTag()) })}
+            · {t('export.rowsWill', { count: formatCount(exportRowTotal, getLocaleTag()) })}
+          </p>
+          <ul class="space-y-0.5 text-xs text-muted">
+            {#each selectedSheets as s (s.id)}
+              <li><span class="font-medium text-fg">{s.name}</span> · {t('home.rows', { count: formatCount(s.id === activeSheetId && mode === 'view' ? viewRows : s.rows, getLocaleTag()) })} · {t('home.columns', { count: formatCount(s.columns.length, getLocaleTag()) })}</li>
+            {/each}
+          </ul>
+          {#each overviewWarnings as w (w)}
+            <p class="flex items-center gap-1.5 text-xs text-warning" role="status">
+              <AlertTriangle size={12} class="shrink-0" /> {t(w)}
+            </p>
+          {/each}
+          {#if previewSheet && previewColumns.length > 0}
+            <div>
+              <p class="mb-1 text-xs font-medium text-muted">{t('export.previewTitle')} · {previewSheet.name}</p>
+              <div class="max-h-44 overflow-auto rounded-lg border border-line bg-surface" data-testid="export-preview">
+                <table class="min-w-full border-collapse text-xs">
+                  <thead>
+                    <tr class="bg-surface2">
+                      {#each previewColumns as c (c.id)}
+                        <th class="border-b border-line px-2 py-1.5 text-left font-semibold whitespace-nowrap text-fg">{c.label}</th>
+                      {/each}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {#each (previewSheet.previewRows ?? []).slice(0, 8) as row, ri (ri)}
+                      <tr>
+                        {#each previewColumns as c, ci (c.id)}
+                          <td class="max-w-40 truncate border-b border-line px-2 py-1 whitespace-nowrap text-fg">{row[ci] ?? ''}</td>
+                        {/each}
+                      </tr>
+                    {/each}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          {/if}
+        </div>
       </div>
 
       <div class="flex shrink-0 items-center justify-between px-5 py-4">
-        <span class="text-xs text-muted">{t('export.rowsWill', { count: formatCount(format === 'xlsx' ? exportRowTotal : rowCount, getLocaleTag()) })}</span>
+        <span class="text-xs text-muted">{t('export.rowsWill', { count: formatCount(exportRowTotal, getLocaleTag()) })}</span>
         <div class="flex gap-2">
           {#if exporting}
             <button class="rounded-lg border border-danger/50 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => onCancelExport?.()} data-testid="export-cancel">
@@ -615,7 +723,7 @@
             <button
               class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               onclick={submit}
-              disabled={format === 'xlsx' && sheetScope === 'selected' && selectedIds.size === 0}
+              disabled={sheetScope === 'selected' && selectedIds.size === 0}
               data-testid="export-confirm"
             >
               <Download size={16} /> {t('export.exportBtn')}

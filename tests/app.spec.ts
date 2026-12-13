@@ -206,6 +206,82 @@ test('ODS upload → sheet preview → editor → ODS export (0.5.0 Fase 5)', as
   expect(contentXml).toContain('<text:p>Alice</text:p>');
 });
 
+test('export wizard: CSV multi-sheet defaults to one ZIP with per-sheet files (0.5.0 Fase 7)', async ({
+  page,
+}) => {
+  const fixture = await makeTwoSheetFixture('csv-multi');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+  await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
+
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'CSV (.csv)' }).click();
+  await expect(page.getByTestId('export-csv-multi-zip')).toBeVisible();
+  await expect(page.getByTestId('export-csv-multi-zip')).toBeChecked();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.zip$/);
+  const entries = unzipSync(new Uint8Array(fs.readFileSync(await download.path())));
+  const names = Object.keys(entries).sort();
+  expect(names).toEqual(['Mensen.csv', 'Tweede.csv']);
+  const dec = new TextDecoder();
+  expect(dec.decode(entries['Mensen.csv'])).toContain('Ada');
+  expect(dec.decode(entries['Tweede.csv'])).toContain('Alleen dit blad');
+});
+
+test('export wizard: JSON multi-sheet exports one keyed object (0.5.0 Fase 7)', async ({
+  page,
+}) => {
+  const fixture = await makeTwoSheetFixture('json-multi');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('xlsx-read-all').click();
+  await page.getByTestId('open-workbook-all').click();
+
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'JSON (.json)' }).click();
+  await expect(page.getByTestId('export-overview')).toContainText('Expected files: 1');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const parsed = JSON.parse(fs.readFileSync(await download.path(), 'utf8')) as Record<
+    string,
+    unknown[]
+  >;
+  expect(Object.keys(parsed).sort()).toEqual(['Mensen', 'Tweede']);
+});
+
+test('export wizard: CSV custom delimiter without header, Escape closes (0.5.0 Fase 7)', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'CSV (.csv)' }).click();
+  await page.getByTestId('export-csv-delimiter').selectOption('__custom__');
+  await page.getByTestId('export-csv-custom').fill('|');
+  await page.getByTestId('export-include-header').uncheck();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const text = fs.readFileSync(await download.path(), 'utf8');
+  expect(text).not.toContain('name|');
+  expect(text).toMatch(/^[^\r\n]+\|[^\r\n]+/);
+
+  // Escape closes the wizard without exporting.
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('export-filename')).toBeHidden();
+});
+
 test('wizard: ambiguous file asks for manual format confirmation (0.5.0 Fase 6)', async ({
   page,
 }) => {
