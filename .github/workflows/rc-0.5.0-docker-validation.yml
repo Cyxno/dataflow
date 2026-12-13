@@ -1,0 +1,237 @@
+# RC Docker validation (0.5.0-rc.1) — temporary, isolated validation only.
+#
+# Triggered ONLY by a push to release/0.5.0-rc. This file lives on commits
+# directly on top of the approved RC commit; the job verifies that pedigree
+# (every commit since the RC SHA touches only this workflow file), so the
+# built image's application code is byte-identical to the approved RC.
+# No secrets, no GHCR, no deployment.
+name: RC Docker Validation
+
+on:
+  push:
+    branches: [release/0.5.0-rc]
+
+permissions:
+  contents: read
+
+env:
+  EXPECTED_RC_SHA: 835d0d6b033b02cc65be7960b05c8ed388acce4e
+  IMAGE_TAG: sheetslicer:0.5.0-rc.1
+  CONTAINER_NAME: sheetslicer-rc-validation
+  HOST_PORT: "18080"
+
+jobs:
+  docker-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository (full history)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify commit pedigree (code == approved RC)
+        run: |
+          set -euo pipefail
+          HEAD_SHA="$(git rev-parse HEAD)"
+          PARENT_SHA="$(git rev-parse HEAD^)"
+          echo "HEAD=$HEAD_SHA"
+          echo "PARENT=$PARENT_SHA"
+          echo "EXPECTED_RC=$EXPECTED_RC_SHA"
+          git merge-base --is-ancestor "$EXPECTED_RC_SHA" HEAD
+          CHANGED="$(git diff --name-only "$EXPECTED_RC_SHA" HEAD -- . ':(exclude).github/workflows/rc-0.5.0-docker-validation.yml')"
+          if [ -n "$CHANGED" ]; then
+            echo "Unexpected changes since RC commit:"; echo "$CHANGED"; exit 1
+          fi
+          # Every commit on top of the RC must touch only this workflow file.
+          for c in $(git rev-list "$EXPECTED_RC_SHA..HEAD"); do
+            FILES="$(git diff-tree --no-commit-id --name-only -r "$c")"
+            test "$FILES" = ".github/workflows/rc-0.5.0-docker-validation.yml"
+          done
+          echo "Pedigree OK: app code identical to $EXPECTED_RC_SHA"
+
+      - name: Record runner context
+        run: |
+          mkdir -p "$RUNNER_TEMP/rc-evidence"
+          {
+            echo "runner_os=$RUNNER_OS"
+            echo "runner_arch=$RUNNER_ARCH"
+            echo "git_sha=$(git rev-parse HEAD)"
+            echo "expected_rc=$EXPECTED_RC_SHA"
+            date -u +%Y-%m-%dT%H:%M:%SZ
+          } > "$RUNNER_TEMP/rc-evidence/context.txt"
+          cat "$RUNNER_TEMP/rc-evidence/context.txt"
+
+      - name: Build Docker image
+        run: |
+          set -euo pipefail
+          START=$(date +%s)
+          docker buildx build --load --metadata-file "$RUNNER_TEMP/rc-evidence/build-metadata.json" -t "$IMAGE_TAG" .
+          END=$(date +%s)
+          echo "BUILD_SECONDS=$((END - START))" | tee -a "$RUNNER_TEMP/rc-evidence/context.txt"
+          docker inspect "$IMAGE_TAG" > "$RUNNER_TEMP/rc-evidence/image-inspect.json"
+          {
+            echo "image_id=$(docker inspect -f '{{.Id}}' "$IMAGE_TAG")"
+            echo "image_size_bytes=$(docker inspect -f '{{.Size}}' "$IMAGE_TAG")"
+            echo "image_arch=$(docker inspect -f '{{.Architecture}}' "$IMAGE_TAG")"
+            echo "manifest_digest=$(python3 -c "import json;print(json.load(open('$RUNNER_TEMP/rc-evidence/build-metadata.json')).get('containerimage.descriptor.digest',''))")"
+          } | tee -a "$RUNNER_TEMP/rc-evidence/context.txt"
+
+      - name: Start isolated container
+        run: |
+          set -euo pipefail
+          docker run -d --name "$CONTAINER_NAME" -e PORT=80 -p "$HOST_PORT:80" "$IMAGE_TAG"
+          for i in $(seq 1 30); do
+            if curl -fs "http://127.0.0.1:$HOST_PORT/healthz" >/dev/null 2>&1; then
+              echo "healthy after ${i}s"; break
+            fi
+            sleep 1
+          done
+          docker logs "$CONTAINER_NAME" > "$RUNNER_TEMP/rc-evidence/container-logs.txt" 2>&1 || true
+          curl -fs "http://127.0.0.1:$HOST_PORT/healthz"
+          curl -fs "http://127.0.0.1:$HOST_PORT/" | grep -q "SheetSlicer"
+          # SPA fallback + asset serving + cache headers
+          curl -fs "http://127.0.0.1:$HOST_PORT/some/deep/route" | grep -q "SheetSlicer"
+          asset=$(curl -fs "http://127.0.0.1:$HOST_PORT/" | grep -oE '/assets/index-[^"]+\.js' | head -1)
+          test -n "$asset"
+          curl -fsI "http://127.0.0.1:$HOST_PORT$asset" | grep -qi "cache-control: public, immutable"
+          curl -fsI "http://127.0.0.1:$HOST_PORT$asset" | grep -qi "content-type: application/javascript"
+          echo "container smoke OK"
+
+      - name: Set up Node for browser smoke test
+        uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+
+      - name: Browser smoke test against the container
+        run: |
+          cat > "$GITHUB_WORKSPACE/.rc-smoke.mjs" <<'SMOKE'
+          import { chromium } from '@playwright/test';
+          import fs from 'node:fs';
+          import path from 'node:path';
+
+          const BASE = 'http://127.0.0.1:18080';
+          const results = [];
+          const check = (name, ok, detail = '') => {
+            results.push({ name, ok: !!ok, detail });
+            console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+          };
+          const browser = await chromium.launch();
+          const page = await browser.newPage();
+          const consoleErrors = [];
+          const externalRequests = [];
+          page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
+          page.on('pageerror', (e) => consoleErrors.push(String(e)));
+          page.on('request', (r) => {
+            const u = r.url();
+            if (!u.startsWith(BASE) && !u.startsWith('data:') && !u.startsWith('blob:')) externalRequests.push(u);
+          });
+
+          try {
+            await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+            check('app loads', await page.getByText('Your files stay on your device').first().isVisible());
+
+            const csvPath = path.join(process.env.RUNNER_TEMP, 'smoke.csv');
+            fs.writeFileSync(csvPath, ['Name;Email;Amount', '  Jan Jansen  ;TEST@example.com;100', 'Piet;test@example.com;50'].join('\n'));
+            await page.getByTestId('file-input').setInputFiles(csvPath);
+            await page.getByTestId('open-editor').click();
+            await page.getByTestId('data-table').waitFor();
+            check('CSV import opens editor', await page.getByText('2 of 2 rows').isVisible());
+
+            await page.getByTestId('dup-open').click();
+            await page.getByTestId('dup-dialog').waitFor();
+            check('duplicate detection dialog', await page.getByTestId('dup-summary').isVisible());
+            await page.keyboard.press('Escape');
+
+            await page.getByTestId('sm-open').click();
+            await page.getByTestId('sm-dialog').waitFor();
+            check('split/merge dialog opens', true);
+            await page.keyboard.press('Escape');
+
+            await page.getByTestId('grp-open').click();
+            await page.getByTestId('grp-dialog').waitFor();
+            check('group & aggregate dialog opens', await page.getByTestId('grp-preview').isVisible());
+            await page.keyboard.press('Escape');
+
+            await page.getByTestId('recipe-open').click();
+            await page.getByTestId('recipe-panel').waitFor();
+            check('recipes panel opens', true);
+            await page.keyboard.press('Escape');
+
+            await page.getByTestId('clean-toggle').click();
+            await page.getByRole('button', { name: /Trim whitespace/ }).click();
+            await page.getByTestId('preview-dialog').waitFor();
+            check('preview dialog renders for transform', true);
+            await page.getByTestId('preview-cancel').click();
+            check('preview cancel keeps data', await page.getByText('2 of 2 rows').isVisible());
+
+            // XLSX export download
+            await page.getByTestId('export-open').click();
+            const downloadPromise = page.waitForEvent('download', { timeout: 30000 });
+            await page.getByTestId('export-confirm').click();
+            const download = await downloadPromise;
+            const xlsxPath = path.join(process.env.RUNNER_TEMP, 'smoke-export.xlsx');
+            await download.saveAs(xlsxPath);
+            check('XLSX export downloads nonempty file', fs.statSync(xlsxPath).size > 1000, `${fs.statSync(xlsxPath).size} bytes`);
+
+            // JSON import via a fresh home visit
+            await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+            const jsonPath = path.join(process.env.RUNNER_TEMP, 'smoke.json');
+            fs.writeFileSync(jsonPath, JSON.stringify([{ name: 'Alice', city: 'Amsterdam' }]));
+            await page.getByTestId('file-input').setInputFiles(jsonPath);
+            await page.getByTestId('open-editor-json').waitFor();
+            await page.getByTestId('open-editor-json').click();
+            await page.getByTestId('data-table').waitFor();
+            check('JSON import opens editor', await page.getByText('Amsterdam', { exact: true }).first().isVisible());
+
+            // ODS export download
+            await page.getByTestId('export-open').click();
+            await page.locator('label', { hasText: 'ODS (.ods)' }).click();
+            const odsPromise = page.waitForEvent('download', { timeout: 30000 });
+            await page.getByTestId('export-confirm').click();
+            const odsDownload = await odsPromise;
+            check('ODS export downloads .ods file', /\.ods$/.test(odsDownload.suggestedFilename()), odsDownload.suggestedFilename());
+
+            // Multi-sheet: import-all on the repo fixture
+            await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+            const allPath = path.join(process.env.GITHUB_WORKSPACE, 'tests/fixtures/sample-all.xlsx');
+            await page.getByTestId('file-input').setInputFiles(allPath);
+            await page.getByTestId('xlsx-read-all').click();
+            await page.getByTestId('open-workbook-all').click();
+            const tabCount = await page.getByTestId('sheet-tab').count();
+            check('multi-sheet workbook opens with multiple tabs', tabCount >= 2, `${tabCount} tabs`);
+
+            check('no console errors', consoleErrors.length === 0, consoleErrors.join(' | '));
+            check('no external network requests', externalRequests.length === 0, externalRequests.join(', '));
+          } catch (e) {
+            check('smoke script completed', false, String(e));
+          } finally {
+            fs.writeFileSync(path.join(process.env.RUNNER_TEMP, 'rc-evidence/smoke-results.json'), JSON.stringify(results, null, 2));
+            await browser.close();
+          }
+          const failed = results.filter((r) => !r.ok);
+          if (failed.length > 0) process.exit(1);
+          SMOKE
+          node "$GITHUB_WORKSPACE/.rc-smoke.mjs"
+
+      - name: Save image artifact (validation only, 7 days)
+        if: always()
+        run: |
+          set -euo pipefail
+          docker save "$IMAGE_TAG" | gzip > "$RUNNER_TEMP/rc-evidence/sheetslicer-0.5.0-rc.1.tar.gz"
+          ls -lh "$RUNNER_TEMP/rc-evidence/"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sheetslicer-0.5.0-rc.1-image
+          path: ${{ runner.temp }}/rc-evidence/
+          retention-days: 7
+
+      - name: Cleanup container (always)
+        if: always()
+        run: |
+          docker rm -f "$CONTAINER_NAME" 2>/dev/null || true
+          docker ps -a --filter "name=$CONTAINER_NAME" --format '{{.ID}}' | grep -q . && exit 1 || echo "container removed"
