@@ -105,6 +105,19 @@ describe('distribution configuration guards', () => {
     }
   });
 
+  it('pins the CSP connect-src policy to the ADR-0002 default (template + Dockerfile)', () => {
+    const nginx = read('nginx/default.conf.template');
+    const copies = nginx.match(/connect-src 'self' \$\{CONNECT_SRC_EXTRA\}/g) ?? [];
+    expect(copies).toHaveLength(3);
+    expect(read('Dockerfile')).toContain(
+      'ENV CONNECT_SRC_EXTRA="https: http://localhost:* http://127.0.0.1:* http://[::1]:*"',
+    );
+    // No widening elsewhere: script/object defaults stay strict.
+    expect(nginx).toContain("script-src 'self' 'unsafe-inline'");
+    expect(nginx).not.toContain("script-src 'self' https:");
+    expect(nginx).not.toContain('connect-src *');
+  });
+
   it('keeps least-privilege permissions on the publish workflow', () => {
     const wf = read('.github/workflows/publish-ghcr.yml');
     expect(wf).toContain('contents: read');

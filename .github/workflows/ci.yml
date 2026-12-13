@@ -57,3 +57,8 @@ jobs:
           curl -fs http://127.0.0.1:18080/ | grep -q "DataFlow"
           curl -fsI http://127.0.0.1:18080/manifest.webmanifest | grep -qi "Content-Type: application/manifest+json"
           curl -fsI http://127.0.0.1:18080/favicon.svg | grep -qi "Content-Type: image/svg+xml"
+          curl -fsI http://127.0.0.1:18080/ | grep -qi "connect-src 'self' https:"
+          docker run -d --name dataflow-ci-strict -p 18082:8080 -e CONNECT_SRC_EXTRA="" dataflow:ci
+          for i in $(seq 1 20); do curl -fs http://127.0.0.1:18082/healthz >/dev/null && break; sleep 1; done
+          ! curl -fsI http://127.0.0.1:18082/ | grep -qi "connect-src 'self' https:"
+          docker rm -f dataflow-ci-strict
