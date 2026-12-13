@@ -90,7 +90,12 @@ jobs:
             test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
             echo "Verified HEAD equals pinned source_sha"
           else
-            git describe --tags --exact-match HEAD
+            DESCRIBE=$(git describe --tags --exact-match HEAD)
+            if [ "$DESCRIBE" != "$RELEASE_TAG" ]; then
+              echo "::error::HEAD is tagged $DESCRIBE, expected exactly $RELEASE_TAG"
+              exit 1
+            fi
+            echo "Verified HEAD is exactly tag $RELEASE_TAG"
           fi
 
       - name: Log in to GHCR
