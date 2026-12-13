@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -48,13 +48,16 @@ describe('distribution configuration guards', () => {
     const wf = read('.github/workflows/publish-ghcr.yml');
     const lines = wf.split('\n');
     lines.forEach((line, i) => {
-      if (!line.includes('${{ inputs.')) return;
+      const isInput = line.includes('${{ inputs.');
+      const isSecret = line.includes('${{ secrets.');
+      if (!isInput && !isSecret) return;
       const context = lines.slice(Math.max(0, i - 4), i + 1).join('\n');
+      const inEnvMapping = /^\s*[A-Z_]+:\s*\$\{\{/.test(line) || context.includes('env:');
       const allowed =
         /^\s*(ref:|IMAGE_NAME:|IMAGE_TAG:|RELEASE_TAG:|SOURCE_REF:|SOURCE_SHA:|OVERWRITE_TAG:)/.test(line) ||
-        context.includes('env:') ||
+        inEnvMapping ||
         context.includes('with:');
-      expect(allowed, `line ${i + 1} interpolates inputs outside env/with: ${line.trim()}`).toBe(true);
+      expect(allowed, `line ${i + 1} interpolates outside env/with: ${line.trim()}`).toBe(true);
     });
   });
 
@@ -72,6 +75,13 @@ describe('distribution configuration guards', () => {
     expect(wf).toContain('Refuse to overwrite an existing image tag');
     expect(wf).toContain('docker manifest inspect');
     expect(wf).toContain('overwrite_tag');
+    // Fail-closed: only a recognisable 404 proceeds; other inspect
+    // errors refuse. The refusal must actually exit non-zero.
+    expect(wf).toContain('INSPECT_CODE');
+    expect(wf).toContain('manifest unknown');
+    expect(wf).toContain('refusing to publish (fail-closed)');
+    expect(wf).toContain('Refusing to overwrite');
+    expect(wf).toContain('exit 1');
     // The guard must run before the build/push step.
     expect(wf.indexOf('Refuse to overwrite')).toBeLessThan(wf.indexOf('Build and push image'));
   });
@@ -84,11 +94,13 @@ describe('distribution configuration guards', () => {
   });
 
   it('does not persist checkout credentials in any workflow', () => {
-    for (const f of ['.github/workflows/publish-ghcr.yml', '.github/workflows/ci.yml']) {
-      const wf = read(f);
+    const dir = join(root, '.github/workflows');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.yml'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const wf = read(join('.github/workflows', f));
       const checkouts = wf.match(/uses: actions\/checkout@v4/g) ?? [];
       const persisted = wf.match(/persist-credentials: false/g) ?? [];
-      expect(checkouts.length, f).toBeGreaterThan(0);
       expect(persisted.length, f).toBe(checkouts.length);
     }
   });

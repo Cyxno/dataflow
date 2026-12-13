@@ -99,7 +99,10 @@ jobs:
           fi
 
       - name: Log in to GHCR
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
 
       - name: Refuse to overwrite an existing image tag (unless explicitly allowed)
         run: |
@@ -110,16 +113,22 @@ jobs:
           # only repo writers can dispatch; overwriting requires a pinned
           # source_sha and is logged with the existing digest; and package
           # owners can additionally set an immutable-tag rule in the GHCR
-          # package settings. Default posture is fail-closed.
-          if docker manifest inspect "$TARGET" >/dev/null 2>&1; then
+          # package settings. Default posture is fail-closed: only a
+          # recognisable "manifest unknown" (404) means safe to push; any
+          # other inspect failure (network, auth, registry blip) refuses.
+          INSPECT_OUT=$(docker manifest inspect "$TARGET" 2>&1) && INSPECT_CODE=0 || INSPECT_CODE=$?
+          if [ "$INSPECT_CODE" -eq 0 ]; then
             EXISTING=$(docker manifest inspect --verbose "$TARGET" 2>/dev/null | grep -m1 -oE '"digest":\s*"sha256:[a-f0-9]{64}"' | sed 's/.*\(sha256:[a-f0-9]*\)".*/\1/' || true)
             if [ "$OVERWRITE_TAG" != "true" ]; then
               echo "::error::Image tag already exists: $TARGET (${EXISTING:-digest unknown}). Refusing to overwrite; set overwrite_tag=true only for a deliberate SHA-pinned re-publication."
               exit 1
             fi
             echo "::warning::Overwriting existing image tag $TARGET (${EXISTING:-digest unknown}) - deliberate overwrite_tag=true with pinned source_sha $SOURCE_SHA"
-          else
+          elif printf '%s' "$INSPECT_OUT" | grep -qiE 'manifest unknown|not found|404'; then
             echo "No existing image at $TARGET; safe to push."
+          else
+            echo "::error::Could not determine whether $TARGET exists; inspect failed (exit $INSPECT_CODE): $INSPECT_OUT - refusing to publish (fail-closed)."
+            exit 1
           fi
 
       - name: Build and push image
