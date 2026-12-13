@@ -103,10 +103,10 @@
     const list = [{ id: 'api-import', label: t('palette.apiImport') }];
     if (view === 'home') list.push({ id: 'sample', label: t('palette.sampleData') });
     if (view === 'editor') {
-      list.push(
-        { id: 'join', label: t('palette.joinSheets') },
-        { id: 'refresh-api', label: t('palette.refreshApi') },
-      );
+      list.push({ id: 'join', label: t('palette.joinSheets') });
+      if (currentSheet?.source?.apiConnectionId) {
+        list.push({ id: 'refresh-api', label: t('palette.refreshApi') });
+      }
     }
     list.push(
       { id: 'theme', label: t('palette.toggleTheme') },
@@ -155,6 +155,8 @@
   // '?' opens the shortcuts overview (never while typing in a field).
   $effect(() => {
     const handler = (e: KeyboardEvent) => {
+      // The palette handles its own Escape; don't also close shortcuts.
+      if (paletteOpen && e.key === 'Escape') return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         paletteOpen = !paletteOpen;
