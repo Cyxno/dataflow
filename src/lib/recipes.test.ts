@@ -180,3 +180,54 @@ describe('JSON import/export', () => {
     expect(ensureUniqueRecipeId(r, []).id).toBe(r.id);
   });
 });
+
+describe('apiFetch step validation (ADR-0006)', () => {
+  const withApiFetch = (params: Record<string, unknown>, extraSteps: unknown[] = []) =>
+    validateRecipe({
+      id: 'r-api',
+      name: 'API recipe',
+      formatVersion: 1,
+      version: 1,
+      steps: [{ id: 's1', kind: 'apiFetch', params }, ...extraSteps],
+    });
+
+  it('accepts a reference-only apiFetch step', () => {
+    const { recipe, errors } = withApiFetch({ connectionId: 'conn-1' });
+    expect(errors).toEqual([]);
+    expect(recipe?.steps[0]?.kind).toBe('apiFetch');
+  });
+
+  it('rejects credential-shaped and unknown params (allowlist)', () => {
+    for (const bad of [
+      { connectionId: 'c', url: 'https://api.test' },
+      { connectionId: 'c', token: 'sekret' },
+      { connectionId: 'c', headers: { Authorization: 'Bearer x' } },
+      { connectionId: 'c', password: 'sekret' },
+      { connectionId: 'c', anything: 1 },
+    ]) {
+      const { recipe, errors } = withApiFetch(bad);
+      expect(recipe).toBeUndefined();
+      expect(errors.join(' ')).toContain('not allowed in apiFetch');
+    }
+  });
+
+  it('requires connectionId', () => {
+    expect(withApiFetch({}).errors.join(' ')).toContain('connectionId');
+    expect(withApiFetch({ connectionId: '' }).errors.join(' ')).toContain('connectionId');
+  });
+
+  it('apiFetch must be the first step', () => {
+    const { recipe, errors } = validateRecipe({
+      id: 'r2',
+      name: 'Wrong order',
+      formatVersion: 1,
+      version: 1,
+      steps: [
+        { id: 's1', kind: 'trimWhitespace', params: { columnId: 'c1' } },
+        { id: 's2', kind: 'apiFetch', params: { connectionId: 'conn-1' } },
+      ],
+    });
+    expect(recipe).toBeUndefined();
+    expect(errors.join(' ')).toContain('first step');
+  });
+});

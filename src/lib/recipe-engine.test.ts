@@ -312,4 +312,16 @@ describe('performance smoke', () => {
     if (out.ok) expect(out.dataset.rows.length).toBe(24_500);
     expect(elapsed).toBeLessThan(5_000);
   });
+
+  it('sync runner refuses apiFetch steps (async runner required)', () => {
+    const d = makeDataset();
+    const r = recipe([step('s1', 'apiFetch', { connectionId: 'conn-1' })]);
+    const out = runRecipe(r, d);
+    expect(out.ok).toBe(false);
+    if (!out.ok) {
+      expect(out.error?.kind).toBe('apiFetch');
+      expect(out.error?.message).toContain('async API runner');
+      expect(out.dataset).toBe(d);
+    }
+  });
 });
