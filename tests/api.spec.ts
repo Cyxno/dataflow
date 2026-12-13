@@ -30,6 +30,24 @@ function jsonRoute(body: unknown, status = 200, headers: Record<string, string> 
   };
 }
 
+test('DIAG raw fetch via route interception', async ({ page }) => {
+  await page.route(/api\.test\//, (route) =>
+    route.fulfill({ contentType: 'application/json', body: '{"ok":true}' }),
+  );
+  await page.goto('/');
+  const out = await page.evaluate(async () => {
+    try {
+      const r = await fetch('https://api.test/x', { credentials: 'omit' });
+      return `status:${r.status} url:${r.url} body:${await r.text()}`;
+    } catch (e) {
+      return `ERR:${e instanceof Error ? `${e.name}:${e.message}` : String(e)}`;
+    }
+  });
+  // eslint-disable-next-line no-console
+  console.log('DIAG_FETCH_RESULT:', out);
+  expect(out, out).toContain('status:200');
+});
+
 test('API import: envelope response → root choice → new workbook', async ({ page }) => {
   await page.route(/api\.test\//, jsonRoute({
     meta: { total: 2 },
