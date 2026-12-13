@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { ArrowLeft, ArrowRight, Link2, Loader2, Plus, TriangleAlert, X } from 'lucide-svelte';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import { formatCount } from '../lib/format';
@@ -149,6 +149,7 @@
   let previewLoading = $state(false);
   let previewError = $state<string | null>(null);
   let previewGen = 0;
+  let previewController: AbortController | null = null;
 
   function errorText(e: unknown): string {
     if (!(e instanceof ApiFetchError)) return t('api.errGeneric');
@@ -194,10 +195,15 @@
   async function runPreview(): Promise<void> {
     if (!assembled) return;
     const gen = ++previewGen;
+    // Supersede any running parse: abort it instead of letting
+    // concurrent full-payload parses pile up (review M1, Fase D).
+    previewController?.abort();
+    previewController = new AbortController();
+    const controller = previewController;
     previewLoading = true;
     previewError = null;
     try {
-      const hooks = abortController ? { signal: abortController.signal } : undefined;
+      const hooks = { signal: controller.signal };
       const result = await parseApiPayload(
         assembled,
         {
@@ -224,8 +230,10 @@
     if (assembled && step === 2) void runPreview();
   });
 
+  let confirmedOrigin = $state('');
+
   async function doFetch(): Promise<void> {
-    if (!validated.ok || !originConfirmed || fetching) return;
+    if (!validated.ok || !originConfirmed || origin !== confirmedOrigin || fetching) return;
     step = 2;
     fetching = true;
     fetchError = null;
@@ -260,6 +268,11 @@
   function cancelFetch(): void {
     abortController?.abort();
   }
+
+  onDestroy(() => {
+    abortController?.abort();
+    previewController?.abort();
+  });
 
   // --- Step 3: destination ------------------------------------------------
   let destMode = $state<'new' | 'append'>('new');
@@ -377,6 +390,9 @@
             type="checkbox"
             class="mt-0.5"
             bind:checked={originConfirmed}
+            onchange={(e) => {
+              confirmedOrigin = e.currentTarget.checked ? origin : '';
+            }}
             disabled={!validated.ok}
             data-testid="api-origin-confirm"
           />
@@ -391,7 +407,7 @@
           <div class="mb-2 flex gap-2">
             <input type="text" class="w-36 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.queryKeyPh')} bind:value={row.k} aria-label={t('api.queryKeyPh')} />
             <input type="text" class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.queryValuePh')} bind:value={row.v} aria-label={t('api.queryValuePh')} />
-            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (queryRows = queryRows.filter((_, j) => j !== i))} aria-label={t('api.cancelFetch')}>
+            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (queryRows = queryRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
               <X size={15} />
             </button>
           </div>
@@ -408,7 +424,7 @@
           <div class="mb-2 flex gap-2">
             <input type="text" class="w-44 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerNamePh')} bind:value={row.name} aria-label={t('api.headerNamePh')} />
             <input type="text" class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerValuePh')} bind:value={row.value} aria-label={t('api.headerValuePh')} />
-            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (headerRows = headerRows.filter((_, j) => j !== i))} aria-label={t('api.cancelFetch')}>
+            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (headerRows = headerRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
               <X size={15} />
             </button>
           </div>
@@ -483,7 +499,7 @@
           <span class="text-fg">{t('api.fetching')}</span>
           <span class="text-muted">{progress.label} · {formatCount(progress.done, getLocaleTag())}</span>
         </div>
-        <div class="mt-3 h-2 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done} aria-label={t('api.fetching')}>
+        <div class="mt-3 h-2 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuetext={String(progress.done)} aria-label={t('api.fetching')}>
           <div class="h-full bg-accent transition-all" style="width: {progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0}%"></div>
         </div>
         <button type="button" class="mt-4 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={cancelFetch} data-testid="api-cancel-fetch">
@@ -505,7 +521,7 @@
         {/if}
 
         {#if !assembled.multiPage && rootCandidates.length > 0}
-          <fieldset class="mt-5">
+          <fieldset class="mt-5" disabled={previewLoading}>
             <legend class="mb-2 text-sm font-semibold text-fg">{t('jsonpreview.structure')}</legend>
             <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('jsonpreview.structure')}>
               <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm {selectedRoot === AUTO_ROOT ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
@@ -521,7 +537,7 @@
           </fieldset>
         {/if}
 
-        <fieldset class="mt-5">
+        <fieldset class="mt-5" disabled={previewLoading}>
           <legend class="mb-2 text-sm font-semibold text-fg">{t('jsonpreview.arrayHandling')}</legend>
           <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('jsonpreview.arrayHandling')}>
             {#each [['json-string', 'jsonpreview.arrayJsonString'], ['expand-safe', 'jsonpreview.arrayExpand'], ['separate-sheet', 'jsonpreview.arraySeparate']] as [value, key] (value)}
@@ -539,6 +555,7 @@
         {:else if previewError}
           <div class="mt-5 rounded-lg bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{previewError}</div>
         {:else if preview}
+          <p class="mt-3 text-sm text-muted" role="status">{t('api.envelopeNote')}</p>
           {#each preview.warnings as warning (warning)}
             <p class="mt-3 rounded-lg bg-warningsoft px-3 py-2 text-sm text-warning" role="status">{warning}</p>
           {/each}

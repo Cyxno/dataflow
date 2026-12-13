@@ -1156,6 +1156,8 @@ export const en = {
   'api.errCancelled': 'Fetch cancelled — nothing was imported.',
   'api.errGeneric': 'Something went wrong while fetching. Please check the URL and try again.',
   'api.errParse': 'The fetched data could not be parsed as a table.',
+  'api.removeRow': 'Remove row',
+  'api.envelopeNote': 'Exports produce the records (or keyed sheets), not the original response envelope.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

@@ -1069,4 +1069,6 @@ export const de: TranslationDict = {
   'api.errCancelled': 'Abruf abgebrochen — nichts wurde importiert.',
   'api.errGeneric': 'Beim Abrufen ist etwas schiefgelaufen. Prüfe die URL und versuche es erneut.',
   'api.errParse': 'Die abgerufenen Daten konnten nicht als Tabelle verarbeitet werden.',
+  'api.removeRow': 'Zeile entfernen',
+  'api.envelopeNote': 'Exporte erzeugen die Datensätze (oder Schlüsselblätter), nicht die ursprüngliche Antwort-Hülle.',
 };

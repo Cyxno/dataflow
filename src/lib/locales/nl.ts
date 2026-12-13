@@ -1133,4 +1133,6 @@ export const nl: TranslationDict = {
   'api.errCancelled': 'Ophalen geannuleerd — er is niets geïmporteerd.',
   'api.errGeneric': 'Er ging iets mis bij het ophalen. Controleer de URL en probeer het opnieuw.',
   'api.errParse': 'De opgehaalde data kon niet als tabel worden verwerkt.',
+  'api.removeRow': 'Rij verwijderen',
+  'api.envelopeNote': 'Export produceert de records (of gesleutelde sheets), niet de originele responsenvelop.',
 };

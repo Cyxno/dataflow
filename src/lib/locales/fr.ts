@@ -1069,4 +1069,6 @@ export const fr: TranslationDict = {
   'api.errCancelled': 'Récupération annulée — rien n’a été importé.',
   'api.errGeneric': 'Une erreur est survenue pendant la récupération. Vérifiez l’URL et réessayez.',
   'api.errParse': 'Les données récupérées n’ont pas pu être interprétées comme un tableau.',
+  'api.removeRow': 'Supprimer la ligne',
+  'api.envelopeNote': 'L’export produit les enregistrements (ou des feuilles indexées), pas l’enveloppe d’origine de la réponse.',
 };
