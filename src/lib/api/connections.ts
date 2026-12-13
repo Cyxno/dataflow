@@ -452,7 +452,7 @@ export function touchApiConnection(
  */
 export function toExecutorConfig(
   connection: ApiConnection,
-  session: { authSecret?: string; headerSecrets?: Readonly<Record<string, string>> } = {},
+  session: { authSecret?: string | undefined; headerSecrets?: Readonly<Record<string, string>> } = {},
 ): ApiImportConfig {
   let auth: ApiAuthSpec;
   switch (connection.auth.kind) {
