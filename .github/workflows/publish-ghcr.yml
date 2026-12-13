@@ -16,13 +16,17 @@ on:
         description: "Image tag to push (e.g. 0.5.0)"
         required: true
         default: "0.5.0"
+      image_name:
+        description: "Full image name (default keeps the legacy package)"
+        required: true
+        default: "ghcr.io/cyxno/sheetslicer-web"
 
 permissions:
   contents: read
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/cyxno/sheetslicer-web
+  IMAGE_NAME: ${{ inputs.image_name }}
 
 jobs:
   publish:
