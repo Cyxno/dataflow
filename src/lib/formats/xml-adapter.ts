@@ -627,7 +627,7 @@ export class XmlImportAdapter implements ImportAdapter {
 function getAtPath(root: unknown, segments: string[]): unknown {
   let cur: unknown = root;
   for (const seg of segments) {
-    if (isRecord(cur) && seg in cur) cur = cur[seg];
+    if (isRecord(cur) && Object.prototype.hasOwnProperty.call(cur, seg)) cur = cur[seg];
     else return undefined;
   }
   return cur;

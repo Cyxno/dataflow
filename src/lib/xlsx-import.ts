@@ -85,8 +85,84 @@ interface OpenWorkbook {
   sheets: XlsxSheetInfo[];
 }
 
+/* ------------------------------------------------------------------ */
+/* ZIP pre-inspection (Fase 9): read the central directory WITHOUT     */
+/* inflating anything, so a zip bomb is refused on header metadata    */
+/* before unzipSync allocates expanded buffers. Mirrors the ODS caps. */
+/* ------------------------------------------------------------------ */
+
+const ZIP_MAX_ENTRIES = 512;
+const ZIP_MAX_TOTAL_UNCOMPRESSED = 512 * 1024 * 1024;
+const ZIP_MAX_ENTRY_UNCOMPRESSED = 256 * 1024 * 1024;
+const ZIP_MAX_RATIO = 100;
+
+interface ZipCentralEntry {
+  name: string;
+  originalSize: number;
+}
+
+/** Parses the ZIP central directory by hand; null = not a readable ZIP. */
+function inspectZipCentralDirectory(data: Uint8Array): ZipCentralEntry[] | null {
+  if (data.length < 22) return null;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  // Find End of Central Directory record (scan last 64 KB + comment).
+  let eocd = -1;
+  const minPos = Math.max(0, data.length - 65_557);
+  for (let i = data.length - 22; i >= minPos; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+  const totalEntries = view.getUint16(eocd + 10, true);
+  let offset = view.getUint32(eocd + 16, true);
+  const entries: ZipCentralEntry[] = [];
+  const nameDecoder = new TextDecoder('utf-8');
+  for (let n = 0; n < totalEntries; n++) {
+    if (offset + 46 > data.length || view.getUint32(offset, true) !== 0x02014b50) return null;
+    const originalSize = view.getUint32(offset + 24, true);
+    const nameLen = view.getUint16(offset + 28, true);
+    const extraLen = view.getUint16(offset + 30, true);
+    const commentLen = view.getUint16(offset + 32, true);
+    const nameStart = offset + 46;
+    if (nameStart + nameLen > data.length) return null;
+    const name = nameDecoder.decode(data.subarray(nameStart, nameStart + nameLen));
+    // ZIP64 sentinel sizes cannot be trusted small: report as huge so
+    // the caps below refuse the archive (legit >4 GB sheets are out of scope).
+    entries.push({ name, originalSize: originalSize === 0xffffffff ? ZIP_MAX_ENTRY_UNCOMPRESSED + 1 : originalSize });
+    offset = nameStart + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+function assertSafeZip(data: Uint8Array, locale: Locale): void {
+  const tr = makeTr(locale);
+  const entries = inspectZipCentralDirectory(data);
+  if (entries === null) return; // corrupt: unzipSync below reports not-a-workbook
+  if (entries.length > ZIP_MAX_ENTRIES) {
+    throw new XlsxImportError(
+      tr('adapter.odsTooManyEntries', { count: entries.length, max: ZIP_MAX_ENTRIES }),
+    );
+  }
+  let total = 0;
+  for (const entry of entries) {
+    if (entry.originalSize > ZIP_MAX_ENTRY_UNCOMPRESSED) {
+      throw new XlsxImportError(tr('adapter.odsEntryTooLarge', { name: entry.name }));
+    }
+    total += entry.originalSize;
+  }
+  if (total > ZIP_MAX_TOTAL_UNCOMPRESSED) {
+    throw new XlsxImportError(tr('adapter.odsTooExpanded'));
+  }
+  if (data.length > 0 && total / data.length > ZIP_MAX_RATIO) {
+    throw new XlsxImportError(tr('adapter.odsRatioBomb'));
+  }
+}
+
 function openWorkbook(data: Uint8Array, locale: Locale = 'en'): OpenWorkbook {
   const tr = makeTr(locale);
+  assertSafeZip(data, locale);
   let files: Unzipped;
   try {
     files = unzipSync(data);

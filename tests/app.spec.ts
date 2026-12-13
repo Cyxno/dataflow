@@ -282,6 +282,34 @@ test('export wizard: CSV custom delimiter without header, Escape closes (0.5.0 F
   await expect(page.getByTestId('export-filename')).toBeHidden();
 });
 
+test('privacy: import, edit and export make no external network requests (0.5.0 Fase 9)', async ({
+  page,
+}) => {
+  const requests: string[] = [];
+  const errors: string[] = [];
+  page.on('request', (r) => requests.push(r.url()));
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByTestId('global-search').fill('ada');
+  await page.getByTestId('global-search').fill('');
+  await page.getByTestId('export-open').click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.xlsx$/);
+  const origin = new URL(page.url()).origin;
+  const external = requests.filter(
+    (u) => !u.startsWith(origin) && !u.startsWith('blob:') && !u.startsWith('data:'),
+  );
+  expect(external).toEqual([]);
+  expect(requests.length).toBeGreaterThan(0); // sanity: assets were tracked
+  expect(errors).toEqual([]);
+});
+
 test('responsive: no horizontal overflow at 320px in wizard or export (0.5.0 Fase 8)', async ({
   page,
 }) => {

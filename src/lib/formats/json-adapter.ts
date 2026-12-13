@@ -220,7 +220,7 @@ function resolveRoot(root: unknown, rootPathOpt: string | undefined, locale: Loc
     const segments = splitPath(rootPathOpt, '.');
     let cur: unknown = root;
     for (const seg of segments) {
-      if (isRecord(cur) && seg in cur) cur = cur[seg];
+      if (isRecord(cur) && Object.prototype.hasOwnProperty.call(cur, seg)) cur = cur[seg];
       else if (Array.isArray(cur) && /^\d+$/.test(seg)) cur = cur[Number(seg)];
       else throw new FormatImportError(tr('adapter.jsonPathMissing', { path: rootPathOpt }));
     }
@@ -247,8 +247,15 @@ function resolveRoot(root: unknown, rootPathOpt: string | undefined, locale: Loc
     };
   }
 
-  // Root object without explicit path: prefer a `data` array.
+  // Keyed multi-sheet objects (Fase 9 fix): every top-level value is an
+  // array → caller imports one worksheet per key (handled in parse()).
+  // Detected here via the sentinel rootPathUsed marker below.
   const obj = root as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length > 0 && keys.every((k) => Array.isArray(obj[k])) && !('data' in obj)) {
+    return { records: [], rootPathUsed: '__keyed__', primitiveArray: false, ignoredRootKeys: [] };
+  }
+  // Root object without explicit path: prefer a `data` array.
   if (Array.isArray(obj.data)) {
     return {
       records: obj.data,
@@ -440,6 +447,51 @@ export class JsonImportAdapter implements ImportAdapter {
     }
     const resolved = resolveRoot(root, opts.rootPath, locale);
     throwIfAborted(hooks?.signal);
+
+    // Keyed multi-sheet objects (Fase 9): one worksheet per top-level key.
+    if (resolved.rootPathUsed === '__keyed__') {
+      const obj = root as Record<string, unknown>;
+      const keyedWarnings: string[] = [];
+      const keyedSheets: ImportSheetResult[] = [];
+      for (const key of Object.keys(obj)) {
+        const rawRecords = obj[key] as unknown[];
+        const keySource: SheetSourceMetadata = {
+          format: 'json',
+          rootPath: key,
+          flattenSeparator: separator,
+          arrayHandling,
+          ...(rawRecords.length > 0 && rawRecords.every((el) => !isRecord(el))
+            ? { primitiveArray: true }
+            : {}),
+        };
+        if (rawRecords.length === 0) {
+          keyedSheets.push({ name: key, labels: [], dataRows: [], columnSources: [], source: keySource });
+          continue;
+        }
+        const built = buildSheetFromRecords(
+          locale,
+          rawRecords.map(normalizeElement),
+          { separator, maxDepth, arrayHandling },
+          hooks,
+          baseName(input.fileName),
+        );
+        if (built.truncated > 0) {
+          keyedWarnings.push(tr('adapter.jsonTruncated', { count: built.truncated }));
+        }
+        if (built.nullsPresent) keySource.nullsPresent = true;
+        keyedSheets.push(sheetResult(key, built.main, keySource));
+      }
+      return {
+        format: 'json',
+        sheets: keyedSheets,
+        warnings: keyedWarnings,
+        failedSheets: [],
+        totalCells: keyedSheets.reduce(
+          (sum, s) => sum + s.dataRows.length * Math.max(1, s.labels.length),
+          0,
+        ),
+      };
+    }
 
     const warnings: string[] = [];
     if (resolved.ignoredRootKeys.length > 0) {
