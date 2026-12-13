@@ -278,7 +278,7 @@ test('API auth: custom secret header is sent but never stored', async ({ page })
   await page.getByTestId('api-auth-kind').selectOption('custom');
   const headersGroup = page.getByRole('group', { name: 'Headers (non-secret)' });
   await headersGroup.getByLabel('Header name').fill('X-Signature');
-  await headersGroup.getByLabel('Value').fill(SENTINEL);
+  await headersGroup.getByLabel('Value', { exact: true }).fill(SENTINEL);
   await page.getByLabel('Secret value').check();
   await page.getByTestId('api-fetch').click();
   await expect(page.getByText('Fetched 0 records')).toBeVisible();
