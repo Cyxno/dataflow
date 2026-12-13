@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <title>DataFlow app icon</title>
+  <rect width="512" height="512" rx="107" fill="#2563eb"/>
+  <g transform="scale(10.6667)">
+      <g stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" fill="none">
+        <path d="M10.5 10C18.5 10 21 24 26 24"/>
+        <path d="M10.5 24h15.5"/>
+        <path d="M10.5 38C18.5 38 21 24 26 24"/>
+        <path d="M32.6 21.6C35.5 18 37.5 13.5 41 12.5"/>
+        <path d="M32.6 26.4C35.5 30 37.5 34.5 41 35.5"/>
+      </g>
+      <g fill="#ffffff">
+        <circle cx="7" cy="10" r="3.4"/>
+        <circle cx="7" cy="24" r="3.4"/>
+        <circle cx="7" cy="38" r="3.4"/>
+        <circle cx="28.5" cy="24" r="4.8"/>
+        <circle cx="41" cy="12.5" r="3.4"/>
+        <circle cx="41" cy="35.5" r="3.4"/>
+      </g>
+  </g>
+</svg>
