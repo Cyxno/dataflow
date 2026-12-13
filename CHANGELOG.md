@@ -3,6 +3,44 @@
 All notable changes to DataFlow (formerly SheetSlicer) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.2] — 2026-12-13
+
+Distribution and release-pipeline hardening on top of the 0.5.1 image.
+No product-feature changes; application behavior is identical to 0.5.1.
+
+### Security
+- Publish workflow: all inputs now flow through `env:` (no shell
+  interpolation), with strict fail-closed validation — `source_sha` must
+  be exactly 40 lowercase hex characters and is required for
+  branch-based (SHA-pinned) publishes.
+- GHCR overwrite guard: publishing refuses to overwrite an existing
+  image tag (checked before build/push); deliberate overwrites require
+  `overwrite_tag=true` plus a pinned SHA and are logged with the
+  existing digest. Transient registry errors fail closed.
+- GitHub Actions checkouts no longer persist credentials
+  (`persist-credentials: false`) in any workflow.
+- Release-tag validation: tag-mode publishes verify the checked-out
+  HEAD is exactly the requested tag.
+
+### Fixed
+- `manifest.webmanifest` is now served as `application/manifest+json`
+  (previously `application/octet-stream`); CI asserts the manifest and
+  favicon content types on every build.
+
+### Changed
+- OCI metadata single-sourced: the published image's `version` label is
+  read from `package.json` at build time and `revision` records the
+  exact commit SHA; the Dockerfile fallback label is kept in sync by
+  test. Default publish target is the canonical
+  `ghcr.io/cyxno/dataflow` package (`0.5.1` and the legacy SheetSlicer
+  images remain untouched and pullable by digest for rollback).
+
+### Quality assurance
+- New distribution regression tests (OCI sync, MIME mapping, workflow
+  guards, credential handling); negative dispatch tests prove invalid
+  SHAs and existing-tag overwrites are refused before any push;
+  independent security review of the pipeline.
+
 ## [Unreleased]
 
 ### Changed
