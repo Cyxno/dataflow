@@ -100,6 +100,8 @@
       ...(conn.rootPath !== undefined ? { rootPath: conn.rootPath } : {}),
       ...(conn.arrayHandling !== undefined ? { arrayHandling: conn.arrayHandling } : {}),
     };
+    // Seed the form state too, so load→save without fetching preserves options.
+    if (conn.arrayHandling !== undefined) arrayHandling = conn.arrayHandling;
     url = conn.url;
     method = conn.method;
     queryRows = Object.entries(conn.query).map(([k, v]) => ({ k, v }));

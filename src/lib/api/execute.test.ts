@@ -548,3 +548,17 @@ describe('executeApiImport — cancellation & timeout', () => {
     await assertion;
   });
 });
+
+describe('executeApiImport — performance spot-check (Fase G)', () => {
+  it('250k-record single page fetches+parses within a sanity bound', async () => {
+    const body = JSON.stringify(Array.from({ length: 250_000 }, (_, i) => ({ id: i, name: `row-${i}` })));
+    const { fetchImpl } = fakeFetch(() => fakeResponse({ bodyText: body, url: 'https://api.test/x' }));
+    const t0 = Date.now();
+    const result = await executeApiImport({ url: 'https://api.test/x' }, undefined, { fetchImpl });
+    const elapsed = Date.now() - t0;
+    // eslint-disable-next-line no-console
+    console.log(`[api-executor 250k] ${elapsed}ms`);
+    expect(result.totalRecords).toBe(250_000);
+    expect(elapsed).toBeLessThan(15_000);
+  });
+});

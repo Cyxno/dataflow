@@ -13,6 +13,7 @@
   import Dialog from './components/Dialog.svelte';
   import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
   import ShortcutsDialog from './components/ShortcutsDialog.svelte';
+  import CommandPalette from './components/CommandPalette.svelte';
   import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
   import { buildDataset, worksheetsFromImportResults } from './lib/import-build';
   import { formatCount } from './lib/format';
@@ -95,6 +96,52 @@
   let mergeSources = $state<MergeFileState[]>([]);
   let mergeParsingLabel = $state<string | null>(null);
   let shortcutsOpen = $state(false);
+  let paletteOpen = $state(false);
+
+  /** Command palette actions, contextual to the current view (Fase G). */
+  const paletteActions = $derived.by(() => {
+    const list = [{ id: 'api-import', label: t('palette.apiImport') }];
+    if (view === 'home') list.push({ id: 'sample', label: t('palette.sampleData') });
+    if (view === 'editor') {
+      list.push(
+        { id: 'join', label: t('palette.joinSheets') },
+        { id: 'refresh-api', label: t('palette.refreshApi') },
+      );
+    }
+    list.push(
+      { id: 'theme', label: t('palette.toggleTheme') },
+      { id: 'shortcuts', label: t('palette.shortcuts') },
+    );
+    if (view !== 'home') list.push({ id: 'home', label: t('palette.goHome') });
+    return list;
+  });
+
+  function executePaletteAction(id: string): void {
+    paletteOpen = false;
+    switch (id) {
+      case 'api-import':
+        startApiWizard(view === 'editor');
+        break;
+      case 'sample':
+        openSample();
+        break;
+      case 'theme':
+        toggleTheme();
+        break;
+      case 'shortcuts':
+        shortcutsOpen = true;
+        break;
+      case 'home':
+        backHome();
+        break;
+      case 'join':
+        document.querySelector<HTMLButtonElement>('[data-testid="editor-join"]')?.click();
+        break;
+      case 'refresh-api':
+        document.querySelector<HTMLButtonElement>('[data-testid="editor-refresh-api"]')?.click();
+        break;
+    }
+  }
   let toast = $state<{ message: string; kind: 'success' | 'error' | 'info' } | null>(null);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let warnedLarge = false;
@@ -108,6 +155,11 @@
   // '?' opens the shortcuts overview (never while typing in a field).
   $effect(() => {
     const handler = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        paletteOpen = !paletteOpen;
+        return;
+      }
       if (shortcutsOpen && e.key === 'Escape') {
         shortcutsOpen = false;
         e.preventDefault();
@@ -755,6 +807,10 @@
 </div>
 
 <ShortcutsDialog open={shortcutsOpen} onClose={() => (shortcutsOpen = false)} />
+
+{#if paletteOpen}
+  <CommandPalette actions={paletteActions} onSelect={executePaletteAction} onClose={() => (paletteOpen = false)} />
+{/if}
 
 {#if toast}
   <div
