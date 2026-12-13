@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { GitMerge, Plus, X } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte';
   import {
@@ -36,9 +36,13 @@
     void tick().then(() => headingEl?.focus());
   });
 
-  const tooFewSheets = sheets.length < 2;
-  let leftId = $state(initialLeftId && sheets.some((s) => s.id === initialLeftId) ? initialLeftId : (sheets[0]?.id ?? ''));
-  let rightId = $state(sheets.find((s) => s.id !== leftId)?.id ?? sheets[0]?.id ?? '');
+  // Mounted fresh per open with static props; untrack() marks the
+  // intentional initial-value captures (house pattern, cf. Editor).
+  const tooFewSheets = untrack(() => sheets.length < 2);
+  let leftId = $state(
+    untrack(() => (initialLeftId && sheets.some((s) => s.id === initialLeftId) ? initialLeftId : (sheets[0]?.id ?? ''))),
+  );
+  let rightId = $state(untrack(() => sheets.find((s) => s.id !== leftId)?.id ?? sheets[0]?.id ?? ''));
   let mode = $state<JoinMode>('left');
   let pairs = $state<{ leftIndex: number; rightIndex: number }[]>([{ leftIndex: 0, rightIndex: 0 }]);
   let matchAll = $state(false);
