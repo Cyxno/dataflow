@@ -30,7 +30,7 @@
  *    static because their engines are already in the main bundle.
  */
 import type { ExcelExportOptions, XlsxProgress } from '../excel.js';
-import type { FormatId, SheetSourceMetadata } from '../types.js';
+import type { ColumnSourceKind, FormatId, SheetSourceMetadata } from '../types.js';
 import type { Column } from '../types.js';
 
 export type { FormatId, SheetSourceMetadata };
@@ -122,6 +122,8 @@ export interface ProbeResult {
   sheets: ProbeSheet[];
   /** XML/JSON: candidate record element/path names for the wizard. */
   recordCandidates?: string[];
+  /** XML (Fase 4): record counts per candidate path (same keys). */
+  recordCandidateCounts?: Record<string, number>;
   warnings: string[];
 }
 
@@ -135,7 +137,7 @@ export interface ImportSheetResult {
    * Fase 3): escaped reconstruction path + kind, turned into
    * `Column.sourcePath`/`sourceKind` when the Dataset is built.
    */
-  columnSources?: { path: string; kind: 'value' | 'json' }[];
+  columnSources?: { path: string; kind: ColumnSourceKind }[];
   /** Import provenance (0.5.0 §5.3); absent = safe defaults at export. */
   source?: SheetSourceMetadata;
   /** Spreadsheet diagnostics, mirroring the existing XLSX counters. */
@@ -214,6 +216,8 @@ export type ExportOptions =
       recordElement?: string;
       pretty?: boolean;
       flattenSeparator?: string;
+      /** Empty cells: 'omit' the element/attribute, or write it empty. */
+      emptyAs?: 'omit' | 'empty';
     }
   | { format: 'ods' };
 

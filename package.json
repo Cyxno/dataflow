@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@tanstack/svelte-virtual": "^3.13.0",
+    "fast-xml-parser": "5.12.1",
     "fflate": "^0.8.4",
     "lucide-svelte": "^0.469.0",
     "papaparse": "^5.4.1"

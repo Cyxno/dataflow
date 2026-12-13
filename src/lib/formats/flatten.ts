@@ -226,6 +226,53 @@ export function flattenRecord(
   return { entries, separateArrays, truncatedPaths };
 }
 
+export interface GridColumn {
+  path: string;
+  segments: string[];
+  entryKind: 'value' | 'json';
+}
+
+/**
+ * Flattens many records into one aligned string grid (shared by the
+ * XML adapter; the JSON adapter keeps its separate-sheet-aware
+ * builder). Columns appear in first-seen order; missing paths are
+ * empty cells. Throws RangeError when `maxColumns` would be exceeded
+ * so callers can map it to their typed error.
+ */
+export function flattenRecordsToGrid(
+  records: readonly unknown[],
+  options: FlattenOptions & { maxColumns?: number } = {},
+): { columns: GridColumn[]; rows: string[][]; truncatedPaths: number } {
+  const maxColumns = options.maxColumns ?? 512;
+  const columns: GridColumn[] = [];
+  const columnIndex = new Map<string, number>();
+  const rows: string[][] = [];
+  let truncatedPaths = 0;
+
+  for (const record of records) {
+    const flat = flattenRecord(record, options);
+    truncatedPaths += flat.truncatedPaths;
+    const row = new Array<string>(columns.length).fill('');
+    for (const entry of flat.entries) {
+      let idx = columnIndex.get(entry.path);
+      if (idx === undefined) {
+        if (columns.length >= maxColumns) {
+          throw new RangeError(`column-limit-${maxColumns}`);
+        }
+        idx = columns.length;
+        columnIndex.set(entry.path, idx);
+        columns.push({ path: entry.path, segments: entry.segments, entryKind: entry.kind });
+        for (const r of rows) while (r.length <= idx) r.push('');
+      }
+      while (row.length <= idx) row.push('');
+      row[idx] = entry.text;
+    }
+    rows.push(row);
+  }
+  for (const row of rows) while (row.length < columns.length) row.push('');
+  return { columns, rows, truncatedPaths };
+}
+
 /* ------------------------------------------------------------------ */
 /* Unflatten                                                           */
 /* ------------------------------------------------------------------ */

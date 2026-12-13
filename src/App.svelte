@@ -6,6 +6,8 @@
   import Home from './components/Home.svelte';
   import ImportPreview from './components/ImportPreview.svelte';
   import JsonPreview from './components/JsonPreview.svelte';
+  import XmlPreview from './components/XmlPreview.svelte';
+  import type { XmlImportAdapter } from './lib/formats/xml-adapter';
   import XlsxPreview from './components/XlsxPreview.svelte';
   import Editor from './components/Editor.svelte';
   import SheetTabs from './components/SheetTabs.svelte';
@@ -57,7 +59,7 @@
     type RecentWorkbook,
   } from './lib/storage';
 
-  type View = 'home' | 'preview' | 'xlsx-preview' | 'json-preview' | 'merge' | 'editor';
+  type View = 'home' | 'preview' | 'xlsx-preview' | 'json-preview' | 'xml-preview' | 'merge' | 'editor';
 
   interface MergeFileState extends MergeWizardSource {
     text: string;
@@ -75,6 +77,12 @@
   } | null>(null);
   let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
   let pendingJson = $state<{ name: string; text: string; bytes: ArrayBuffer } | null>(null);
+  let pendingXml = $state<{
+    name: string;
+    text: string;
+    bytes: ArrayBuffer;
+    adapter: XmlImportAdapter;
+  } | null>(null);
   let recents = $state<RecentWorkbook[]>([]);
 
   const currentSheet = $derived(workbook ? activeSheet(workbook) : undefined);
@@ -249,9 +257,11 @@
       notify(t('app.toastOldXls'), 'error');
       return;
     }
-    // JSON (Fase 3) gets its own configuration preview before import.
+    // JSON (Fase 3) and XML (Fase 4) get their own configuration previews.
     const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
-    if (!isCsv && !isXlsx && !isJson) {
+    const isXml =
+      /\.xml$/i.test(file.name) || file.type === 'text/xml' || file.type === 'application/xml';
+    if (!isCsv && !isXlsx && !isJson && !isXml) {
       notify(t('app.toastNotCsvXlsx', { name: file.name }), 'error');
       return;
     }
@@ -260,7 +270,20 @@
       return;
     }
     try {
-      if (isJson) {
+      if (isXml) {
+        const bytes = await file.arrayBuffer();
+        const text = new TextDecoder().decode(bytes);
+        // Lazy chunk: keeps fast-xml-parser out of the main bundle.
+        const mod = await import('./lib/formats/xml-adapter.js');
+        void mod.ensureXmlAdaptersRegistered();
+        pendingXml = {
+          name: file.name.replace(/\.xml$/i, ''),
+          text,
+          bytes,
+          adapter: new mod.XmlImportAdapter(),
+        };
+        view = 'xml-preview';
+      } else if (isJson) {
         const bytes = await file.arrayBuffer();
         const text = new TextDecoder().decode(bytes);
         pendingJson = { name: file.name.replace(/\.json$/i, ''), text, bytes };
@@ -360,8 +383,8 @@
     openFromRows(pendingXlsx.name, payload, payload.sheetName);
   }
 
-  /** Builds worksheets from a JSON import result, attaching provenance (Fase 3). */
-  function worksheetsFromJsonSheets(
+  /** Builds worksheets from an adapter import result, attaching provenance (Fase 3/4). */
+  function worksheetsFromImportResults(
     sheets: ImportSheetResult[],
     existing: Worksheet[],
   ): Worksheet[] {
@@ -369,7 +392,12 @@
     return sheets.map((s) => {
       const ws = createWorksheet(
         s.name,
-        buildDataset(s.labels, s.dataRows, pendingJson?.name ?? 'SheetSlicer data', s.columnSources),
+        buildDataset(
+          s.labels,
+          s.dataRows,
+          pendingXml?.name ?? pendingJson?.name ?? 'SheetSlicer data',
+          s.columnSources,
+        ),
         acc,
       );
       const withSource: Worksheet = s.source ? { ...ws, source: s.source } : ws;
@@ -378,10 +406,11 @@
     });
   }
 
-  function openFromJsonPreview(payload: { sheets: ImportSheetResult[] }) {
-    if (!pendingJson || payload.sheets.length === 0) return;
+  /** Shared open/append flow for adapter import results (JSON Fase 3, XML Fase 4). */
+  function openImportResults(workbookName: string, sheets: ImportSheetResult[]) {
+    if (sheets.length === 0) return;
     if (importAppend && workbook) {
-      const added = worksheetsFromJsonSheets(payload.sheets, workbook.sheets);
+      const added = worksheetsFromImportResults(sheets, workbook.sheets);
       const wb: Workbook = {
         ...workbook,
         sheets: [...workbook.sheets, ...added],
@@ -400,15 +429,25 @@
       );
       return;
     }
-    const wb = createWorkbook(pendingJson.name, worksheetsFromJsonSheets(payload.sheets, []));
+    const wb = createWorkbook(workbookName, worksheetsFromImportResults(sheets, []));
     openWorkbook(wb);
     void persistWorkbook();
     notify(
       t('app.toastOpenedWorkbook', {
-        name: pendingJson.name,
-        count: formatCount(payload.sheets.length, getLocaleTag()),
+        name: workbookName,
+        count: formatCount(sheets.length, getLocaleTag()),
       }),
     );
+  }
+
+  function openFromJsonPreview(payload: { sheets: ImportSheetResult[] }) {
+    if (!pendingJson) return;
+    openImportResults(pendingJson.name, payload.sheets);
+  }
+
+  function openFromXmlPreview(payload: { sheets: ImportSheetResult[] }) {
+    if (!pendingXml) return;
+    openImportResults(pendingXml.name, payload.sheets);
   }
 
   async function loadXlsxSheet(target: string) {
@@ -615,9 +654,11 @@
     const csvs: File[] = [];
     const xlsxs: File[] = [];
     const jsons: File[] = [];
+    const xmls: File[] = [];
     let invalid = 0;
     for (const f of files) {
-      if (/\.json$/i.test(f.name) || f.type === 'application/json') jsons.push(f);
+      if (/\.xml$/i.test(f.name) || f.type === 'text/xml' || f.type === 'application/xml') xmls.push(f);
+      else if (/\.json$/i.test(f.name) || f.type === 'application/json') jsons.push(f);
       else if (/\.(xlsx|xlsm)$/i.test(f.name) || f.type.includes('spreadsheetml')) xlsxs.push(f);
       else if (
         /\.(csv|tsv|tab|txt)$/i.test(f.name) ||
@@ -628,8 +669,16 @@
         csvs.push(f);
       else invalid++;
     }
-    // A single dropped JSON file imports directly; combining several
-    // JSON files arrives with the unified wizard (Fase 6).
+    // Single dropped JSON/XML files import directly; combining several
+    // structured files arrives with the unified wizard (Fase 6).
+    if (xmls.length === 1 && csvs.length === 0 && xlsxs.length === 0 && jsons.length === 0) {
+      if (invalid > 0) {
+        notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
+      }
+      void handleFile(xmls[0]!, { append: true });
+      return;
+    }
+    if (xmls.length > 0) invalid += xmls.length;
     if (jsons.length === 1 && csvs.length === 0 && xlsxs.length === 0) {
       if (invalid > 0) {
         notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
@@ -785,6 +834,17 @@
           text={pendingJson.text}
           bytes={pendingJson.bytes}
           onOpen={openFromJsonPreview}
+          onBack={backHome}
+        />
+      </div>
+    {:else if view === 'xml-preview' && pendingXml}
+      <div class="h-full overflow-y-auto">
+        <XmlPreview
+          fileName={pendingXml.name}
+          text={pendingXml.text}
+          bytes={pendingXml.bytes}
+          adapter={pendingXml.adapter}
+          onOpen={openFromXmlPreview}
           onBack={backHome}
         />
       </div>

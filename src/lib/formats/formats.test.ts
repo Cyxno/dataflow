@@ -126,8 +126,12 @@ describe('adapter registry', () => {
     expect(getExportAdapter('xlsx')).toBeInstanceOf(XlsxExportAdapter);
   });
 
-  it('future formats are detectable but not registered yet (xml/ods)', () => {
-    for (const f of ['xml', 'ods'] as const) {
+  it('future formats are detectable but not registered yet (ods; xml is lazy)', () => {
+    // XML registers lazily (see xml-adapter.ensureXmlAdaptersRegistered)
+    // so fast-xml-parser stays out of the main bundle.
+    expect(hasImportAdapter('xml')).toBe(false);
+    expect(hasExportAdapter('xml')).toBe(false);
+    for (const f of ['ods'] as const) {
       expect(hasImportAdapter(f)).toBe(false);
       expect(hasExportAdapter(f)).toBe(false);
       expect(() => getImportAdapter(f)).toThrow(FormatNotRegisteredError);

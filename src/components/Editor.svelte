@@ -1144,6 +1144,25 @@
           { onWarning: (m) => exportWarnings.push(m) },
         );
         downloadBlob(blob, config.fileName);
+      } else if (config.format === 'xml') {
+        // Fase 4: XML export via the shared adapter (lazy-loaded so
+        // fast-xml-parser stays out of the initial bundle).
+        const sheets = sheetsForExport(config);
+        exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
+        const { XmlExportAdapter } = await import('../lib/formats/xml-adapter.js');
+        const blob = await new XmlExportAdapter().build(
+          sheets,
+          {
+            format: 'xml',
+            ...(config.xmlRoot ? { rootElement: config.xmlRoot } : {}),
+            ...(config.xmlRecord ? { recordElement: config.xmlRecord } : {}),
+            pretty: config.xmlPretty,
+            ...(config.xmlEmptyAs !== 'auto' ? { emptyAs: config.xmlEmptyAs } : {}),
+            flattenSeparator: config.xmlSeparator,
+          },
+          { onWarning: (m) => exportWarnings.push(m) },
+        );
+        downloadBlob(blob, config.fileName);
       } else if (config.format === 'tsv') {
         // Fase 2: TSV goes through the shared ExportAdapter contract
         // (fixed tab delimiter, needed-only quoting via PapaParse).
@@ -1958,6 +1977,7 @@
     name: s.name,
     rows: s.dataset.rows.length,
     columns: s.dataset.columns,
+    ...(s.source ? { source: s.source } : {}),
   }))}
   {activeSheetId}
   templates={exportTemplates}

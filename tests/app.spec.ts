@@ -120,6 +120,43 @@ test('JSON upload → structure preview → editor → JSON export round-trip (0
   ]);
 });
 
+test('XML upload → record preview → editor → XML export round-trip (0.5.0 Fase 4)', async ({
+  page,
+}) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/customers.xml');
+  fs.writeFileSync(
+    file,
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<customers>',
+      '  <customer id="1"><name>Alice</name><address><city>Amsterdam</city></address></customer>',
+      '  <customer id="2"><name>Bob</name><address><city>Rotterdam</city></address></customer>',
+      '</customers>',
+    ].join('\n'),
+  );
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await expect(page.getByTestId('open-editor-xml')).toBeVisible();
+  await expect(page.getByText('address.city').first()).toBeVisible();
+  await page.getByTestId('open-editor-xml').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Amsterdam', { exact: true }).first()).toBeVisible();
+
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'XML (.xml)' }).click();
+  await expect(page.getByTestId('export-xml-pretty')).toBeChecked();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.xml$/);
+  const text = fs.readFileSync(await download.path(), 'utf8');
+  expect(text).toContain('<customers>');
+  expect(text).toContain('<customer id="1">');
+  expect(text).toContain('<name>Alice</name>');
+  expect(text).toContain('<city>Rotterdam</city>');
+});
+
 test('search narrows rows and clearing restores them', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);

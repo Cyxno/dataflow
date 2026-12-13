@@ -13,10 +13,10 @@
     templateFromWorkbook,
     type ExportTemplate,
   } from '../lib/export-templates';
-  import type { Column } from '../lib/types';
+  import type { Column, SheetSourceMetadata } from '../lib/types';
 
   export interface ExportConfig {
-    format: 'xlsx' | 'csv' | 'tsv' | 'json';
+    format: 'xlsx' | 'csv' | 'tsv' | 'json' | 'xml';
     mode: 'view' | 'all';
     fileName: string;
     excel: ExcelExportOptions;
@@ -28,6 +28,12 @@
     jsonEmptyAs: 'auto' | 'omit' | 'null' | 'empty-string';
     jsonMultiSheet: 'active' | 'keyed-object';
     jsonSeparator: string;
+    /** XML only (0.5.0 Fase 4). Empty strings defer to source/defaults. */
+    xmlRoot: string;
+    xmlRecord: string;
+    xmlPretty: boolean;
+    xmlEmptyAs: 'auto' | 'omit' | 'empty';
+    xmlSeparator: string;
     /** Which worksheets to include (XLSX only; CSV always exports the active sheet). */
     sheetScope: 'workbook' | 'active' | 'selected';
     selectedSheetIds: string[];
@@ -40,6 +46,7 @@
     name: string;
     rows: number;
     columns: Column[];
+    source?: SheetSourceMetadata;
   }
 
   interface Props {
@@ -81,7 +88,7 @@
     onManageTemplates,
   }: Props = $props();
 
-  let format = $state<'xlsx' | 'csv' | 'tsv' | 'json'>('xlsx');
+  let format = $state<'xlsx' | 'csv' | 'tsv' | 'json' | 'xml'>('xlsx');
   let mode = $state<'view' | 'all'>('view');
   let sheetScope = $state<'workbook' | 'active' | 'selected'>('active');
   let selectedIds = $state<Set<string>>(new Set());
@@ -93,6 +100,11 @@
   let jsonEmptyAs = $state<'auto' | 'omit' | 'null' | 'empty-string'>('auto');
   let jsonMultiSheet = $state<'active' | 'keyed-object'>('active');
   let jsonSeparator = $state('.');
+  let xmlRoot = $state('');
+  let xmlRecord = $state('');
+  let xmlPretty = $state(true);
+  let xmlEmptyAs = $state<'auto' | 'omit' | 'empty'>('auto');
+  let xmlSeparator = $state('.');
 
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
@@ -140,12 +152,24 @@
       selectedIds = new Set(sheets.map((s) => s.id));
       selectedTemplateId = initialTemplateId ?? null;
       if (selectedTemplateId) applyTemplateSelection(selectedTemplateId);
+      // XML defaults follow the active sheet's provenance when present.
+      const activeSheet = sheets.find((s) => s.id === activeSheetId);
+      xmlRoot = activeSheet?.source?.rootElement ?? '';
+      xmlRecord = activeSheet?.source?.recordElement ?? '';
     }
     wasOpen = open;
   });
 
   const ext = $derived(
-    format === 'xlsx' ? '.xlsx' : format === 'tsv' ? '.tsv' : format === 'json' ? '.json' : '.csv',
+    format === 'xlsx'
+      ? '.xlsx'
+      : format === 'tsv'
+        ? '.tsv'
+        : format === 'json'
+          ? '.json'
+          : format === 'xml'
+            ? '.xml'
+            : '.csv',
   );
   const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
   const selectedSheets = $derived(
@@ -156,7 +180,7 @@
         : sheets.filter((s) => selectedIds.has(s.id)),
   );
   const size = $derived(
-    format !== 'xlsx' && format !== 'json'
+    format !== 'xlsx' && format !== 'json' && format !== 'xml'
       ? 'normal'
       : templateResolution
         ? exportSizeForSheets(
@@ -210,6 +234,11 @@
       jsonEmptyAs,
       jsonMultiSheet,
       jsonSeparator: jsonSeparator.length === 1 ? jsonSeparator : '.',
+      xmlRoot: xmlRoot.trim(),
+      xmlRecord: xmlRecord.trim(),
+      xmlPretty,
+      xmlEmptyAs,
+      xmlSeparator: xmlSeparator.length === 1 ? xmlSeparator : '.',
       sheetScope,
       selectedSheetIds: [...selectedIds],
       templateId: format === 'xlsx' ? selectedTemplateId : null,
@@ -257,6 +286,11 @@
               <input type="radio" bind:group={format} value="json" class="accent-accent" />
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">JSON (.json)</span><span class="block text-xs text-muted">{t('export.jsonSub')}</span></span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xml' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+              <input type="radio" bind:group={format} value="xml" class="accent-accent" />
+              <FileText size={17} class="text-muted" />
+              <span class="min-w-0"><span class="block font-medium text-fg">XML (.xml)</span><span class="block text-xs text-muted">{t('export.xmlSub')}</span></span>
             </label>
           </div>
         </fieldset>
@@ -488,6 +522,53 @@
                 </select>
               </label>
             {/if}
+          </div>
+        {:else if format === 'xml'}
+          <div class="space-y-3 rounded-lg bg-surface2 p-3">
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.xmlRoot')}</span>
+                <input
+                  bind:value={xmlRoot}
+                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  data-testid="export-xml-root"
+                  aria-label={t('export.xmlRoot')}
+                />
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.xmlRecord')}</span>
+                <input
+                  bind:value={xmlRecord}
+                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  data-testid="export-xml-record"
+                  aria-label={t('export.xmlRecord')}
+                />
+              </label>
+            </div>
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="checkbox" bind:checked={xmlPretty} class="h-4 w-4 accent-accent" data-testid="export-xml-pretty" />
+              {t('export.xmlPretty')}
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.xmlEmptyAs')}</span>
+                <select bind:value={xmlEmptyAs} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-xml-empty">
+                  <option value="auto">{t('export.xmlEmptyAuto')}</option>
+                  <option value="omit">{t('export.xmlEmptyOmit')}</option>
+                  <option value="empty">{t('export.xmlEmptyElement')}</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.nestingSeparator')}</span>
+                <input
+                  bind:value={xmlSeparator}
+                  maxlength="1"
+                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  data-testid="export-xml-separator"
+                  aria-label={t('export.nestingSeparator')}
+                />
+              </label>
+            </div>
           </div>
         {:else if format === 'tsv'}
           <div class="space-y-2">
