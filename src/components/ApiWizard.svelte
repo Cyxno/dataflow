@@ -35,7 +35,41 @@
   // --- Step 1: connection form -------------------------------------------
   let url = $state('https://api.example.com/items');
   let queryRows = $state<{ k: string; v: string }[]>([{ k: '', v: '' }]);
-  let headerRows = $state<{ name: string; value: string }[]>([{ name: '', value: '' }]);
+  let headerRows = $state<{ name: string; value: string; secret: boolean }[]>([
+    { name: '', value: '', secret: false },
+  ]);
+  let method = $state<'GET' | 'POST'>('GET');
+  let bodyText = $state('');
+  let postConfirmed = $state(false);
+  let authKind = $state<'none' | 'bearer' | 'api-key' | 'basic' | 'custom'>('none');
+  let authToken = $state('');
+  let apiKeyHeader = $state('X-API-Key');
+  let apiKeyValue = $state('');
+  let basicUser = $state('');
+  let basicPass = $state('');
+
+  /** Release all credential material from component memory (ADR-0004). */
+  function clearAuthSecrets(): void {
+    authToken = '';
+    apiKeyValue = '';
+    basicPass = '';
+    headerRows = headerRows.map((r) => (r.secret ? { ...r, value: '' } : r));
+  }
+
+  const bodyParse = $derived.by(() => {
+    if (method === 'GET' || bodyText.trim() === '') return { ok: true as const, value: undefined };
+    try {
+      return { ok: true as const, value: JSON.parse(bodyText) as unknown };
+    } catch {
+      return { ok: false as const, value: undefined };
+    }
+  });
+
+  // Editing the body invalidates a previous POST confirmation.
+  $effect(() => {
+    void bodyText;
+    postConfirmed = false;
+  });
   let pagKind = $state<'none' | 'page' | 'offset' | 'cursor' | 'next-link'>('none');
   let pageParam = $state('page');
   let sizeParam = $state('');
@@ -62,6 +96,9 @@
     if (origin !== lastOrigin) {
       lastOrigin = origin;
       originConfirmed = false;
+      confirmedOrigin = '';
+      postConfirmed = false;
+      clearAuthSecrets();
     }
   });
 
@@ -118,15 +155,28 @@
     for (const row of queryRows) {
       if (row.k.trim() !== '') query[row.k.trim()] = row.v;
     }
-    const headers = headerRows
+    const rowHeaders = headerRows
       .filter((r) => r.name.trim() !== '')
-      .map((r) => ({ name: r.name.trim(), value: r.value, secret: false }));
+      .map((r) => ({ name: r.name.trim(), value: r.value, secret: r.secret }));
+    const auth: ApiImportConfig['auth'] =
+      authKind === 'bearer'
+        ? { kind: 'bearer', token: authToken }
+        : authKind === 'api-key'
+          ? { kind: 'api-key', header: apiKeyHeader.trim() || 'X-API-Key', value: apiKeyValue }
+          : authKind === 'basic'
+            ? { kind: 'basic', username: basicUser, password: basicPass }
+            : authKind === 'custom'
+              ? { kind: 'custom', headers: rowHeaders }
+              : { kind: 'none' };
     return {
       url: url.trim(),
-      method: 'GET',
+      method,
       query,
-      headers,
-      auth: { kind: 'none' },
+      headers: authKind === 'custom' ? [] : rowHeaders,
+      auth,
+      ...(method === 'POST' && bodyParse.ok && bodyParse.value !== undefined
+        ? { bodyJson: bodyParse.value }
+        : {}),
       pagination: buildPagination(),
       ...(recordsPath.trim() ? { recordsPath: recordsPath.trim() } : {}),
       expectedOrigin: origin,
@@ -234,6 +284,7 @@
 
   async function doFetch(): Promise<void> {
     if (!validated.ok || !originConfirmed || origin !== confirmedOrigin || fetching) return;
+    if (method === 'POST' && (!postConfirmed || !bodyParse.ok)) return;
     step = 2;
     fetching = true;
     fetchError = null;
@@ -254,6 +305,8 @@
         },
       );
       fetched = result;
+      // Secrets are no longer needed once the fetch completed.
+      clearAuthSecrets();
       assembled = assembleApiPayload(result.pages, recordsPath.trim());
       rootCandidates = assembled.multiPage ? [] : apiRootCandidates(result.pages[0]!.body);
       selectedRoot = AUTO_ROOT;
@@ -267,11 +320,13 @@
 
   function cancelFetch(): void {
     abortController?.abort();
+    clearAuthSecrets();
   }
 
   onDestroy(() => {
     abortController?.abort();
     previewController?.abort();
+    clearAuthSecrets();
   });
 
   // --- Step 3: destination ------------------------------------------------
@@ -360,6 +415,13 @@
   {#if step === 1}
     <section class="animate-fade-up mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop sm:p-5" data-testid="api-step-connection">
       <label class="block">
+        <span class="mb-1 block font-medium text-fg">{t('api.methodLabel')}</span>
+        <select class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-56" bind:value={method} data-testid="api-method">
+          <option value="GET">{t('api.methodGet')}</option>
+          <option value="POST">{t('api.methodPost')}</option>
+        </select>
+      </label>
+      <label class="mt-4 block">
         <span class="mb-1 block font-medium text-fg">{t('api.urlLabel')}</span>
         <input
           type="text"
@@ -401,6 +463,46 @@
         <p class="mt-3 text-sm text-muted" role="status">{t('api.privacyNote')}</p>
       </fieldset>
 
+      <fieldset class="mt-5 rounded-lg border border-line p-3">
+        <legend class="px-1 text-sm font-semibold text-fg">{t('api.authLabel')}</legend>
+        <select class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-72" bind:value={authKind} data-testid="api-auth-kind">
+          <option value="none">{t('api.authNone')}</option>
+          <option value="bearer">{t('api.authBearer')}</option>
+          <option value="api-key">{t('api.authApiKey')}</option>
+          <option value="basic">{t('api.authBasic')}</option>
+          <option value="custom">{t('api.authCustom')}</option>
+        </select>
+        {#if authKind === 'bearer'}
+          <label class="mt-3 block">
+            <span class="mb-1 block text-sm font-medium text-fg">{t('api.tokenLabel')}</span>
+            <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={authToken} data-testid="api-auth-token" />
+          </label>
+        {:else if authKind === 'api-key'}
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-fg">{t('api.apiKeyHeaderLabel')}</span>
+              <input type="text" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyHeader} data-testid="api-auth-key-header" />
+            </label>
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-fg">{t('api.apiKeyValueLabel')}</span>
+              <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyValue} data-testid="api-auth-key-value" />
+            </label>
+          </div>
+        {:else if authKind === 'basic'}
+          <div class="mt-3 grid gap-3 sm:grid-cols-2">
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-fg">{t('api.usernameLabel')}</span>
+              <input type="text" autocomplete="username" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicUser} data-testid="api-auth-username" />
+            </label>
+            <label class="block">
+              <span class="mb-1 block text-sm font-medium text-fg">{t('api.passwordLabel')}</span>
+              <input type="password" autocomplete="current-password" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicPass} data-testid="api-auth-password" />
+            </label>
+          </div>
+        {/if}
+        <p class="mt-3 text-sm text-muted" role="status">{t('api.authMemoryNote')}</p>
+      </fieldset>
+
       <fieldset class="mt-5">
         <legend class="mb-2 text-sm font-semibold text-fg">{t('api.queryLabel')}</legend>
         {#each queryRows as row, i (i)}
@@ -423,7 +525,10 @@
         {#each headerRows as row, i (i)}
           <div class="mb-2 flex gap-2">
             <input type="text" class="w-44 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerNamePh')} bind:value={row.name} aria-label={t('api.headerNamePh')} />
-            <input type="text" class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerValuePh')} bind:value={row.value} aria-label={t('api.headerValuePh')} />
+            <input type={row.secret ? 'password' : 'text'} autocomplete="off" class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerValuePh')} bind:value={row.value} aria-label={t('api.headerValuePh')} />
+            <label class="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
+              <input type="checkbox" bind:checked={row.secret} /> {t('api.secretToggle')}
+            </label>
             <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (headerRows = headerRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
               <X size={15} />
             </button>
@@ -476,6 +581,30 @@
         </div>
       {/if}
 
+      {#if method === 'POST'}
+        <div class="mt-5 rounded-lg bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+          {t('api.postWarning', { origin: origin || '—' })}
+        </div>
+        <label class="mt-4 block">
+          <span class="mb-1 block font-medium text-fg">{t('api.bodyLabel')}</span>
+          <textarea
+            class="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+            rows="6"
+            spellcheck="false"
+            placeholder={t('api.bodyPh')}
+            bind:value={bodyText}
+            data-testid="api-body"
+          ></textarea>
+        </label>
+        {#if !bodyParse.ok}
+          <p class="mt-2 text-sm text-danger" role="alert">{t('api.errInvalidBodyJson')}</p>
+        {/if}
+        <label class="mt-3 flex items-start gap-2 text-sm text-fg">
+          <input type="checkbox" class="mt-0.5" bind:checked={postConfirmed} data-testid="api-post-confirm" />
+          <span>{t('api.postConfirm', { origin: origin || '—' })}</span>
+        </label>
+      {/if}
+
       <div class="mt-6 flex justify-end gap-2">
         <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onCancel}>
           {t('api.back')}
@@ -483,7 +612,7 @@
         <button
           type="button"
           class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop disabled:opacity-50"
-          disabled={!validated.ok || !originConfirmed}
+          disabled={!validated.ok || !originConfirmed || origin !== confirmedOrigin || (method === 'POST' && (!postConfirmed || !bodyParse.ok))}
           onclick={() => void doFetch()}
           data-testid="api-fetch"
         >
@@ -514,6 +643,7 @@
         <p class="text-sm text-fg" role="status">
           {t('api.fetchedRecords', { count: formatCount(fetched.totalRecords, getLocaleTag()) })} · {t('api.pagesFetched', { count: fetched.pages.length })}
         </p>
+        <p class="mt-1 font-mono text-xs text-faint">{method} {url}</p>
         {#if fetched.warned}
           <p class="mt-2 rounded-lg bg-warningsoft px-3 py-2 text-sm text-warning" role="status">
             {t('api.warnRecords', { count: formatCount(fetched.totalRecords, getLocaleTag()) })}
