@@ -2,6 +2,53 @@
 
 export type DataType = 'text' | 'number' | 'currency' | 'date' | 'boolean';
 
+/**
+ * Supported source/export formats (0.5.0 Fase 1). The adapter contracts
+ * live in `src/lib/formats/types.ts`; this union lives here because the
+ * core model references it (worksheet provenance below) without creating
+ * a circular import.
+ */
+export type FormatId = 'csv' | 'tsv' | 'xlsx' | 'json' | 'xml' | 'ods';
+
+/**
+ * How a column's grid value relates to its source structure (0.5.0 §5.3
+ * of docs/0.5.0-ARCHITECTURE-PLAN.md). Optional and additive: columns
+ * without it behave exactly as in 0.4.0.
+ */
+export type ColumnSourceKind = 'value' | 'attribute' | 'text' | 'json';
+
+/**
+ * Import provenance for one worksheet (0.5.0 Fase 1). Records where the
+ * data came from and the structural choices made at import time so
+ * exporters can reconstruct source structure (JSON nesting, XML
+ * attributes/namespaces) instead of guessing. Immutable during an edit
+ * session: NOT part of undo snapshots (which cover {columns, rows}).
+ * All fields beyond `format` are format-specific and optional.
+ */
+export interface SheetSourceMetadata {
+  format: FormatId;
+  /** JSON: path to the records array within the root value ('' = root). */
+  rootPath?: string;
+  /** JSON/XML flatten separator (default '.'). */
+  flattenSeparator?: string;
+  /** How nested arrays were represented in cells. */
+  arrayHandling?: 'json-string';
+  /** XML: document root element name. */
+  rootElement?: string;
+  /** XML: element treated as one record/row. */
+  recordElement?: string;
+  /** XML: namespace declarations seen on the record path (prefix '' allowed). */
+  namespaces?: { prefix: string; uri: string }[];
+  /** XML attribute column prefix (default '@'). */
+  attributePrefix?: string;
+  /** Spreadsheet imports: formula cells seen (values imported, formulas not kept). */
+  formulaCells?: number;
+  /** Formula cells without a cached value (imported empty). */
+  formulaWithoutValue?: number;
+  /** Spreadsheet imports: merged-cell ranges flattened into the grid. */
+  mergedCells?: number;
+}
+
 export interface Column {
   id: string;
   label: string;
@@ -15,6 +62,15 @@ export interface Column {
   percent?: boolean;
   /** Explicit Excel number-format code override (export templates). */
   formatCode?: string;
+  /**
+   * Reconstruction path in the source structure (0.5.0): e.g.
+   * `address.city` (JSON/XML flattening) or `@id` (XML attribute).
+   * Used by JSON/XML exporters to unflatten; ignored by grid formats.
+   * Rides along in undo snapshots because snapshots cover `columns`.
+   */
+  sourcePath?: string;
+  /** See `ColumnSourceKind`. Absent = plain cell value. */
+  sourceKind?: ColumnSourceKind;
 }
 
 export interface Dataset {
@@ -72,6 +128,12 @@ export interface Worksheet {
    * with the workbook — NOT part of the dataset itself.
    */
   frozenColumnIds: string[];
+  /**
+   * Import provenance (0.5.0 Fase 1, additive/optional): absent on
+   * workbooks created before 0.5.0 and on manually built sheets.
+   * Exporters treat absent metadata with safe defaults.
+   */
+  source?: SheetSourceMetadata;
 }
 
 /**

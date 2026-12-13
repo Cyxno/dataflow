@@ -10,7 +10,7 @@
  * sheets) exceeds PERSIST_CELL_CAP is kept only for the current
  * session — same threshold as 0.2, now applied per workbook.
  */
-import type { Column, Workbook, Worksheet } from './types.js';
+import type { Column, FormatId, SheetSourceMetadata, Workbook, Worksheet } from './types.js';
 import { uid } from './types.js';
 import { uniqueSheetName, workbookCellCount } from './workbook.js';
 
@@ -21,6 +21,11 @@ export interface StoredSheet {
   rows: string[][];
   /** Frozen column ids (Phase G); optional for backward compatibility with older v2 records. */
   frozenColumnIds?: string[];
+  /**
+   * Import provenance (0.5.0 Fase 1); optional and additive. Records
+   * written by 0.4.0 have no such field and load with `source` absent.
+   */
+  source?: SheetSourceMetadata;
 }
 
 export interface StoredWorkbook {
@@ -73,14 +78,76 @@ function isRows(v: unknown): v is string[][] {
   return Array.isArray(v) && v.every((r) => Array.isArray(r) && r.every((c) => typeof c === 'string'));
 }
 
+const SOURCE_FORMATS: readonly FormatId[] = ['csv', 'tsv', 'xlsx', 'json', 'xml', 'ods'];
+
+/**
+ * Tolerantly coerces unknown stored `source` data (0.5.0). Anything
+ * malformed is dropped field-by-field; an unknown/missing format drops
+ * the whole metadata (safe default: exporters regenerate behaviour
+ * from the grid alone). Never throws — storage loading must stay fatal-free.
+ */
+export function sanitizeSheetSource(raw: unknown): SheetSourceMetadata | undefined {
+  if (raw == null || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.format !== 'string' || !(SOURCE_FORMATS as readonly string[]).includes(r.format)) {
+    return undefined;
+  }
+  const out: SheetSourceMetadata = { format: r.format as FormatId };
+  const str = (key: keyof SheetSourceMetadata) => {
+    const v = r[key];
+    if (typeof v === 'string' && v !== '') (out as unknown as Record<string, unknown>)[key] = v;
+  };
+  str('rootPath');
+  str('flattenSeparator');
+  str('rootElement');
+  str('recordElement');
+  str('attributePrefix');
+  if (r.arrayHandling === 'json-string') out.arrayHandling = 'json-string';
+  if (Array.isArray(r.namespaces)) {
+    const ns = r.namespaces.filter(
+      (n): n is { prefix: string; uri: string } =>
+        n != null &&
+        typeof n === 'object' &&
+        typeof (n as { prefix?: unknown }).prefix === 'string' &&
+        typeof (n as { uri?: unknown }).uri === 'string',
+    );
+    if (ns.length > 0) out.namespaces = ns.map((n) => ({ prefix: n.prefix, uri: n.uri }));
+  }
+  const num = (key: 'formulaCells' | 'formulaWithoutValue' | 'mergedCells') => {
+    const v = r[key];
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) out[key] = Math.floor(v);
+  };
+  num('formulaCells');
+  num('formulaWithoutValue');
+  num('mergedCells');
+  return out;
+}
+
+/** Plain copy of a worksheet's source metadata for storage (no Svelte proxies). */
+function copySheetSource(source?: SheetSourceMetadata): SheetSourceMetadata | undefined {
+  if (!source) return undefined;
+  return {
+    ...source,
+    ...(source.namespaces ? { namespaces: source.namespaces.map((n) => ({ ...n })) } : {}),
+  };
+}
+
 function toStoredSheet(
   id: string,
   name: string,
   columns: Column[],
   rows: string[][],
   frozenColumnIds: string[] = [],
+  source?: SheetSourceMetadata,
 ): StoredSheet {
-  return { id, name, columns, rows, frozenColumnIds };
+  return {
+    id,
+    name,
+    columns,
+    rows,
+    frozenColumnIds,
+    ...(source ? { source } : {}),
+  };
 }
 
 /**
@@ -119,7 +186,9 @@ export function storedRecordToWorkbook(record: unknown): StoredWorkbook | null {
       const frozenColumnIds = Array.isArray(s.frozenColumnIds)
         ? s.frozenColumnIds.filter((x): x is string => typeof x === 'string')
         : [];
-      sheets.push(toStoredSheet(sheetId, sheetName, s.columns, s.rows, frozenColumnIds));
+      // 0.5.0 provenance: absent on 0.4.0 records; junk is dropped, never fatal.
+      const source = sanitizeSheetSource(s.source);
+      sheets.push(toStoredSheet(sheetId, sheetName, s.columns, s.rows, frozenColumnIds, source));
     }
     if (sheets.length === 0) return null;
     const activeSheetId =
@@ -169,6 +238,7 @@ export function workbookToStored(workbook: Workbook): StoredWorkbook {
         s.dataset.rows.map((r) => [...r]),
         // prune ids of columns that no longer exist
         (s.frozenColumnIds ?? []).filter((id) => s.dataset.columns.some((c) => c.id === id)),
+        copySheetSource(s.source),
       ),
     ),
     activeSheetId: workbook.activeSheetId,
@@ -187,6 +257,12 @@ export function storedToWorkbook(stored: StoredWorkbook): Workbook {
     frozenColumnIds: Array.isArray(s.frozenColumnIds)
       ? s.frozenColumnIds.filter((x): x is string => typeof x === 'string')
       : [],
+    // Re-sanitize on the way in too: a StoredWorkbook built by hand
+    // (tests, future importers) gets the same tolerant treatment.
+    ...(() => {
+      const source = sanitizeSheetSource(s.source);
+      return source ? { source } : {};
+    })(),
   }));
   return {
     id: stored.id,

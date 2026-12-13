@@ -134,14 +134,19 @@ export function splitHeader(
   return { labels: dedupeLabels(raw), dataRows: rows.slice(1) };
 }
 
-/** Serialise selected columns/rows to CSV text (formula-injection safe). */
+/**
+ * Serialise selected columns/rows to CSV text (formula-injection safe).
+ * `includeHeader` (0.5.0 Fase 1, default true = 0.4.0 behaviour exactly)
+ * allows header-less TSV/CSV output via the format adapters.
+ */
 export function buildCsvString(
   columns: Column[],
   rows: string[][],
-  opts: { delimiter?: string } = {},
+  opts: { delimiter?: string; includeHeader?: boolean } = {},
 ): string {
+  const includeHeader = opts.includeHeader ?? true;
   const data = [
-    columns.map((c) => c.label),
+    ...(includeHeader ? [columns.map((c) => c.label)] : []),
     ...rows.map((row) =>
       columns.map((_, ci) => sanitizeForSpreadsheet(row[ci] ?? '')),
     ),
