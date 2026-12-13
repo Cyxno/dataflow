@@ -8,7 +8,11 @@
  * classes with a fixed tab delimiter.
  */
 import { buildCsvString, guessHasHeader, parseCsvText, splitHeader } from '../csv.js';
-import type { Locale } from '../i18n.js';
+import { translate, type Locale } from '../i18n.js';
+
+type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
+function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
+function localeOf(raw: unknown): Locale { const l = (raw as { locale?: unknown } | null)?.locale; return l === 'nl' || l === 'de' || l === 'fr' ? l : 'en'; }
 import {
   FormatExportError,
   FormatImportError,
@@ -32,27 +36,29 @@ export interface CsvParseOptions {
 }
 
 function validateCsvOptions(raw: unknown, formatLabel: string): CsvParseOptions {
+  const locale = localeOf(raw);
+  const tr = makeTr(locale);
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== 'object') {
-    throw new FormatImportError(`${formatLabel} import options must be an object.`);
+    throw new FormatImportError(tr('adapter.delimitedOptionsObject', { format: formatLabel }));
   }
   const o = raw as Record<string, unknown>;
   const out: CsvParseOptions = {};
   if (o.delimiter !== undefined) {
     if (typeof o.delimiter !== 'string' || o.delimiter.length !== 1) {
-      throw new FormatImportError(`${formatLabel} delimiter must be a single character.`);
+      throw new FormatImportError(tr('adapter.delimitedDelimiter', { format: formatLabel }));
     }
     out.delimiter = o.delimiter;
   }
   if (o.hasHeader !== undefined) {
     if (typeof o.hasHeader !== 'boolean') {
-      throw new FormatImportError(`${formatLabel} hasHeader option must be true or false.`);
+      throw new FormatImportError(tr('adapter.delimitedHasHeader', { format: formatLabel }));
     }
     out.hasHeader = o.hasHeader;
   }
   if (o.locale !== undefined) {
     if (o.locale !== 'en' && o.locale !== 'nl' && o.locale !== 'de' && o.locale !== 'fr') {
-      throw new FormatImportError(`${formatLabel} locale option must be one of en, nl, de, fr.`);
+      throw new FormatImportError(tr('adapter.delimitedLocale', { format: formatLabel }));
     }
     out.locale = o.locale;
   }
@@ -90,7 +96,7 @@ export abstract class DelimitedImportAdapter implements ImportAdapter {
     const opts = validateCsvOptions(input.options, this.formatLabel);
     const text = input.text ?? (input.bytes ? new TextDecoder().decode(input.bytes) : undefined);
     if (text === undefined) {
-      throw new FormatImportError(`${this.formatLabel} import needs file text or bytes.`);
+      throw new FormatImportError(makeTr(opts.locale ?? 'en')('adapter.delimitedNeedText', { format: this.formatLabel }));
     }
     const delimiter = opts.delimiter ?? this.defaultDelimiter;
     const parsed = parseCsvText(text, {
@@ -150,20 +156,21 @@ export abstract class DelimitedExportAdapter implements ExportAdapter {
     hooks?: AdapterHooks,
   ): Promise<Blob> {
     throwIfAborted(hooks?.signal);
+    const tr = makeTr(options.locale ?? 'en');
     if (sheets.length === 0) {
-      throw new FormatExportError(`${this.formatLabel} export needs at least one worksheet.`);
+      throw new FormatExportError(tr('adapter.delimitedExportNeedsSheet', { format: this.formatLabel }));
     }
     if (sheets.length > 1) {
       // Matches 0.4.0 semantics (delimited formats export one sheet);
       // the unified dialog (Fase 7) prevents reaching this by construction.
       throw new FormatExportError(
-        `${this.formatLabel} can only contain one worksheet. Export the active sheet or use XLSX/ODS for the whole workbook.`,
+        tr('adapter.delimitedMultiSheet', { format: this.formatLabel }),
       );
     }
     const sheet = sheets[0]!;
     const delimiter = this.delimiterFor(options);
     if (delimiter.length !== 1) {
-      throw new FormatExportError(`${this.formatLabel} delimiter must be a single character.`);
+      throw new FormatExportError(tr('adapter.delimitedDelimiter', { format: this.formatLabel }));
     }
     const text = buildCsvString(sheet.columns, sheet.rows, {
       delimiter,

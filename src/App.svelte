@@ -564,7 +564,7 @@
     <div class="ml-auto flex items-center gap-2">
       <span class="hidden items-center text-xs text-faint md:inline-flex">{t('app.filesStay')}</span>
       <button
-        class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
+        class="hidden rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg sm:inline-flex"
         onclick={() => (shortcutsOpen = true)}
         aria-label={t('shortcuts.openAria')}
         title={t('shortcuts.openAria')}
@@ -604,7 +604,7 @@
       <select
         value={getLocale()}
         onchange={(e) => setLocale((e.currentTarget as HTMLSelectElement).value as Locale)}
-        class="rounded-lg border border-line bg-surface px-1.5 py-1.5 text-xs text-muted hover:text-fg"
+        class="max-w-28 rounded-lg border border-line bg-surface px-1.5 py-1.5 text-xs text-muted hover:text-fg sm:max-w-none"
         aria-label={t('app.language')}
         title={t('app.language')}
         data-testid="language-select"

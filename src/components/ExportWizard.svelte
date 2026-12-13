@@ -115,6 +115,8 @@
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
   let fileNameInput = $state<HTMLInputElement | null>(null);
+  let dialogEl = $state<HTMLElement | null>(null);
+  let prevFocus: HTMLElement | null = null;
 
   const selectedTemplate = $derived(templates.find((t) => t.id === selectedTemplateId) ?? null);
   const templateResolution = $derived(
@@ -160,13 +162,40 @@
       csvMultiMode = 'zip';
       selectedTemplateId = initialTemplateId ?? null;
       if (selectedTemplateId) applyTemplateSelection(selectedTemplateId);
+      prevFocus = document.activeElement as HTMLElement | null;
       // XML defaults follow the active sheet's provenance when present.
       const activeSheet = sheets.find((s) => s.id === activeSheetId);
       xmlRoot = activeSheet?.source?.rootElement ?? '';
       xmlRecord = activeSheet?.source?.recordElement ?? '';
       fileNameInput?.focus();
     }
+    if (!open && wasOpen) prevFocus?.focus?.();
     wasOpen = open;
+  });
+
+  // Focus trap while the wizard is open (Fase 8): Tab cycles inside.
+  $effect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !dialogEl) return;
+      const items = [
+        ...dialogEl.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   });
 
   // Escape closes the wizard, or cancels a running export.
@@ -311,11 +340,11 @@
 
 {#if open}
   <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+    class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-2 sm:p-4"
     role="presentation"
     onclick={(e) => { if (e.target === e.currentTarget && !exporting) onClose(); }}
   >
-    <div class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label={t('export.exportBtn')}>
+    <div bind:this={dialogEl} class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label={t('export.exportBtn')}>
       <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">{t('export.title')}</h2>
         {#if !exporting}
@@ -399,7 +428,7 @@
         <!-- Format -->
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('export.format')}</legend>
-          <div class="grid grid-cols-3 gap-2">
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
             <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xlsx' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="xlsx" class="accent-accent" />
               <FileSpreadsheet size={17} class="text-accent" />
@@ -523,7 +552,7 @@
 
         {#if exporting}
           <div data-testid="export-progress">
-            <div class="h-2 overflow-hidden rounded-full bg-surface3">
+            <div class="h-2 overflow-hidden rounded-full bg-surface3" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={progressPct} aria-label={t('export.building')}>
               <div class="h-full bg-accent transition-[width] duration-200" style="width: {progressPct}%"></div>
             </div>
             <p class="mt-1.5 text-xs text-muted">
@@ -643,9 +672,9 @@
               <span class="mb-1 block font-medium text-fg">{t('export.separator')}</span>
               <div class="flex items-center gap-2">
                 <select bind:value={csvDelimiterChoice} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-delimiter">
-                  <option value=",">Comma ( , )</option>
-                  <option value=";">Semicolon ( ; )</option>
-                  <option value={'\t'}>Tab</option>
+                  <option value=",">{t('delim.comma')}</option>
+                  <option value=";">{t('delim.semicolon')}</option>
+                  <option value={'\t'}>{t('delim.tab')}</option>
                   <option value="__custom__">{t('export.customDelimiter')}</option>
                 </select>
                 {#if csvDelimiterChoice === '__custom__'}

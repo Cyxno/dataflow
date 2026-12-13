@@ -14,6 +14,43 @@
     children?: Snippet;
   }
   let { open, title, confirmLabel, cancelLabel, danger = false, onConfirm, onCancel, children }: Props = $props();
+
+  let dialogEl = $state<HTMLElement | null>(null);
+  let prevFocus: HTMLElement | null = null;
+
+  // Focus trap + restoration (Fase 8 a11y): keep Tab inside the dialog
+  // while open and return focus to the opener on close.
+  $effect(() => {
+    if (!open) return;
+    prevFocus = document.activeElement as HTMLElement | null;
+    const focusables = dialogEl?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    focusables?.[0]?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !dialogEl) return;
+      const items = [
+        ...dialogEl.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ];
+      if (items.length === 0) return;
+      const first = items[0]!;
+      const last = items[items.length - 1]!;
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      prevFocus?.focus?.();
+    };
+  });
 </script>
 
 {#if open}
@@ -24,6 +61,7 @@
     onkeydown={(e) => e.key === 'Escape' && onCancel()}
   >
     <div
+      bind:this={dialogEl}
       class="w-full max-w-md rounded-xl border border-line bg-surface shadow-card animate-pop-in"
       role="dialog"
       aria-modal="true"
@@ -31,7 +69,7 @@
     >
       <div class="flex items-center justify-between px-5 pt-4 pb-1">
         <h2 class="text-base font-semibold text-fg">{title}</h2>
-        <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onCancel} aria-label={t('common.close')}>
+        <button class="rounded-md p-2 text-muted hover:bg-surface2 hover:text-fg" onclick={onCancel} aria-label={t('common.close')}>
           <X size={17} />
         </button>
       </div>

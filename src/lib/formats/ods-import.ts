@@ -21,6 +21,10 @@
  */
 import { unzip, type UnzipFileInfo } from 'fflate';
 import { decodeEntities } from '../xlsx-import.js';
+import { translate, type Locale } from '../i18n.js';
+
+type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
+function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
 import type { DataType } from '../types.js';
 import { throwIfAborted, type AdapterHooks } from './types.js';
 import { FormatImportError } from './types.js';
@@ -51,6 +55,7 @@ function runUnzip(
   data: Uint8Array,
   filter: (file: UnzipFileInfo) => boolean,
   signal?: AbortSignal,
+  locale: Locale = 'en',
 ): Promise<Record<string, Uint8Array>> {
   return new Promise((resolve, reject) => {
     const onAbort = () => {
@@ -59,7 +64,7 @@ function runUnzip(
       } catch {
         /* already finished */
       }
-      reject(new FormatImportError('ODS import was cancelled.'));
+      reject(new FormatImportError(makeTr(locale)('adapter.odsCancelled')));
     };
     const req = unzip(data, { filter }, (err, files) => {
       signal?.removeEventListener('abort', onAbort);
@@ -80,6 +85,7 @@ function runUnzip(
 export async function inspectZipEntries(
   data: Uint8Array,
   signal?: AbortSignal,
+  locale: Locale = 'en',
 ): Promise<ZipEntryInfo[] | null> {
   if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b) return null;
   const infos: ZipEntryInfo[] = [];
@@ -95,6 +101,7 @@ export async function inspectZipEntries(
         return false;
       },
       signal,
+      locale,
     );
   } catch (err) {
     if (err instanceof FormatImportError) throw err;
@@ -104,29 +111,30 @@ export async function inspectZipEntries(
 }
 
 /** Validates header metadata against the ZIP-bomb caps. Pure/testable. */
-export function validateZipInfos(infos: readonly ZipEntryInfo[], compressedBytes: number): void {
+export function validateZipInfos(infos: readonly ZipEntryInfo[], compressedBytes: number, locale: Locale = 'en'): void {
+  const tr = makeTr(locale);
   if (infos.length > MAX_ZIP_ENTRIES) {
     throw new FormatImportError(
-      `This spreadsheet archive contains ${infos.length} parts, above the safety limit of ${MAX_ZIP_ENTRIES}.`,
+      tr('adapter.odsTooManyEntries', { count: infos.length, max: MAX_ZIP_ENTRIES }),
     );
   }
   let total = 0;
   for (const info of infos) {
     if (info.originalSize > MAX_ENTRY_UNCOMPRESSED) {
       throw new FormatImportError(
-        `One part of this spreadsheet is too large (${info.name}). Split the file into smaller sheets first.`,
+        tr('adapter.odsEntryTooLarge', { name: info.name })
       );
     }
     total += info.originalSize;
   }
   if (total > MAX_TOTAL_UNCOMPRESSED) {
     throw new FormatImportError(
-      'This spreadsheet expands to more than 512 MB of data, above the safety limit. Split it into smaller files.',
+      tr('adapter.odsTooExpanded'),
     );
   }
   if (compressedBytes > 0 && total / compressedBytes > MAX_COMPRESSION_RATIO) {
     throw new FormatImportError(
-      'This spreadsheet archive compresses suspiciously well (possible ZIP bomb) and was refused for safety.',
+      tr('adapter.odsRatioBomb'),
     );
   }
 }
@@ -147,24 +155,26 @@ const decoder = new TextDecoder('utf-8');
 export async function extractOdsParts(
   data: Uint8Array,
   hooks?: AdapterHooks,
+  locale: Locale = 'en',
 ): Promise<OdsParts> {
+  const tr = makeTr(locale);
   if (data.length > MAX_ODS_COMPRESSED_BYTES) {
     throw new FormatImportError(
-      'This ODS file is larger than 100 MB, above SheetSlicer\u2019s safety limit. Split it into smaller files first.',
+      tr('adapter.odsTooLarge'),
     );
   }
-  const infos = await inspectZipEntries(data, hooks?.signal);
+  const infos = await inspectZipEntries(data, hooks?.signal, locale);
   if (infos === null) {
     throw new FormatImportError(
-      'This file could not be read as an OpenDocument spreadsheet (.ods). Make sure it is a real .ods file, then try again.',
+      tr('adapter.odsNotZip'),
     );
   }
-  validateZipInfos(infos, data.length);
+  validateZipInfos(infos, data.length, locale);
   throwIfAborted(hooks?.signal);
 
   if (!infos.some((i) => i.name === 'content.xml')) {
     throw new FormatImportError(
-      'This does not look like an OpenDocument spreadsheet — no content part was found inside the file.',
+      tr('adapter.odsNoContent'),
     );
   }
   const mimetypeInfo = infos.find((i) => i.name === 'mimetype');
@@ -177,11 +187,12 @@ export async function extractOdsParts(
     data,
     (file) => ALLOWED_ENTRIES.has(file.name),
     hooks?.signal,
+    locale,
   );
   const content = files['content.xml'];
   if (!content) {
     throw new FormatImportError(
-      'This does not look like an OpenDocument spreadsheet — no content part was found inside the file.',
+      tr('adapter.odsNoContent'),
     );
   }
   const parts: OdsParts = { contentXml: decoder.decode(content) };
@@ -191,7 +202,7 @@ export async function extractOdsParts(
   if (files['mimetype']) parts.mimetype = decoder.decode(files['mimetype']);
   if (parts.mimetype !== undefined && parts.mimetype !== ODS_MIME) {
     throw new FormatImportError(
-      'This file\u2019s package type is not an OpenDocument spreadsheet. Make sure it is a real .ods file, then try again.',
+      tr('adapter.odsWrongType'),
     );
   }
   return parts;
@@ -209,10 +220,10 @@ function attrOf(tagText: string, name: string): string | undefined {
   return m ? decodeEntities(m[1]!) : undefined;
 }
 
-function stripDoctypeAndComments(xml: string): string {
+function stripDoctypeAndComments(xml: string, locale: Locale = 'en'): string {
   if (/<!ENTITY\b/i.test(xml)) {
     throw new FormatImportError(
-      'This spreadsheet declares XML entities, which SheetSlicer refuses for safety. Re-save the file from your spreadsheet application and try again.',
+      makeTr(locale)('adapter.odsEntities'),
     );
   }
   return xml.replace(/<!--[\s\S]*?-->/g, '');
@@ -302,8 +313,8 @@ function scanTables(xml: string): SheetScan[] {
 }
 
 /** Lightweight sheet-name listing for probe (no cell conversion). */
-export function listOdsSheets(contentXml: string): string[] {
-  const clean = stripDoctypeAndComments(contentXml);
+export function listOdsSheets(contentXml: string, locale: Locale = 'en'): string[] {
+  const clean = stripDoctypeAndComments(contentXml, locale);
   return scanTables(clean).map((t) => t.name);
 }
 
@@ -403,13 +414,15 @@ export function parseOdsContentXml(
   contentXmlRaw: string,
   stylesXml?: string,
   hooks?: AdapterHooks,
+  locale: Locale = 'en',
 ): OdsSheetRaw[] {
-  const xml = stripDoctypeAndComments(contentXmlRaw);
+  const tr = makeTr(locale);
+  const xml = stripDoctypeAndComments(contentXmlRaw, locale);
   const dateCells = dateStyleNames(stylesXml, xml);
   const tables = scanTables(xml);
   if (tables.length === 0) {
     throw new FormatImportError(
-      'This OpenDocument spreadsheet contains no worksheets to import.',
+      tr('adapter.odsNoSheets'),
     );
   }
 
@@ -455,7 +468,7 @@ export function parseOdsContentXml(
           );
           if (col + repeatedCols > ODS_MAX_COLS_PER_ROW + 1) {
             throw new FormatImportError(
-              `Worksheet "${table.name}" is wider than SheetSlicer's limit (${ODS_MAX_COLS_PER_ROW} columns).`,
+              tr('adapter.odsTooWide', { name: table.name, max: ODS_MAX_COLS_PER_ROW }),
             );
           }
           const spannedCols = Number(attrOf(cellAttrs, 'table:number-columns-spanned') ?? '1');
@@ -478,7 +491,7 @@ export function parseOdsContentXml(
       if (rowHasContent) {
         if (rowIndex + repeatedRows - 1 > ODS_MAX_ROWS) {
           throw new FormatImportError(
-            `Worksheet "${table.name}" is larger than SheetSlicer's limit (${ODS_MAX_ROWS.toLocaleString()} rows). Split it into smaller sheets first.`,
+            tr('adapter.odsTooManyRows', { name: table.name, max: new Intl.NumberFormat(locale).format(ODS_MAX_ROWS) }),
           );
         }
         for (let copy = 0; copy < repeatedRows; copy++) {

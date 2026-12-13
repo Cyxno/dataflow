@@ -25,6 +25,7 @@
  * (kind 'json') that export back into repeated elements.
  */
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
+import { translate, type Locale } from '../i18n.js';
 import type { SheetSourceMetadata } from '../types.js';
 import { dedupeLabels } from '../data-engine.js';
 import {
@@ -55,6 +56,10 @@ const MAX_ELEMENTS = 5_000_000;
 const MAX_COLUMNS = 512;
 const CHUNK = 1000;
 
+type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
+function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
+function localeOf(raw: unknown): Locale { const l = (raw as { locale?: unknown } | null)?.locale; return l === 'nl' || l === 'de' || l === 'fr' ? l : 'en'; }
+
 export interface XmlParseOptions {
   /** '/'-joined record path from the root's children ('' = root element itself). */
   recordPath?: string;
@@ -62,18 +67,22 @@ export interface XmlParseOptions {
   attributePrefix?: string;
   separator?: string;
   maxDepth?: number;
+  locale?: Locale;
 }
 
 function validateXmlOptions(raw: unknown): XmlParseOptions {
+  const locale = localeOf(raw);
+  const tr = makeTr(locale);
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== 'object') {
-    throw new FormatImportError('XML import options must be an object.');
+    throw new FormatImportError(tr('adapter.xmlOptionsObject'));
   }
   const o = raw as Record<string, unknown>;
   const out: XmlParseOptions = {};
+  if (o.locale !== undefined) out.locale = locale;
   if (o.recordPath !== undefined) {
     if (typeof o.recordPath !== 'string') {
-      throw new FormatImportError('XML recordPath must be a string path.');
+      throw new FormatImportError(tr('adapter.xmlRecordPathType'));
     }
     out.recordPath = o.recordPath;
   }
@@ -84,19 +93,19 @@ function validateXmlOptions(raw: unknown): XmlParseOptions {
       o.attributePrefix.length > 8 ||
       /[\s<>&"']/u.test(o.attributePrefix)
     ) {
-      throw new FormatImportError('XML attribute prefix must be 1-8 characters without whitespace or <>&"\u2019 characters.');
+      throw new FormatImportError(tr('adapter.xmlAttrPrefix'));
     }
     out.attributePrefix = o.attributePrefix;
   }
   if (o.separator !== undefined) {
     if (typeof o.separator !== 'string' || o.separator.length !== 1) {
-      throw new FormatImportError('XML flatten separator must be a single character.');
+      throw new FormatImportError(tr('adapter.xmlSeparator'));
     }
     out.separator = o.separator;
   }
   if (o.maxDepth !== undefined) {
     if (typeof o.maxDepth !== 'number' || !Number.isInteger(o.maxDepth) || o.maxDepth < 0 || o.maxDepth > HARD_MAX_DEPTH) {
-      throw new FormatImportError(`XML maxDepth must be an integer between 0 and ${HARD_MAX_DEPTH}.`);
+      throw new FormatImportError(tr('adapter.xmlMaxDepth', { max: HARD_MAX_DEPTH }));
     }
     out.maxDepth = o.maxDepth;
   }
@@ -108,40 +117,43 @@ function validateXmlOptions(raw: unknown): XmlParseOptions {
  * any entity declaration, and any external DTD (SYSTEM/PUBLIC).
  * A bare internal-subset-free DOCTYPE (e.g. `<!DOCTYPE root>`) passes.
  */
-function assertSafeDoctype(text: string): void {
+function assertSafeDoctype(text: string, locale: Locale = 'en'): void {
+  const tr = makeTr(locale);
   if (/<!ENTITY\b/i.test(text)) {
     throw new FormatImportError(
-      'This XML declares entities (<!ENTITY>), which SheetSlicer refuses for safety. Remove the DOCTYPE entity declarations and inline the values, then try again.',
+      tr('adapter.xmlEntitiesRefused'),
     );
   }
   const doctype = text.match(/<!DOCTYPE[\s\S]*?>/i);
   if (doctype && /\b(SYSTEM|PUBLIC)\b/i.test(doctype[0])) {
     throw new FormatImportError(
-      'This XML references an external DTD, which SheetSlicer refuses for safety (external resources are never fetched). Remove the DOCTYPE reference and try again.',
+      tr('adapter.xmlExternalDtd'),
     );
   }
 }
 
-function assertXmlSize(text: string): void {
+function assertXmlSize(text: string, locale: Locale = 'en'): void {
+  const tr = makeTr(locale);
   if (text.length > MAX_INPUT_CHARS) {
     throw new FormatImportError(
-      'This XML file is larger than 100 MB, above SheetSlicer\u2019s safety limit. Split it into smaller files first.',
+      tr('adapter.xmlTooLarge'),
     );
   }
 }
 
-function validateWellFormed(text: string): void {
+function validateWellFormed(text: string, locale: Locale = 'en'): void {
+  const tr = makeTr(locale);
   let result: ReturnType<typeof XMLValidator.validate>;
   try {
     result = XMLValidator.validate(text);
   } catch (err) {
     throw new FormatImportError(
-      `Invalid XML: ${err instanceof Error ? err.message : 'could not be validated.'}`,
+      tr('adapter.xmlInvalid', { message: err instanceof Error ? err.message : 'could not be validated.' }),
     );
   }
   if (result !== true) {
     const e = result.err;
-    throw new FormatImportError(`Invalid XML at line ${e.line}, column ${e.col}: ${e.msg}`);
+    throw new FormatImportError(tr('adapter.xmlInvalidAt', { line: e.line, column: e.col, message: e.msg }));
   }
 }
 
@@ -161,15 +173,18 @@ function makeParser(attributePrefix: string): XMLParser {
   });
 }
 
-function parseXmlText(text: string, attributePrefix: string): unknown {
+function parseXmlText(text: string, attributePrefix: string, locale: Locale = 'en'): unknown {
+  const tr = makeTr(locale);
   try {
     return makeParser(attributePrefix).parse(text) as unknown;
   } catch (err) {
     if (err instanceof RangeError) {
-      throw new FormatImportError('This XML is nested too deeply to read safely. Split it into smaller documents first.');
+      throw new FormatImportError(tr('adapter.xmlTooDeep'));
     }
     throw new FormatImportError(
-      `Invalid XML: ${err instanceof Error ? err.message : 'could not be parsed.'}`,
+      tr('adapter.xmlInvalid', {
+        message: err instanceof Error ? err.message : 'could not be parsed.',
+      }),
     );
   }
 }
@@ -235,7 +250,9 @@ function cleanXmlValue(
   value: unknown,
   attributePrefix: string,
   stats: { invalid: number; nodes: number },
+  locale: Locale = 'en',
 ): unknown {
+  const tr = makeTr(locale);
   const root: { out: unknown } = { out: undefined };
   const stack: { in: unknown; assign: (v: unknown) => void }[] = [
     {
@@ -250,7 +267,7 @@ function cleanXmlValue(
     stats.nodes++;
     if (stats.nodes > MAX_ELEMENTS) {
       throw new FormatImportError(
-        'This XML contains too many elements to read safely (over 5 million). Split it into smaller files.',
+        tr('adapter.xmlTooManyElements'),
       );
     }
     if (typeof v === 'string') {
@@ -313,7 +330,9 @@ function findRecordCandidates(
   rootValue: Record<string, unknown>,
   attributePrefix: string,
   stats: { nodes: number },
+  locale: Locale = 'en',
 ): RecordCandidate[] {
+  const tr = makeTr(locale);
   const candidates: RecordCandidate[] = [];
   const stack: { value: unknown; segments: string[]; depth: number }[] = [
     { value: rootValue, segments: [], depth: 0 },
@@ -323,7 +342,7 @@ function findRecordCandidates(
     stats.nodes++;
     if (stats.nodes > MAX_ELEMENTS) {
       throw new FormatImportError(
-        'This XML contains too many elements to read safely (over 5 million). Split it into smaller files.',
+        tr('adapter.xmlTooManyElements'),
       );
     }
     if (Array.isArray(value)) {
@@ -398,11 +417,11 @@ function baseName(fileName: string): string {
   return fileName.replace(/\.xml$/i, '') || 'SheetSlicer data';
 }
 
-function getText(input: ParseInput): string {
+function getText(input: ParseInput, locale: Locale = 'en'): string {
   const text =
     input.text ?? (input.bytes ? new TextDecoder().decode(input.bytes) : undefined);
   if (text === undefined) {
-    throw new FormatImportError('XML import needs file text or bytes.');
+    throw new FormatImportError(makeTr(locale)('adapter.xmlNeedText'));
   }
   return text.replace(/^\uFEFF/, '');
 }
@@ -421,17 +440,19 @@ export class XmlImportAdapter implements ImportAdapter {
   readonly mimeTypes = ['text/xml', 'application/xml'] as const;
 
   async probe(input: FormatFileInput): Promise<ProbeResult> {
-    const text = getText({ fileName: input.fileName, bytes: input.bytes });
-    assertXmlSize(text);
-    assertSafeDoctype(text);
-    validateWellFormed(text);
-    const tree = parseXmlText(text, '@');
+    const locale: Locale = input.locale ?? 'en';
+    const tr = makeTr(locale);
+    const text = getText({ fileName: input.fileName, bytes: input.bytes }, locale);
+    assertXmlSize(text, locale);
+    assertSafeDoctype(text, locale);
+    validateWellFormed(text, locale);
+    const tree = parseXmlText(text, '@', locale);
     const rootInfo = rootElementOf(tree, '@');
     if (!rootInfo) {
-      throw new FormatImportError('This XML has no root element to import.');
+      throw new FormatImportError(tr('adapter.xmlNoRoot'));
     }
     const stats = { nodes: 0 };
-    const found = findRecordCandidates(rootInfo.rootValue, '@', stats);
+    const found = findRecordCandidates(rootInfo.rootValue, '@', stats, locale);
     const best = pickAutoCandidate(rootInfo.rootValue, '@', found);
     const candidates: RecordCandidate[] = found.some((c) => c.path === best.path)
       ? found
@@ -453,19 +474,21 @@ export class XmlImportAdapter implements ImportAdapter {
   async parse(input: ParseInput, hooks?: AdapterHooks): Promise<ImportResult> {
     throwIfAborted(hooks?.signal);
     const opts = validateXmlOptions(input.options);
+    const locale: Locale = opts.locale ?? 'en';
+    const tr = makeTr(locale);
     const attributePrefix = opts.attributePrefix ?? '@';
     const separator = opts.separator ?? '.';
     const maxDepth = opts.maxDepth ?? 16;
-    const text = getText(input);
-    assertXmlSize(text);
-    assertSafeDoctype(text);
-    validateWellFormed(text);
+    const text = getText(input, locale);
+    assertXmlSize(text, locale);
+    assertSafeDoctype(text, locale);
+    validateWellFormed(text, locale);
     throwIfAborted(hooks?.signal);
 
-    const tree = parseXmlText(text, attributePrefix);
+    const tree = parseXmlText(text, attributePrefix, locale);
     const rootInfo = rootElementOf(tree, attributePrefix);
     if (!rootInfo) {
-      throw new FormatImportError('This XML has no root element to import.');
+      throw new FormatImportError(tr('adapter.xmlNoRoot'));
     }
 
     // Resolve records.
@@ -480,7 +503,7 @@ export class XmlImportAdapter implements ImportAdapter {
         // Auto: best candidate by the probe ranking (structural
         // repeated elements, else single-child wrapper, else root).
         const stats = { nodes: 0 };
-        const found = findRecordCandidates(rootInfo.rootValue, attributePrefix, stats);
+        const found = findRecordCandidates(rootInfo.rootValue, attributePrefix, stats, locale);
         const best = pickAutoCandidate(rootInfo.rootValue, attributePrefix, found);
         if (best.segments.length === 0) {
           recordValues = [rootInfo.rootValue];
@@ -495,7 +518,7 @@ export class XmlImportAdapter implements ImportAdapter {
       const segments = recordPath.split('/').filter((s) => s !== '');
       const foundValue = getAtPath(rootInfo.rootValue, segments);
       if (foundValue === undefined) {
-        throw new FormatImportError(`No element exists at path "${recordPath}".`);
+        throw new FormatImportError(tr('adapter.xmlPathMissing', { path: recordPath }));
       }
       recordValues = Array.isArray(foundValue) ? foundValue : [foundValue];
       recordElementName = segments[segments.length - 1] ?? rootInfo.rootName;
@@ -503,7 +526,7 @@ export class XmlImportAdapter implements ImportAdapter {
 
     const warnings: string[] = [];
     if (text.includes('<!--')) {
-      warnings.push('XML comments are not imported (they have no table representation).');
+      warnings.push(tr('adapter.xmlComments'));
     }
 
     // Clean + flatten records in chunks (abort-aware).
@@ -514,13 +537,11 @@ export class XmlImportAdapter implements ImportAdapter {
         throwIfAborted(hooks?.signal);
         hooks?.onProgress?.({ done: i, total: recordValues.length, label: recordElementName });
       }
-      const cleanedValue = cleanXmlValue(recordValues[i], attributePrefix, stats);
+      const cleanedValue = cleanXmlValue(recordValues[i], attributePrefix, stats, locale);
       cleaned.push(normalizeRecord(cleanedValue));
     }
     if (stats.invalid > 0) {
-      warnings.push(
-        `${stats.invalid} invalid numeric character reference${stats.invalid === 1 ? '' : 's'} were replaced with \uFFFD.`,
-      );
+      warnings.push(tr('adapter.xmlInvalidRefs', { count: stats.invalid }));
     }
 
     let grid: ReturnType<typeof flattenRecordsToGrid>;
@@ -534,15 +555,13 @@ export class XmlImportAdapter implements ImportAdapter {
     } catch (err) {
       if (err instanceof RangeError) {
         throw new FormatImportError(
-          `This XML expands to more than ${MAX_COLUMNS} columns. Reduce flattening depth or choose a different record element.`,
+          tr('adapter.xmlTooManyColumns', { max: MAX_COLUMNS }),
         );
       }
       throw err;
     }
     if (grid.truncatedPaths > 0) {
-      warnings.push(
-        `${grid.truncatedPaths} nested value${grid.truncatedPaths === 1 ? '' : 's'} exceeded the maximum flattening depth and ${grid.truncatedPaths === 1 ? 'was' : 'were'} kept as JSON text.`,
-      );
+      warnings.push(tr('adapter.xmlTruncated', { count: grid.truncatedPaths }));
     }
 
     // Namespaces: root declarations + any record-level declarations.
@@ -626,12 +645,13 @@ export class XmlExportAdapter implements ExportAdapter {
     hooks?: AdapterHooks,
   ): Promise<Blob> {
     throwIfAborted(hooks?.signal);
+    const tr = makeTr(options.locale ?? 'en');
     if (sheets.length === 0) {
-      throw new FormatExportError('XML export needs at least one worksheet.');
+      throw new FormatExportError(tr('adapter.xmlExportNeedsSheet'));
     }
     const separator = options.flattenSeparator ?? '.';
     if (separator.length !== 1) {
-      throw new FormatExportError('XML nesting separator must be a single character.');
+      throw new FormatExportError(tr('adapter.xmlSeparatorExport'));
     }
     const emptyAs: 'omit' | 'empty' =
       options.emptyAs ?? (sheets[0]?.source?.format === 'xml' ? 'empty' : 'omit');
@@ -655,7 +675,9 @@ export class XmlExportAdapter implements ExportAdapter {
     } catch (err) {
       if (hooks?.signal?.aborted) throw new ImportCancelledError();
       throw new FormatExportError(
-        `XML export failed: ${err instanceof Error ? err.message : 'could not serialise the data.'}`,
+        tr('adapter.xmlExportFailed', {
+          message: err instanceof Error ? err.message : 'could not serialise the data.',
+        }),
       );
     }
     throwIfAborted(hooks?.signal);

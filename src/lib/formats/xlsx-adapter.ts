@@ -11,6 +11,11 @@
  * 1-row sheet cannot lose its only row to a shared guess.
  */
 import { guessHasHeader, splitHeader } from '../csv.js';
+import { translate, type Locale } from '../i18n.js';
+
+type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
+function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
+function localeOf(raw: unknown): Locale { const l = (raw as { locale?: unknown } | null)?.locale; return l === 'nl' || l === 'de' || l === 'fr' ? l : 'en'; }
 import {
   buildXlsxWorkbookBlob,
   cancelXlsxExport,
@@ -41,6 +46,7 @@ import {
 } from './types.js';
 
 export interface XlsxParseOptions {
+  locale?: Locale;
   mode?: 'single' | 'all';
   /** Worksheet target for single mode (from `probe`); absent = first sheet. */
   target?: string;
@@ -49,27 +55,30 @@ export interface XlsxParseOptions {
 }
 
 function validateXlsxOptions(raw: unknown): XlsxParseOptions {
+  const locale = localeOf(raw);
+  const tr = makeTr(locale);
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== 'object') {
-    throw new FormatImportError('XLSX import options must be an object.');
+    throw new FormatImportError(tr('adapter.xlsxOptionsObject'));
   }
   const o = raw as Record<string, unknown>;
   const out: XlsxParseOptions = {};
+  if (o.locale !== undefined) out.locale = locale;
   if (o.mode !== undefined) {
     if (o.mode !== 'single' && o.mode !== 'all') {
-      throw new FormatImportError('XLSX mode must be "single" or "all".');
+      throw new FormatImportError(tr('adapter.xlsxMode'));
     }
     out.mode = o.mode;
   }
   if (o.target !== undefined) {
     if (typeof o.target !== 'string' || o.target === '') {
-      throw new FormatImportError('XLSX target must be a non-empty worksheet path.');
+      throw new FormatImportError(tr('adapter.xlsxTarget'));
     }
     out.target = o.target;
   }
   if (o.hasHeader !== undefined) {
     if (typeof o.hasHeader !== 'boolean') {
-      throw new FormatImportError('XLSX hasHeader option must be true or false.');
+      throw new FormatImportError(tr('adapter.xlsxHasHeader'));
     }
     out.hasHeader = o.hasHeader;
   }
@@ -99,10 +108,10 @@ function toSheetResult(
   };
 }
 
-function toBytes(input: ParseInput): Uint8Array {
+function toBytes(input: ParseInput, locale: Locale = 'en'): Uint8Array {
   if (input.data) return input.data;
   if (input.bytes) return new Uint8Array(input.bytes);
-  throw new FormatImportError('XLSX import needs file bytes.');
+  throw new FormatImportError(makeTr(locale)('adapter.xlsxNeedBytes'));
 }
 
 export class XlsxImportAdapter implements ImportAdapter {
@@ -114,12 +123,13 @@ export class XlsxImportAdapter implements ImportAdapter {
   ] as const;
 
   async probe(input: FormatFileInput): Promise<ProbeResult> {
+    const locale: Locale = input.locale ?? 'en';
     let sheets;
     try {
       const bytes =
         input.bytes.byteLength > 0 ? new Uint8Array(input.bytes) : undefined;
-      if (!bytes) throw new FormatImportError('XLSX probe needs file bytes.');
-      sheets = listXlsxSheets(bytes);
+      if (!bytes) throw new FormatImportError(makeTr(locale)('adapter.xlsxNeedBytes'));
+      sheets = listXlsxSheets(bytes, locale);
     } catch (err) {
       if (err instanceof XlsxImportError) throw new FormatImportError(err.message);
       throw err;
@@ -135,16 +145,18 @@ export class XlsxImportAdapter implements ImportAdapter {
   async parse(input: ParseInput, hooks?: AdapterHooks): Promise<ImportResult> {
     throwIfAborted(hooks?.signal);
     const opts = validateXlsxOptions(input.options);
-    const data = toBytes(input);
+    const locale: Locale = opts.locale ?? 'en';
+    const tr = makeTr(locale);
+    const data = toBytes(input, locale);
     const mode = opts.mode ?? 'all';
     try {
       if (mode === 'single') {
-        const listed = listXlsxSheets(data);
+        const listed = listXlsxSheets(data, locale);
         const target = opts.target ?? listed[0]?.target;
-        if (!target) throw new FormatImportError('This workbook contains no worksheets to import.');
+        if (!target) throw new FormatImportError(tr('adapter.xlsxNoSheets'));
         await Promise.resolve(); // yield once, matching XlsxPreview's paint-friendly load
         throwIfAborted(hooks?.signal);
-        const parsed = parseXlsxSheet(data, target);
+        const parsed = parseXlsxSheet(data, target, locale);
         const name = listed.find((s) => s.target === target)?.name ?? 'Sheet';
         const hasHeader = opts.hasHeader ?? guessHasHeader(parsed.rows);
         const sheet = toSheetResult(name, parsed, hasHeader);
@@ -158,6 +170,7 @@ export class XlsxImportAdapter implements ImportAdapter {
         };
       }
       const workbook = await parseXlsxWorkbook(data, {
+        locale,
         onProgress: (done, total, currentName) => {
           if (hooks?.signal?.aborted) throw new ImportCancelledError();
           hooks?.onProgress?.({ done, total, label: currentName });

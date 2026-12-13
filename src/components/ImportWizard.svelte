@@ -463,6 +463,7 @@
           const probe = await adapter.probe({
             fileName: entry.name,
             bytes: entry.bytes,
+            locale: getLocale(),
           });
           cfg.mode = probe.sheets.length > 1 ? 'all' : 'single';
           cfg.target = probe.sheets[0]?.target ?? '';
@@ -498,7 +499,7 @@
             {
               fileName: entry.name,
               data: new Uint8Array(entry.bytes),
-              options: { mode: 'single', target, ...(hasHeader !== null ? { hasHeader } : {}) },
+              options: { locale: getLocale(), mode: 'single', target, ...(hasHeader !== null ? { hasHeader } : {}) },
             },
             {},
           );
@@ -527,7 +528,7 @@
         {
           fileName: entry.name,
           data: new Uint8Array(entry.bytes),
-          options: { mode: 'all', ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}) },
+          options: { locale: getLocale(), mode: 'all', ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}) },
         },
         {
           onProgress: (p) => {
@@ -566,6 +567,7 @@
           const probe = await getImportAdapter('json').probe({
             fileName: entry.name,
             bytes: entry.bytes,
+            locale: getLocale(),
           });
           if (entry.json === cfg) cfg.candidates = probe.recordCandidates ?? [];
         } catch {
@@ -593,7 +595,8 @@
             fileName: entry.name,
             text: new TextDecoder().decode(entry.bytes),
             options: {
-              ...(rootChoice !== undefined ? { rootPath: rootChoice } : {}),
+              locale: getLocale(),
+            ...(rootChoice !== undefined ? { rootPath: rootChoice } : {}),
               separator: separatorText.length === 1 ? separatorText : '.',
               maxDepth,
               arrayHandling,
@@ -620,7 +623,7 @@
       void (async () => {
         try {
           const adapter = await ensureAdapter('xml');
-          const probe = await adapter.probe({ fileName: entry.name, bytes: entry.bytes });
+          const probe = await adapter.probe({ fileName: entry.name, bytes: entry.bytes, locale: getLocale() });
           if (entry.xml === cfg) {
             cfg.candidates = probe.recordCandidates ?? [];
             cfg.counts = probe.recordCandidateCounts ?? {};
@@ -657,6 +660,7 @@
             fileName: entry.name,
             text: new TextDecoder().decode(entry.bytes),
             options: {
+              locale: getLocale(),
               ...(recordChoice !== undefined ? { recordPath: recordChoice } : {}),
               attributePrefix: prefix,
               separator: separatorText.length === 1 ? separatorText : '.',
@@ -688,7 +692,7 @@
       void (async () => {
         try {
           const adapter = await ensureAdapter('ods');
-          const probe = await adapter.probe({ fileName: entry.name, bytes: entry.bytes });
+          const probe = await adapter.probe({ fileName: entry.name, bytes: entry.bytes, locale: getLocale() });
           if (entry.ods === cfg) {
             cfg.names = probe.sheets.map((s) => s.name);
             cfg.selected = new Set(cfg.names);
@@ -711,7 +715,7 @@
         {
           fileName: entry.name,
           bytes: entry.bytes,
-          options: { includeSheets: [...cfg.selected] },
+          options: { locale: getLocale(), includeSheets: [...cfg.selected] },
         },
         {
           onProgress: (p) => {
@@ -803,8 +807,9 @@
         data: new Uint8Array(entry.bytes),
         options:
           cfg.mode === 'all'
-            ? { mode: 'all', ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}) }
+            ? { locale: getLocale(), mode: 'all', ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}) }
             : {
+                locale: getLocale(),
                 mode: 'single',
                 target: cfg.target,
                 ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}),
@@ -816,6 +821,7 @@
         fileName: entry.name,
         text: new TextDecoder().decode(entry.bytes),
         options: {
+          locale: getLocale(),
           ...(cfg.rootChoice !== undefined ? { rootPath: cfg.rootChoice } : {}),
           separator: cfg.separatorText.length === 1 ? cfg.separatorText : '.',
           maxDepth: cfg.maxDepth,
@@ -834,6 +840,7 @@
         fileName: entry.name,
         text: new TextDecoder().decode(entry.bytes),
         options: {
+          locale: getLocale(),
           ...(cfg.recordChoice !== undefined ? { recordPath: cfg.recordChoice } : {}),
           attributePrefix: prefix,
           separator: cfg.separatorText.length === 1 ? cfg.separatorText : '.',
@@ -846,7 +853,7 @@
       input = {
         fileName: entry.name,
         bytes: entry.bytes,
-        options: { includeSheets: [...cfg.selected] },
+        options: { locale: getLocale(), includeSheets: [...cfg.selected] },
       };
     }
     const result = await adapter.parse(input, hooks);
@@ -922,7 +929,7 @@
             </select>
           </label>
           <button
-            class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg"
+            class="rounded-md p-2 text-muted hover:bg-surface2 hover:text-fg"
             onclick={() => removeEntry(idx)}
             aria-label={t('wizard.removeFile')}
             data-testid="import-remove-file"
@@ -935,6 +942,9 @@
         </li>
       {/each}
     </ul>
+    {#if entries.length > 0}
+      <p class="mt-2 text-xs text-muted">{t('wizard.detectedNote')}</p>
+    {/if}
     {#if entries.length > 1}
       <p class="mt-3 text-xs text-muted">{t('wizard.multiNote')}</p>
     {/if}
@@ -1228,7 +1238,7 @@
             </button>
           {:else if cfg.allStatus === 'loading'}
             <div class="mt-4" data-testid="xlsx-import-progress">
-              <div class="h-2 overflow-hidden rounded-full bg-surface3">
+              <div class="h-2 overflow-hidden rounded-full bg-surface3" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cfg.progress && cfg.progress.total > 0 ? Math.round((cfg.progress.done / cfg.progress.total) * 100) : 0} aria-label={t('xlsx.reading')}>
                 <div class="h-full bg-accent transition-[width] duration-200" style="width: {cfg.progress && cfg.progress.total > 0 ? Math.round((cfg.progress.done / cfg.progress.total) * 100) : 0}%"></div>
               </div>
               <p class="mt-2 flex items-center gap-2 text-sm text-muted">
@@ -1435,7 +1445,7 @@
         {/if}
         {#if cfg.status === 'loading'}
           <div class="mt-4" data-testid="ods-import-progress">
-            <div class="h-2 overflow-hidden rounded-full bg-surface3">
+            <div class="h-2 overflow-hidden rounded-full bg-surface3" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={cfg.progress && cfg.progress.total > 0 ? Math.round((cfg.progress.done / cfg.progress.total) * 100) : 0} aria-label={t('xlsx.reading')}>
               <div class="h-full bg-accent transition-[width] duration-200" style="width: {cfg.progress && cfg.progress.total > 0 ? Math.round((cfg.progress.done / cfg.progress.total) * 100) : 0}%"></div>
             </div>
             <p class="mt-2 flex items-center gap-2 text-sm text-muted">

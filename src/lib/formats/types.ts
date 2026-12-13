@@ -30,6 +30,7 @@
  *    static because their engines are already in the main bundle.
  */
 import type { ExcelExportOptions, XlsxProgress } from '../excel.js';
+import type { Locale } from '../i18n.js';
 import type { ColumnSourceKind, DataType, FormatId, SheetSourceMetadata } from '../types.js';
 import type { Column } from '../types.js';
 
@@ -102,6 +103,8 @@ export interface AdapterHooks {
 /** Lightweight file identity handed to detectors and probes. */
 export interface FormatFileInput {
   fileName: string;
+  /** UI locale for localised probe errors/warnings (0.5.0 Fase 8). */
+  locale?: Locale;
   mimeType?: string;
   /** Full file bytes (adapters may slice what they need). */
   bytes: ArrayBuffer;
@@ -207,8 +210,8 @@ export interface ExportSheetInput {
 /** Per-format option variants. JSON/XML/TSV/ODS variants are typed now
  *  (Fase 1) and implemented in their own phases; CSV/XLSX are live. */
 export type ExportOptions =
-  | { format: 'csv'; delimiter?: string; includeHeader?: boolean }
-  | { format: 'tsv'; includeHeader?: boolean }
+  | { format: 'csv'; delimiter?: string; includeHeader?: boolean; locale?: Locale }
+  | { format: 'tsv'; includeHeader?: boolean; locale?: Locale }
   | { format: 'xlsx'; excel: ExcelExportOptions }
   | {
       format: 'json';
@@ -216,6 +219,7 @@ export type ExportOptions =
       emptyAs?: 'omit' | 'null' | 'empty-string';
       multiSheet?: 'active' | 'keyed-object';
       flattenSeparator?: string;
+      locale?: Locale;
     }
   | {
       format: 'xml';
@@ -225,8 +229,9 @@ export type ExportOptions =
       flattenSeparator?: string;
       /** Empty cells: 'omit' the element/attribute, or write it empty. */
       emptyAs?: 'omit' | 'empty';
+      locale?: Locale;
     }
-  | { format: 'ods' };
+  | { format: 'ods'; locale?: Locale };
 
 export type ExportOptionsFor<F extends FormatId> = Extract<ExportOptions, { format: F }>;
 

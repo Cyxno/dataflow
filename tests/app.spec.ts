@@ -282,6 +282,42 @@ test('export wizard: CSV custom delimiter without header, Escape closes (0.5.0 F
   await expect(page.getByTestId('export-filename')).toBeHidden();
 });
 
+test('responsive: no horizontal overflow at 320px in wizard or export (0.5.0 Fase 8)', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  const file = path.join(process.cwd(), 'tests/fixtures/json-people.json');
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await expect(page.getByTestId('open-editor-json')).toBeVisible();
+  const wizardOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(wizardOverflow).toBeLessThanOrEqual(1);
+
+  await page.getByTestId('open-editor-json').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  const exportOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(exportOverflow).toBeLessThanOrEqual(1);
+});
+
+test('export wizard traps keyboard focus inside the dialog (0.5.0 Fase 8)', async ({ page }) => {
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(fixture);
+  await page.getByTestId('open-editor').click();
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Tab');
+  const insideDialog = await page.evaluate(() =>
+    Boolean(document.activeElement?.closest('[role="dialog"]')),
+  );
+  expect(insideDialog).toBe(true);
+});
+
 test('wizard: ambiguous file asks for manual format confirmation (0.5.0 Fase 6)', async ({
   page,
 }) => {

@@ -12,6 +12,10 @@
  * themselves are never preserved — SheetSlicer's model is values only.
  */
 import { unzipSync, type Unzipped } from 'fflate';
+import { translate, type Locale } from './i18n.js';
+
+type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
+function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
 
 export interface XlsxSheetInfo {
   name: string;
@@ -81,19 +85,20 @@ interface OpenWorkbook {
   sheets: XlsxSheetInfo[];
 }
 
-function openWorkbook(data: Uint8Array): OpenWorkbook {
+function openWorkbook(data: Uint8Array, locale: Locale = 'en'): OpenWorkbook {
+  const tr = makeTr(locale);
   let files: Unzipped;
   try {
     files = unzipSync(data);
   } catch {
     throw new XlsxImportError(
-      'This file could not be read as an Excel workbook. Make sure it is a real .xlsx file (not renamed), then try again.',
+      tr('adapter.xlsxNotWorkbook'),
     );
   }
   const workbookXml = files['xl/workbook.xml'];
   if (!workbookXml) {
     throw new XlsxImportError(
-      'This does not look like an Excel (.xlsx) workbook — no workbook part was found inside the file.',
+      tr('adapter.xlsxNoWorkbookPart'),
     );
   }
   const wbText = decoder.decode(workbookXml);
@@ -118,7 +123,7 @@ function openWorkbook(data: Uint8Array): OpenWorkbook {
     sheets.push({ name, target });
   }
   if (sheets.length === 0) {
-    throw new XlsxImportError('This workbook contains no worksheets to import.');
+    throw new XlsxImportError(tr('adapter.xlsxNoSheets'));
   }
   return { files, sheets };
 }
@@ -131,8 +136,8 @@ function normalizeTarget(target: string): string {
 }
 
 /** Lists the worksheets of an .xlsx/.xlsm file (without parsing cell data). */
-export function listXlsxSheets(data: Uint8Array): XlsxSheetInfo[] {
-  return openWorkbook(data).sheets;
+export function listXlsxSheets(data: Uint8Array, locale: Locale = 'en'): XlsxSheetInfo[] {
+  return openWorkbook(data, locale).sheets;
 }
 
 /* ------------------------------------------------------------------ */
@@ -267,10 +272,11 @@ function convertCell(
   return vText;
 }
 
-function parseSheetFromFiles(files: Unzipped, target: string): ParsedSheet {
+function parseSheetFromFiles(files: Unzipped, target: string, locale: Locale = 'en'): ParsedSheet {
+  const tr = makeTr(locale);
   const file = files[target];
   if (!file) {
-    throw new XlsxImportError(`Worksheet "${target}" was not found inside the workbook.`);
+    throw new XlsxImportError(tr('adapter.xlsxSheetMissing', { name: target }));
   }
   const xml = decoder.decode(file);
   const shared = parseSharedStrings(files);
@@ -289,7 +295,7 @@ function parseSheetFromFiles(files: Unzipped, target: string): ParsedSheet {
     if (!Number.isFinite(rowNum) || rowNum < 1) continue;
     if (rowNum > MAX_ROWS) {
       throw new XlsxImportError(
-        `This worksheet is larger than SheetSlicer's limit (${MAX_ROWS.toLocaleString()} rows). Split it into smaller sheets first.`,
+        tr('adapter.xlsxTooLarge', { max: new Intl.NumberFormat(locale).format(MAX_ROWS) }),
       );
     }
     const inner = rowMatch[2] ?? '';
@@ -344,9 +350,9 @@ function parseSheetFromFiles(files: Unzipped, target: string): ParsedSheet {
 }
 
 /** Parses one worksheet of an in-memory .xlsx/.xlsm file. */
-export function parseXlsxSheet(data: Uint8Array, target: string): ParsedSheet {
-  const { files } = openWorkbook(data);
-  return parseSheetFromFiles(files, target);
+export function parseXlsxSheet(data: Uint8Array, target: string, locale: Locale = 'en'): ParsedSheet {
+  const { files } = openWorkbook(data, locale);
+  return parseSheetFromFiles(files, target, locale);
 }
 
 /** Total-cell threshold above which import-all shows a memory warning. */
@@ -379,9 +385,10 @@ export interface ParsedWorkbook {
  */
 export async function parseXlsxWorkbook(
   data: Uint8Array,
-  opts: { onProgress?: (done: number, total: number, currentName: string) => void } = {},
+  opts: { locale?: Locale; onProgress?: (done: number, total: number, currentName: string) => void } = {},
 ): Promise<ParsedWorkbook> {
-  const { files, sheets } = openWorkbook(data);
+  const locale = opts.locale ?? 'en';
+  const { files, sheets } = openWorkbook(data, locale);
   const out: ParsedWorkbookSheet[] = [];
   const errors: SheetImportError[] = [];
   let totalCells = 0;
@@ -389,7 +396,7 @@ export async function parseXlsxWorkbook(
     const sheet = sheets[i]!;
     opts.onProgress?.(i, sheets.length, sheet.name);
     try {
-      const parsed = parseSheetFromFiles(files, sheet.target);
+      const parsed = parseSheetFromFiles(files, sheet.target, locale);
       out.push({ name: sheet.name, target: sheet.target, parsed });
       const width = parsed.rows[0]?.length ?? 0;
       totalCells += parsed.rows.length * Math.max(1, width);

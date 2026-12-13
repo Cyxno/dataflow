@@ -17,6 +17,7 @@
  * Parsed JSON is data only — never evaluated, never injected as HTML.
  */
 import { dedupeLabels, parseBoolean, parseNumber } from '../data-engine.js';
+import { translate, type Locale } from '../i18n.js';
 import type { Column, SheetSourceMetadata } from '../types.js';
 import { sanitizeSheetName, uniqueSheetName } from '../workbook.js';
 import {
@@ -55,30 +56,49 @@ export interface JsonParseOptions {
   separator?: string;
   maxDepth?: number;
   arrayHandling?: ArrayHandling;
+  /** UI locale for localised errors/warnings (0.5.0 Fase 8). */
+  locale?: Locale;
+}
+
+type TrFn = (
+  key: Parameters<typeof translate>[1],
+  params?: Record<string, string | number>,
+) => string;
+
+function makeTr(locale: Locale): TrFn {
+  return (key, params) => translate(locale, key, params);
+}
+
+function localeOf(raw: unknown): Locale {
+  const l = (raw as { locale?: unknown } | null)?.locale;
+  return l === 'nl' || l === 'de' || l === 'fr' ? l : 'en';
 }
 
 function validateJsonOptions(raw: unknown): JsonParseOptions {
+  const locale = localeOf(raw);
+  const tr = makeTr(locale);
   if (raw === undefined) return {};
   if (raw === null || typeof raw !== 'object') {
-    throw new FormatImportError('JSON import options must be an object.');
+    throw new FormatImportError(tr('adapter.jsonOptionsObject'));
   }
   const o = raw as Record<string, unknown>;
   const out: JsonParseOptions = {};
+  if (o.locale !== undefined) out.locale = locale;
   if (o.rootPath !== undefined) {
     if (typeof o.rootPath !== 'string') {
-      throw new FormatImportError('JSON rootPath must be a string path.');
+      throw new FormatImportError(tr('adapter.jsonRootPathType'));
     }
     out.rootPath = o.rootPath;
   }
   if (o.separator !== undefined) {
     if (typeof o.separator !== 'string' || o.separator.length !== 1) {
-      throw new FormatImportError('JSON flatten separator must be a single character.');
+      throw new FormatImportError(tr('adapter.jsonSeparator'));
     }
     out.separator = o.separator;
   }
   if (o.maxDepth !== undefined) {
     if (typeof o.maxDepth !== 'number' || !Number.isInteger(o.maxDepth) || o.maxDepth < 0 || o.maxDepth > HARD_MAX_DEPTH) {
-      throw new FormatImportError(`JSON maxDepth must be an integer between 0 and ${HARD_MAX_DEPTH}.`);
+      throw new FormatImportError(tr('adapter.jsonMaxDepth', { max: HARD_MAX_DEPTH }));
     }
     out.maxDepth = o.maxDepth;
   }
@@ -88,7 +108,7 @@ function validateJsonOptions(raw: unknown): JsonParseOptions {
       o.arrayHandling !== 'expand-safe' &&
       o.arrayHandling !== 'separate-sheet'
     ) {
-      throw new FormatImportError('JSON arrayHandling must be "json-string", "expand-safe" or "separate-sheet".');
+      throw new FormatImportError(tr('adapter.jsonArrayHandling'));
     }
     out.arrayHandling = o.arrayHandling;
   }
@@ -100,7 +120,8 @@ function baseName(fileName: string): string {
 }
 
 /** Locates a parse error position as 1-based line/column. */
-function describeParseError(text: string, err: unknown): string {
+function describeParseError(text: string, err: unknown, locale: Locale): string {
+  const tr = makeTr(locale);
   const message = err instanceof Error ? err.message : String(err);
   const lineCol = (pos: number) => {
     const before = text.slice(0, pos);
@@ -110,7 +131,7 @@ function describeParseError(text: string, err: unknown): string {
   const posMatch = message.match(/position\s+(\d+)/i);
   if (posMatch) {
     const { line, column } = lineCol(Math.min(Number(posMatch[1]), text.length));
-    return `Invalid JSON at line ${line}, column ${column}: ${message}`;
+    return tr('adapter.jsonInvalidAt', { line, column, message });
   }
   // Modern V8 omits the position: fall back to the first occurrence of
   // the offending token named in the message. Approximate by design
@@ -120,27 +141,24 @@ function describeParseError(text: string, err: unknown): string {
     const idx = text.indexOf(tokenMatch[1]!);
     if (idx >= 0) {
       const { line, column } = lineCol(idx);
-      return `Invalid JSON near line ${line}, column ${column}: ${message}`;
+      return tr('adapter.jsonInvalidNear', { line, column, message });
     }
   }
-  return `Invalid JSON: ${message}`;
+  return tr('adapter.jsonInvalid', { message });
 }
 
-function parseJsonText(text: string): unknown {
+function parseJsonText(text: string, locale: Locale = 'en'): unknown {
+  const tr = makeTr(locale);
   if (text.length > MAX_INPUT_CHARS) {
-    throw new FormatImportError(
-      'This JSON file is larger than 100 MB, above SheetSlicer\u2019s safety limit. Split it into smaller files first.',
-    );
+    throw new FormatImportError(tr('adapter.jsonTooLarge'));
   }
   try {
     return JSON.parse(text) as unknown;
   } catch (err) {
     if (err instanceof RangeError) {
-      throw new FormatImportError(
-        'This JSON is nested too deeply to read safely. Flatten the structure or split the file first.',
-      );
+      throw new FormatImportError(tr('adapter.jsonTooDeep'));
     }
-    throw new FormatImportError(describeParseError(text, err));
+    throw new FormatImportError(describeParseError(text, err, locale));
   }
 }
 
@@ -178,10 +196,11 @@ interface RootResolution {
   ignoredRootKeys: string[];
 }
 
-function resolveRoot(root: unknown, rootPathOpt: string | undefined): RootResolution {
+function resolveRoot(root: unknown, rootPathOpt: string | undefined, locale: Locale = 'en'): RootResolution {
+  const tr = makeTr(locale);
   if (root === null || typeof root !== 'object') {
     throw new FormatImportError(
-      'This JSON value is a single primitive, which cannot become a table. Wrap records in an array or an object.',
+      tr('adapter.jsonPrimitiveTop'),
     );
   }
   if (rootPathOpt === '') {
@@ -203,7 +222,7 @@ function resolveRoot(root: unknown, rootPathOpt: string | undefined): RootResolu
     for (const seg of segments) {
       if (isRecord(cur) && seg in cur) cur = cur[seg];
       else if (Array.isArray(cur) && /^\d+$/.test(seg)) cur = cur[Number(seg)];
-      else throw new FormatImportError(`No value exists at JSON path "${rootPathOpt}".`);
+      else throw new FormatImportError(tr('adapter.jsonPathMissing', { path: rootPathOpt }));
     }
     if (Array.isArray(cur)) {
       return {
@@ -216,7 +235,7 @@ function resolveRoot(root: unknown, rootPathOpt: string | undefined): RootResolu
     if (isRecord(cur)) {
       return { records: [cur], rootPathUsed: rootPathOpt, primitiveArray: false, ignoredRootKeys: [] };
     }
-    throw new FormatImportError(`The value at JSON path "${rootPathOpt}" is not an array or object of records.`);
+    throw new FormatImportError(tr('adapter.jsonPathNotRecords', { path: rootPathOpt }));
   }
 
   if (Array.isArray(root)) {
@@ -272,6 +291,7 @@ interface BuiltSheet {
 }
 
 function buildSheetFromRecords(
+  locale: Locale,
   records: Record<string, unknown>[],
   options: Required<Pick<JsonParseOptions, 'separator' | 'maxDepth' | 'arrayHandling'>>,
   hooks?: AdapterHooks,
@@ -310,7 +330,7 @@ function buildSheetFromRecords(
       if (idx === undefined) {
         if (columnIndex.size >= MAX_COLUMNS) {
           throw new FormatImportError(
-            `This JSON expands to more than ${MAX_COLUMNS} columns. Reduce flattening depth or choose a different root path.`,
+            makeTr(locale)('adapter.jsonTooManyColumns', { max: MAX_COLUMNS }),
           );
         }
         idx = columnIndex.size;
@@ -377,11 +397,11 @@ export class JsonImportAdapter implements ImportAdapter {
 
   async probe(input: FormatFileInput): Promise<ProbeResult> {
     const text = new TextDecoder().decode(input.bytes);
-    const root = parseJsonText(text.replace(/^\uFEFF/, ''));
+    const root = parseJsonText(text.replace(/^\uFEFF/, ''), input.locale ?? 'en');
     const candidates = jsonRootCandidates(root);
     let recordCount: number | undefined;
     try {
-      const resolved = resolveRoot(root, candidates.includes('data') ? 'data' : '');
+      const resolved = resolveRoot(root, candidates.includes('data') ? 'data' : '', input.locale ?? 'en');
       recordCount = resolved.records.length;
     } catch {
       recordCount = undefined;
@@ -401,6 +421,8 @@ export class JsonImportAdapter implements ImportAdapter {
   async parse(input: ParseInput, hooks?: AdapterHooks): Promise<ImportResult> {
     throwIfAborted(hooks?.signal);
     const opts = validateJsonOptions(input.options);
+    const locale: Locale = opts.locale ?? 'en';
+    const tr = makeTr(locale);
     const separator = opts.separator ?? '.';
     const maxDepth = opts.maxDepth ?? 16;
     const arrayHandling: ArrayHandling = opts.arrayHandling ?? 'json-string';
@@ -408,22 +430,20 @@ export class JsonImportAdapter implements ImportAdapter {
       input.text ??
       (input.bytes ? new TextDecoder().decode(input.bytes) : undefined);
     if (text === undefined) {
-      throw new FormatImportError('JSON import needs file text or bytes.');
+      throw new FormatImportError(tr('adapter.jsonNeedText'));
     }
-    const root = parseJsonText(text.replace(/^\uFEFF/, ''));
+    const root = parseJsonText(text.replace(/^\uFEFF/, ''), locale);
     if (countNodes(root) > MAX_NODES) {
       throw new FormatImportError(
-        'This JSON contains too many values to read safely (over 5 million). Split it into smaller files.',
+        tr('adapter.jsonTooManyNodes'),
       );
     }
-    const resolved = resolveRoot(root, opts.rootPath);
+    const resolved = resolveRoot(root, opts.rootPath, locale);
     throwIfAborted(hooks?.signal);
 
     const warnings: string[] = [];
     if (resolved.ignoredRootKeys.length > 0) {
-      warnings.push(
-        `Imported records from "${resolved.rootPathUsed}"; these top-level keys were not imported: ${resolved.ignoredRootKeys.join(', ')}.`,
-      );
+      warnings.push(tr('adapter.jsonIgnoredKeys', { path: resolved.rootPathUsed, keys: resolved.ignoredRootKeys.join(', ') }));
     }
 
     const records = resolved.records.map(normalizeElement);
@@ -437,7 +457,7 @@ export class JsonImportAdapter implements ImportAdapter {
     };
 
     if (records.length === 0) {
-      warnings.push('This JSON array is empty — there are no records to import.');
+      warnings.push(tr('adapter.jsonEmptyArray'));
       hooks?.onProgress?.({ done: 0, total: 0, label: name });
       return {
         format: 'json',
@@ -449,15 +469,14 @@ export class JsonImportAdapter implements ImportAdapter {
     }
 
     const built = buildSheetFromRecords(
+      locale,
       records,
       { separator, maxDepth, arrayHandling },
       hooks,
       name,
     );
     if (built.truncated > 0) {
-      warnings.push(
-        `${built.truncated} nested value${built.truncated === 1 ? '' : 's'} exceeded the maximum flattening depth and ${built.truncated === 1 ? 'was' : 'were'} kept as JSON text.`,
-      );
+      warnings.push(tr('adapter.jsonTruncated', { count: built.truncated }));
     }
     if (built.nullsPresent) source.nullsPresent = true;
 
@@ -473,6 +492,7 @@ export class JsonImportAdapter implements ImportAdapter {
         return { parentIndex: e.__parentIndex, item: normalizeElement(e.item) };
       });
       const sub = buildSheetFromRecords(
+        locale,
         elements.map((e) => {
           const rec = e.item as Record<string, unknown>;
           return { __parentIndex: e.parentIndex, ...rec };
@@ -497,9 +517,7 @@ export class JsonImportAdapter implements ImportAdapter {
           arrayHandling: 'json-string',
         }),
       );
-      warnings.push(
-        `Nested array "${sep.keyPath}" was imported as its own worksheet "${sheetName}" (${elements.length} item${elements.length === 1 ? '' : 's'}).`,
-      );
+      warnings.push(tr('adapter.jsonSeparateSheet', { path: sep.keyPath, name: sheetName, count: elements.length }));
     }
 
     hooks?.onProgress?.({ done: records.length, total: records.length, label: name });
@@ -605,26 +623,23 @@ export class JsonExportAdapter implements ExportAdapter {
     hooks?: AdapterHooks,
   ): Promise<Blob> {
     throwIfAborted(hooks?.signal);
+    const tr = makeTr(options.locale ?? 'en');
     if (sheets.length === 0) {
-      throw new FormatExportError('JSON export needs at least one worksheet.');
+      throw new FormatExportError(tr('adapter.jsonExportNeedsSheet'));
     }
     const separator = options.flattenSeparator ?? '.';
     if (separator.length !== 1) {
-      throw new FormatExportError('JSON nesting separator must be a single character.');
+      throw new FormatExportError(tr('adapter.jsonSeparatorExport'));
     }
     const multi = options.multiSheet;
     if (sheets.length > 1 && multi === undefined) {
-      throw new FormatExportError(
-        'JSON export of multiple worksheets needs an explicit choice: one active sheet or a single object keyed by sheet name.',
-      );
+      throw new FormatExportError(tr('adapter.jsonExportMultiChoice'));
     }
     const warnedConflicts = new Set<string>();
     const onConflict = (path: string) => {
       if (warnedConflicts.has(path)) return;
       warnedConflicts.add(path);
-      hooks?.onWarning?.(
-        `Column path "${path}" is both a value and a nested object; it was exported as a flat key to avoid losing data.`,
-      );
+      hooks?.onWarning?.(tr('adapter.jsonConflict', { path }));
     };
 
     const emptyAsFor = (sheet: ExportSheetInput): JsonEmptyAs => {
@@ -677,7 +692,9 @@ export class JsonExportAdapter implements ExportAdapter {
       text = JSON.stringify(root, null, options.pretty ? 2 : 0) + '\n';
     } catch (err) {
       throw new FormatExportError(
-        `JSON export failed: ${err instanceof Error ? err.message : 'could not serialise the data.'}`,
+        tr('adapter.jsonExportFailed', {
+          message: err instanceof Error ? err.message : 'could not serialise the data.',
+        }),
       );
     }
     return new Blob([text], { type: this.mimeType });

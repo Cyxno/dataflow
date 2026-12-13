@@ -1162,6 +1162,7 @@
             ...(config.jsonEmptyAs !== 'auto' ? { emptyAs: config.jsonEmptyAs } : {}),
             multiSheet: sheets.length > 1 ? 'keyed-object' : 'active',
             flattenSeparator: config.jsonSeparator,
+            locale: getLocale(),
           },
           { onWarning: (m) => exportWarnings.push(m), signal: exportAbort.signal },
         );
@@ -1181,6 +1182,7 @@
             pretty: config.xmlPretty,
             ...(config.xmlEmptyAs !== 'auto' ? { emptyAs: config.xmlEmptyAs } : {}),
             flattenSeparator: config.xmlSeparator,
+            locale: getLocale(),
           },
           { onWarning: (m) => exportWarnings.push(m), signal: exportAbort.signal },
         );
@@ -1191,7 +1193,7 @@
         const sheets = sheetsForExport(config);
         exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
         const { OdsExportAdapter } = await import('../lib/formats/ods-adapter.js');
-        const blob = await new OdsExportAdapter().build(sheets, { format: 'ods' }, {
+        const blob = await new OdsExportAdapter().build(sheets, { format: 'ods', locale: getLocale() }, {
           signal: exportAbort.signal,
           onProgress: (p) => {
             exportProgress = {
@@ -1214,12 +1216,14 @@
           if (isCsv) {
             return new CsvExportAdapter().build([sheet], {
               format: 'csv',
+              locale: getLocale(),
               delimiter: config.csvDelimiter,
               includeHeader: config.includeHeader,
             });
           }
           return new TsvExportAdapter().build([sheet], {
             format: 'tsv',
+            locale: getLocale(),
             includeHeader: config.includeHeader,
           });
         };
