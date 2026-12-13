@@ -1149,4 +1149,13 @@ export const fr: TranslationDict = {
   'join.created': 'Feuille jointe créée',
   'join.noSecondSheet': 'La jointure nécessite au moins deux feuilles. Importez ou ajoutez d’abord une autre feuille.',
   'join.tooLarge': 'Trop volumineux — maximum {max} lignes. Affinez d’abord les clés ou les filtres.',
+  'palette.placeholder': 'Rechercher des actions…',
+  'palette.apiImport': 'Importer depuis une API',
+  'palette.sampleData': 'Ouvrir les données d’exemple',
+  'palette.toggleTheme': 'Basculer le thème sombre/clair',
+  'palette.shortcuts': 'Raccourcis clavier',
+  'palette.goHome': 'Aller à l’accueil',
+  'palette.joinSheets': 'Joindre des feuilles',
+  'palette.refreshApi': 'Actualiser les données API',
+  'palette.noResults': 'Aucune action correspondante',
 };

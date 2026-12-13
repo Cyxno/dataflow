@@ -1213,4 +1213,13 @@ export const nl: TranslationDict = {
   'join.created': 'Join-sheet aangemaakt',
   'join.noSecondSheet': 'Voor een join zijn minstens twee sheets nodig. Importeer of voeg eerst een andere sheet toe.',
   'join.tooLarge': 'Te groot — maximaal {max} rijen. Verfijn eerst de sleutels of filters.',
+  'palette.placeholder': 'Acties zoeken…',
+  'palette.apiImport': 'Importeren van API',
+  'palette.sampleData': 'Voorbeelddata openen',
+  'palette.toggleTheme': 'Donker/licht thema wisselen',
+  'palette.shortcuts': 'Sneltoetsen',
+  'palette.goHome': 'Naar home',
+  'palette.joinSheets': 'Sheets samenvoegen (join)',
+  'palette.refreshApi': 'API-data vernieuwen',
+  'palette.noResults': 'Geen overeenkomende acties',
 };

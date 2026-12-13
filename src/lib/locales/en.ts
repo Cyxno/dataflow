@@ -1236,6 +1236,15 @@ export const en = {
   'join.created': 'Joined sheet created',
   'join.noSecondSheet': 'Joining needs at least two sheets. Import or add another sheet first.',
   'join.tooLarge': 'Too large — maximum {max} rows. Refine the keys or filters first.',
+  'palette.placeholder': 'Search actions…',
+  'palette.apiImport': 'Import from API',
+  'palette.sampleData': 'Open sample data',
+  'palette.toggleTheme': 'Toggle dark/light theme',
+  'palette.shortcuts': 'Keyboard shortcuts',
+  'palette.goHome': 'Go to home',
+  'palette.joinSheets': 'Join sheets',
+  'palette.refreshApi': 'Refresh API data',
+  'palette.noResults': 'No matching actions',
 } as const;
 
 export type TranslationKey = keyof typeof en;

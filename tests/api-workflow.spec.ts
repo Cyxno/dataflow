@@ -218,6 +218,21 @@ test('join: API sheet joined with sample sheet creates result sheet', async ({ p
   await expect(page.getByText('Wireless Mouse', { exact: true })).toBeVisible();
 });
 
+test('command palette: Ctrl+K opens, filter + Enter runs actions', async ({ page }) => {
+  await page.goto('/');
+  await page.keyboard.press('Control+k');
+  await expect(page.getByTestId('palette-input')).toBeVisible();
+  await page.getByTestId('palette-input').fill('theme');
+  await page.keyboard.press('Enter');
+  await expect
+    .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+    .toBe('dark');
+  await page.keyboard.press('Control+k');
+  await page.getByTestId('palette-input').fill('api');
+  await page.getByTestId('palette-item-api-import').click();
+  await expect(page.getByTestId('api-url')).toBeVisible();
+});
+
 test('saved sources: save, search, duplicate, delete', async ({ page }) => {
   await page.route(/api\.test\//, (route) =>
     route.fulfill({ contentType: 'application/json', body: '[]' }),

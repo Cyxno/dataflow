@@ -293,6 +293,7 @@
       ] as const as [n, label] (n)}
         <li>
           <button
+            aria-current={step === n ? 'step' : undefined}
             class="rounded-full px-3 py-1.5 font-medium {step === n
               ? 'bg-accent text-accentfg'
               : step > n

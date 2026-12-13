@@ -1149,4 +1149,13 @@ export const de: TranslationDict = {
   'join.created': 'Verknüpftes Blatt erstellt',
   'join.noSecondSheet': 'Für einen Join werden mindestens zwei Blätter benötigt. Importiere oder füge zuerst ein weiteres Blatt hinzu.',
   'join.tooLarge': 'Zu groß — maximal {max} Zeilen. Verfeinere zuerst die Schlüssel oder Filter.',
+  'palette.placeholder': 'Aktionen suchen…',
+  'palette.apiImport': 'Von API importieren',
+  'palette.sampleData': 'Beispieldaten öffnen',
+  'palette.toggleTheme': 'Dunkles/helles Design wechseln',
+  'palette.shortcuts': 'Tastaturkürzel',
+  'palette.goHome': 'Zur Startseite',
+  'palette.joinSheets': 'Blätter verknüpfen (Join)',
+  'palette.refreshApi': 'API-Daten aktualisieren',
+  'palette.noResults': 'Keine übereinstimmenden Aktionen',
 };
