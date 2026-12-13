@@ -47,7 +47,7 @@ jobs:
           docker run -d --name smoke060 -p 18081:8080 "$IMG"
           for i in $(seq 1 20); do curl -fs http://127.0.0.1:18081/healthz >/dev/null && break; sleep 1; done
           cat > ./smoke060.mjs <<'EOF'
-          import { chromium } from 'playwright';
+          import { chromium } from '@playwright/test';
           const browser = await chromium.launch();
           const page = await browser.newPage();
           await page.goto('http://127.0.0.1:18081/');
