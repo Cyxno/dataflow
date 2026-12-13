@@ -165,6 +165,59 @@ describe('connection storage round-trip (secrets never persisted)', () => {
   });
 });
 
+describe('auth-object allowlist projection (Fase E §4)', () => {
+  it('rejects smuggled secret fields on the auth object (fail-loud, not stripped)', () => {
+    const smuggled = validateApiConnection({
+      ...baseInput,
+      auth: { kind: 'bearer', token: 'leak-me' } as never,
+    });
+    expect(smuggled.ok).toBe(false);
+    if (!smuggled.ok) expect(smuggled.errors.join(' ')).toContain('token');
+    const nested = validateApiConnection({
+      ...baseInput,
+      auth: { kind: 'basic', username: 'u', password: 'leak-me' } as never,
+    });
+    expect(nested.ok).toBe(false);
+    const extraKey = validateApiConnection({
+      ...baseInput,
+      auth: { kind: 'api-key', header: 'X-Key', value: 'leak-me' } as never,
+    });
+    expect(extraKey.ok).toBe(false);
+  });
+
+  it('persist path drops entries whose auth object carries extra fields', () => {
+    const bad = createApiConnection({
+      ...baseInput,
+      auth: { kind: 'bearer', token: 'sentinel-auth' } as never,
+    });
+    const list = addApiConnection([], bad);
+    expect(list).toEqual([]);
+    expect(store.get('sheetslicer-api-connections-v1') ?? '').not.toContain('sentinel-auth');
+    expect(loadApiConnections()).toEqual([]);
+  });
+
+  it('limits projection keeps only known keys', () => {
+    const r = validateApiConnection({
+      ...baseInput,
+      limits: { timeoutMs: 5000, evil: 'x' } as never,
+    });
+    // resolveApiLimits tolerates unknown keys; projection must drop them.
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.value.limits).toEqual({ timeoutMs: 5000 });
+      expect(JSON.stringify(r.value)).not.toContain('evil');
+    }
+  });
+
+  it('api-key header name is validated in projection', () => {
+    const r = validateApiConnection({
+      ...baseInput,
+      auth: { kind: 'api-key', header: 'Bad Header' },
+    });
+    expect(r.ok).toBe(false);
+  });
+});
+
 describe('persist-path secret projection (review M2)', () => {
   it('addApiConnection strips secret header values even when smuggled in the object', () => {
     const smuggled = createApiConnection({
