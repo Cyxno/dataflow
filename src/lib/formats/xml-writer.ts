@@ -406,7 +406,7 @@ export function buildXmlDocument(
     if (uri !== undefined) {
       root.attrs.set(`xmlns:${prefix}`, uri);
     } else {
-      const generated = `urn:sheetslicer:namespace:${prefix}`;
+      const generated = `urn:dataflow:namespace:${prefix}`;
       root.attrs.set(`xmlns:${prefix}`, generated);
       ctx.warn(`Namespace prefix "${prefix}:" has no known URI; declared as "${generated}" so the data is preserved.`);
     }

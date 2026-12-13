@@ -11,7 +11,7 @@
  *
  * The result is a real OpenDocument spreadsheet for external
  * applications (validated headless with LibreOffice Calc in Fase 5),
- * not merely a file SheetSlicer itself can re-open.
+ * not merely a file DataFlow itself can re-open.
  */
 import { strToU8, zipSync, type Zippable } from 'fflate';
 import { parseBoolean, parseDate, parseNumber } from '../data-engine.js';
@@ -221,7 +221,7 @@ function metaXml(): string {
   return (
     XML_DECL +
     `<office:document-meta ${NS}><office:meta>` +
-    `<meta:generator>SheetSlicer</meta:generator>` +
+    `<meta:generator>DataFlow</meta:generator>` +
     `<meta:creation-date>${now}</meta:creation-date>` +
     `<meta:date>${now}</meta:date>` +
     `</office:meta></office:document-meta>`
@@ -240,11 +240,11 @@ export async function generateOds(
 ): Promise<Uint8Array> {
   const effective = sheets.length > 0
     ? sheets
-    : [{ name: 'SheetSlicer data', columns: [] as Column[], rows: [] as string[][] }];
+    : [{ name: 'DataFlow data', columns: [] as Column[], rows: [] as string[][] }];
 
   const usedNames: { id: string; name: string }[] = [];
   const sheetNames = effective.map((s, i) => {
-    const name = uniqueSheetName(sanitizeSheetName(s.name || 'SheetSlicer data'), usedNames);
+    const name = uniqueSheetName(sanitizeSheetName(s.name || 'DataFlow data'), usedNames);
     usedNames.push({ id: String(i), name });
     return name;
   });

@@ -116,7 +116,7 @@ function validateJsonOptions(raw: unknown): JsonParseOptions {
 }
 
 function baseName(fileName: string): string {
-  return fileName.replace(/\.json$/i, '') || 'SheetSlicer data';
+  return fileName.replace(/\.json$/i, '') || 'DataFlow data';
 }
 
 /** Locates a parse error position as 1-based line/column. */

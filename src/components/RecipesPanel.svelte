@@ -286,7 +286,7 @@
   }
 
   function exportAll() {
-    downloadBlob(new Blob([serializeRecipes(recipes)], { type: 'application/json' }), 'sheetslicer-recipes.json');
+    downloadBlob(new Blob([serializeRecipes(recipes)], { type: 'application/json' }), 'dataflow-recipes.json');
   }
 
   async function importFiles(files: FileList | null) {

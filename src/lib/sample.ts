@@ -1,4 +1,4 @@
-/** Built-in sample dataset so anyone can try SheetSlicer without a file. */
+/** Built-in sample dataset so anyone can try DataFlow without a file. */
 export const SAMPLE_CSV = `Order ID,Product,Category,Units,Price,Order date,Status
 1001,Wireless Mouse,Electronics,3,24.95,2026-11-02,Shipped
 1002,Notebook A5,Office,12,4.50,2026-11-03,Shipped

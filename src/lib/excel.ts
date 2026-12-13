@@ -140,7 +140,7 @@ export async function buildXlsxBlob(
   onProgress?: (p: XlsxProgress) => void,
 ): Promise<Blob> {
   return buildXlsxWorkbookBlob(
-    [{ name: options.sheetName || 'SheetSlicer data', columns, rows }],
+    [{ name: options.sheetName || 'DataFlow data', columns, rows }],
     options,
     onProgress,
   );

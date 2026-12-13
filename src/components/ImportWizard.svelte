@@ -158,7 +158,7 @@
   } as const satisfies Record<FormatId, string>;
 
   function stripExt(name: string): string {
-    return name.replace(/\.[^.]+$/, '') || 'SheetSlicer data';
+    return name.replace(/\.[^.]+$/, '') || 'DataFlow data';
   }
 
   function makeDelimitedCfg(format: FormatId, bytes: ArrayBuffer): DelimitedCfg {
@@ -878,7 +878,7 @@
       }
     }
     importing = false;
-    onDone({ workbookName: entries[0]?.baseName ?? 'SheetSlicer data', sheets: sheetsAll });
+    onDone({ workbookName: entries[0]?.baseName ?? 'DataFlow data', sheets: sheetsAll });
   }
 </script>
 

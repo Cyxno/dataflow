@@ -313,7 +313,7 @@
     onExport({
       format,
       mode,
-      fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`,
+      fileName: `${baseName.trim() || 'dataflow-export'}${ext}`,
       excel: { ...excel },
       csvDelimiter:
         csvDelimiterChoice === '__custom__'

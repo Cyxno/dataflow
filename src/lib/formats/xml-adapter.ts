@@ -414,7 +414,7 @@ function pickAutoCandidate(
 }
 
 function baseName(fileName: string): string {
-  return fileName.replace(/\.xml$/i, '') || 'SheetSlicer data';
+  return fileName.replace(/\.xml$/i, '') || 'DataFlow data';
 }
 
 function getText(input: ParseInput, locale: Locale = 'en'): string {

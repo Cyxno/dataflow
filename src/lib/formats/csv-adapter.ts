@@ -78,7 +78,7 @@ export abstract class DelimitedImportAdapter implements ImportAdapter {
 
   private baseName(fileName: string): string {
     const suffixes = this.extensions.map((e) => e.slice(1)).join('|');
-    return fileName.replace(new RegExp(`\\.(${suffixes})$`, 'i'), '') || 'SheetSlicer data';
+    return fileName.replace(new RegExp(`\\.(${suffixes})$`, 'i'), '') || 'DataFlow data';
   }
 
   async probe(input: FormatFileInput): Promise<ProbeResult> {
