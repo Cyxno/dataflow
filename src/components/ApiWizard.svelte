@@ -440,7 +440,7 @@
         <div class="mt-4 grid gap-4 sm:grid-cols-4">
           <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageParam} /></label>
           <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.sizeParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={sizeParam} /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageSize')}</span><input type="text" inputmode="numeric" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageSizeText} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageSize')}</span><input type="text" inputmode="numeric" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageSizeText} data-testid="api-page-size" /></label>
           <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.startPage')}</span><input type="text" inputmode="numeric" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={startPageText} /></label>
         </div>
       {:else if pagKind === 'offset'}
