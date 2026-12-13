@@ -564,6 +564,7 @@
     const stamped = applyApiProvenance(preview, {
       origin: fetched.origin,
       fetchedAt: fetched.fetchedAt,
+      ...(loadedId ? { connectionId: loadedId } : {}),
     });
     onDone({ workbookName: effectiveWorkbookName, sheets: stamped.sheets });
   }
