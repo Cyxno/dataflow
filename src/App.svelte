@@ -24,7 +24,7 @@
     type SaveState,
   } from './lib/save-status';
   import { SAMPLE_CSV } from './lib/sample';
-  import type { Column, Dataset, SheetViewState, Workbook, Worksheet } from './lib/types';
+  import type { Column, Dataset, SheetSourceMetadata, SheetViewState, Workbook, Worksheet } from './lib/types';
   import type { ImportSheetResult } from './lib/formats/types';
   import { uid } from './lib/types';
   import {
@@ -405,8 +405,17 @@
   }
 
   /** Group & aggregate (0.4.0 Fase 3): append the result as a new worksheet, source untouched. Returns the final unique sheet name. */
-  function addGroupedSheet(name: string, ds: Dataset): string {
+  function addGroupedSheet(name: string, ds: Dataset, source?: SheetSourceMetadata): string {
     if (!workbook) return name;
+    if (source) {
+      // API refresh "add as new sheet(s)": carry provenance (Fase F).
+      const ws0 = createWorksheet(name, ds, workbook.sheets);
+      const ws = { ...ws0, source };
+      const wb = { ...workbook, sheets: [...workbook.sheets, ws], activeSheetId: ws.id, updatedAt: Date.now() };
+      openWorkbook(wb);
+      void persistWorkbook();
+      return ws.name;
+    }
     const wb = appendDatasetsToWorkbook(workbook, [{ name, dataset: ds }]);
     const finalName = wb.sheets[wb.sheets.length - 1]!.name;
     openWorkbook(wb);
@@ -676,6 +685,22 @@
               onClose={backHome}
               onDidChange={scheduleSave}
               onAddSheet={addGroupedSheet}
+              onSourceChange={(source) => {
+                const wb = workbook;
+                if (wb) {
+                  workbook = {
+                    ...wb,
+                    sheets: wb.sheets.map((s) => {
+                      if (s.id !== wb.activeSheetId) return s;
+                      if (source) return { ...s, source };
+                      const { source: _dropped, ...rest } = s;
+                      return rest;
+                    }),
+                    updatedAt: Date.now(),
+                  };
+                  void persistWorkbook();
+                }
+              }}
               {notify}
             />
           {/key}

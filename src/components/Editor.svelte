@@ -20,6 +20,7 @@
     Hash,
     AlertTriangle,
     ClipboardCheck,
+    RefreshCw,
     LayoutGrid,
     Plus,
     Replace,
@@ -46,6 +47,10 @@
     SortSpec,
   } from '../lib/types';
   import { uid } from '../lib/types';
+  import RefreshDialog from './RefreshDialog.svelte';
+  import { loadApiConnections } from '../lib/api/connections';
+  import { buildDataset } from '../lib/import-build';
+  import type { ImportResult } from '../lib/formats/types';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import type { TranslationKey } from '../lib/locales/en.js';
   import {
@@ -140,11 +145,50 @@
     onClose: () => void;
     onDidChange: () => void;
     /** Append a prepared dataset as a new worksheet (group & aggregate); returns the final unique sheet name. */
-    onAddSheet?: (name: string, dataset: Dataset) => string;
+    onAddSheet?: (name: string, dataset: Dataset, source?: SheetSourceMetadata) => string;
+    /** Update the active sheet's source provenance (API refresh, Fase F). */
+    onSourceChange?: (source: SheetSourceMetadata | undefined) => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, onSourceChange, notify }: Props =
     $props();
+
+  // --- API refresh (0.6.0 Fase F) -------------------------------------------
+  let refreshOpen = $state(false);
+  const activeSource = $derived(
+    workbookSheets.find((s) => s.id === activeSheetId)?.source,
+  );
+  const refreshConnection = $derived(
+    activeSource?.apiConnectionId
+      ? loadApiConnections().find((c) => c.id === activeSource.apiConnectionId)
+      : undefined,
+  );
+  function openRefresh(): void {
+    if (activeSource?.apiConnectionId && !refreshConnection) {
+      notify(t('refresh.missingConnection'), 'error');
+      return;
+    }
+    refreshOpen = true;
+  }
+  function applyApiRefresh(mode: 'replace' | 'new', result: ImportResult): void {
+    const first = result.sheets[0];
+    if (!first) return;
+    if (mode === 'replace') {
+      const preserveIds = new Map(dataset.columns.map((c) => [c.label, c.id]));
+      const ds = buildDataset(first.labels, first.dataRows, dataset.name, first.columnSources, first.columnTypes, {
+        preserveIdsByLabel: preserveIds,
+      });
+      pushHistory();
+      setDataset(ds);
+      onSourceChange?.(first.source);
+    } else {
+      for (const s of result.sheets) {
+        const ds = buildDataset(s.labels, s.dataRows, s.name, s.columnSources, s.columnTypes);
+        onAddSheet?.(s.name, ds, s.source);
+      }
+    }
+    refreshOpen = false;
+  }
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
   function setDataset(ds: Dataset) {
@@ -1450,6 +1494,17 @@
       {/if}
     </button>
 
+    {#if activeSource?.apiConnectionId}
+      <button
+        class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+        onclick={openRefresh}
+        aria-label={t('refresh.button')}
+        data-testid="editor-refresh-api"
+      >
+        <RefreshCw size={15} /> <span class="hidden sm:inline">{t('refresh.button')}</span>
+      </button>
+    {/if}
+
     <div class="relative">
       <button
         class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
@@ -2017,6 +2072,17 @@
       </button>
     {/each}
   </div>
+{/if}
+
+{#if refreshOpen && refreshConnection}
+  <RefreshDialog
+    connection={refreshConnection}
+    currentLabels={dataset.columns.map((c) => c.label)}
+    currentRows={dataset.rows}
+    currentHash={activeSource?.apiGridHash}
+    onApply={applyApiRefresh}
+    onClose={() => (refreshOpen = false)}
+  />
 {/if}
 
 {#if confirm?.preview}
