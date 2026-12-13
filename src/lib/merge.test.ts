@@ -5,6 +5,7 @@ import {
   buildJoinV2,
   countDuplicatesRemoved,
   countJoinOutput,
+  datasetToMergeSource,
   joinPlanFromLegacy,
   suggestColumnMatch,
   suggestMapping,
@@ -13,6 +14,7 @@ import {
   type JoinPlanV2,
   type MergeSource,
 } from './merge.js';
+import type { Dataset } from './types.js';
 
 const src = (name: string, labels: string[], rows: string[][]): MergeSource => ({ id: name, name, labels, rows });
 
@@ -512,4 +514,38 @@ describe('large append (250k+ combined rows)', () => {
     expect(elapsed).toBeLessThan(20_000);
     console.log(`[merge 250k] ${elapsed.toFixed(0)}ms`);
   }, 60_000);
+});
+
+describe('datasetToMergeSource (Fase F join wiring)', () => {
+  it('maps a Dataset to a MergeSource with labels and rows', () => {
+    const ds: Dataset = {
+      id: 'ds-1',
+      name: 'People',
+      columns: [
+        { id: 'c1', label: 'id', type: 'number', visible: true, width: 60 },
+        { id: 'c2', label: 'city', type: 'text', visible: true, width: 60 },
+      ],
+      rows: [['1', 'AMS']],
+    };
+    const src = datasetToMergeSource(ds);
+    expect(src).toEqual({ id: 'ds-1', name: 'People', labels: ['id', 'city'], rows: [['1', 'AMS']] });
+    // Engine joins two adapted datasets without modification.
+    const other: Dataset = {
+      ...ds,
+      id: 'ds-2',
+      name: 'Cities',
+      columns: [
+        { id: 'c9', label: 'city', type: 'text', visible: true, width: 60 },
+        { id: 'c10', label: 'country', type: 'text', visible: true, width: 60 },
+      ],
+      rows: [['AMS', 'NL']],
+    };
+    const joined = buildJoinV2({
+      left: src,
+      right: datasetToMergeSource(other),
+      keyPairs: [{ leftIndex: 1, rightIndex: 0 }],
+      mode: 'left',
+    });
+    expect(joined.rows).toEqual([['1', 'AMS', 'NL']]);
+  });
 });

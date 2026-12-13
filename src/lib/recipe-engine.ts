@@ -261,8 +261,6 @@ export interface RunRecipeOptions {
  * single undo step on that sheet.
  */
 export function runRecipe(recipe: Recipe, dataset: Dataset, options: RunRecipeOptions = {}): RecipeRunResult {
-  const locale = options.locale ?? 'en';
-  const t0 = performance.now();
   const { recipe: valid, errors } = validateRecipe(recipe);
   if (!valid) {
     return {
@@ -273,10 +271,49 @@ export function runRecipe(recipe: Recipe, dataset: Dataset, options: RunRecipeOp
     };
   }
 
+  if (valid.steps.some((s) => s.kind === 'apiFetch')) {
+    const idx = valid.steps.findIndex((s) => s.kind === 'apiFetch');
+    return {
+      ok: false,
+      dataset,
+      error: {
+        stepIndex: idx,
+        stepId: valid.steps[idx]!.id,
+        kind: 'apiFetch',
+        message: 'apiFetch steps require the async API runner.',
+      },
+      report: [],
+    };
+  }
+  return applyRecipeSteps(valid.steps, dataset, options);
+}
+
+/**
+ * Apply already-validated steps to a dataset (all-or-nothing semantics
+ * identical to `runRecipe`'s loop). Exported for the async API runner
+ * (0.6.0 Fase F): after an `apiFetch` step fetches its source dataset,
+ * the remaining steps run through here. An `apiFetch` step reaching
+ * this synchronous core is an error — fetching is async-only.
+ */
+export function applyRecipeSteps(
+  steps: RecipeStep[],
+  dataset: Dataset,
+  options: RunRecipeOptions = {},
+): RecipeRunResult {
+  const locale = options.locale ?? 'en';
+  const t0 = performance.now();
   let working = dataset;
   const reports: RecipeStepReport[] = [];
-  for (let i = 0; i < valid.steps.length; i++) {
-    const step = valid.steps[i]!;
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i]!;
+    if (step.kind === 'apiFetch') {
+      return {
+        ok: false,
+        dataset,
+        error: { stepIndex: i, stepId: step.id, kind: step.kind, message: 'apiFetch steps require the async API runner.' },
+        report: reports,
+      };
+    }
     if (options.signal?.aborted) {
       return {
         ok: false,

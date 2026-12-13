@@ -105,6 +105,7 @@ export const RECIPE_SPECIAL_KINDS = [
   'findReplace',
   'removeDuplicates',
   'groupAggregate',
+  'apiFetch',
 ] as const;
 export type RecipeSpecialKind = (typeof RECIPE_SPECIAL_KINDS)[number];
 
@@ -256,6 +257,24 @@ function validateStepParams(kind: string, params: Record<string, unknown>, ctx: 
       }
       return;
     }
+    case 'apiFetch': {
+      // ADR-0006: connection references ONLY — an allowlist, not a denylist.
+      // Any other key (urls, headers, tokens, nested config) is an error,
+      // so a recipe can never carry credentials by construction.
+      const allowed = new Set(['connectionId', 'sheetName']);
+      for (const key of Object.keys(params)) {
+        if (!allowed.has(key)) {
+          errors.push(`${ctx}.${key}: not allowed in apiFetch steps (connection references only, never credentials).`);
+        }
+      }
+      if (typeof params.connectionId !== 'string' || params.connectionId === '') {
+        errors.push(`${ctx}.connectionId: expected a non-empty connection reference.`);
+      }
+      if (params.sheetName !== undefined && typeof params.sheetName !== 'string') {
+        errors.push(`${ctx}.sheetName: expected text.`);
+      }
+      return;
+    }
     default:
       errors.push(`${ctx}: unknown step kind “${kind}”.`);
   }
@@ -314,6 +333,13 @@ export function validateRecipe(raw: unknown): RecipeValidation {
     seenStepIds.add(stepId);
     steps.push({ id: stepId, kind, params: clone(item.params) });
   });
+
+  // apiFetch replaces the working dataset, so it is only meaningful as
+  // the first step (ADR-0006); anywhere else is a validation error.
+  const apiFetchIndex = steps.findIndex((s) => s.kind === 'apiFetch');
+  if (apiFetchIndex > 0) {
+    errors.push('apiFetch must be the first step of a recipe.');
+  }
 
   if (errors.length > 0) return { errors };
 

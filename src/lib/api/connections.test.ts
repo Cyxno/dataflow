@@ -8,6 +8,8 @@ import {
   renameApiConnection,
   SECRET_QUERY_PARAM_RE,
   toExecutorConfig,
+  touchApiConnection,
+  upsertApiConnection,
   validateApiConnection,
   type ApiConnectionInput,
 } from './connections.js';
@@ -215,6 +217,77 @@ describe('auth-object allowlist projection (Fase E §4)', () => {
       auth: { kind: 'api-key', header: 'Bad Header' },
     });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe('Fase F schema extensions (import options + last-fetch)', () => {
+  it('round-trips rootPath/arrayHandling/separator/lastFetch through save+load', () => {
+    const conn = createApiConnection({
+      ...baseInput,
+      rootPath: 'data',
+      arrayHandling: 'expand-safe',
+      separator: '/',
+      lastFetchAt: 1700000000000,
+      lastFetchOk: true,
+    });
+    addApiConnection([], conn);
+    const loaded = loadApiConnections();
+    expect(loaded[0]).toMatchObject({
+      rootPath: 'data',
+      arrayHandling: 'expand-safe',
+      separator: '/',
+      lastFetchAt: 1700000000000,
+      lastFetchOk: true,
+    });
+  });
+
+  it('touchApiConnection stamps outcome and persists through projection', async () => {
+    const conn = createApiConnection(baseInput);
+    let list = addApiConnection([], conn);
+    list = touchApiConnection(list, conn.id, false, 1700000001000);
+    expect(list[0]?.lastFetchOk).toBe(false);
+    expect(list[0]?.lastFetchAt).toBe(1700000001000);
+    expect(loadApiConnections()[0]?.lastFetchAt).toBe(1700000001000);
+  });
+
+  it('malformed optional fields drop field-wise, entry survives load', () => {
+    const parsed = parseStoredApiConnections(
+      JSON.stringify([
+        {
+          id: 'x1',
+          name: 'Partial',
+          version: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          url: 'https://api.test/x',
+          method: 'GET',
+          query: {},
+          headers: [],
+          auth: { kind: 'none' },
+          rootPath: 42,
+          arrayHandling: 'bogus',
+          separator: 'too-long',
+          lastFetchAt: -9,
+          lastFetchOk: 'yes',
+        },
+      ]),
+    );
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.rootPath).toBeUndefined();
+    expect(parsed[0]?.arrayHandling).toBeUndefined();
+    expect(parsed[0]?.separator).toBeUndefined();
+    expect(parsed[0]?.lastFetchAt).toBeUndefined();
+    expect(parsed[0]?.lastFetchOk).toBeUndefined();
+  });
+
+  it('upsert replaces by id and adds when absent', () => {
+    const conn = createApiConnection(baseInput);
+    let list = addApiConnection([], conn);
+    list = upsertApiConnection(list, { ...conn, name: 'Updated' });
+    expect(list).toHaveLength(1);
+    expect(list[0]?.name).toBe('Updated');
+    list = upsertApiConnection(list, createApiConnection({ ...baseInput, name: 'Second' }));
+    expect(list).toHaveLength(2);
   });
 });
 

@@ -14,7 +14,7 @@
   import MergeWizard, { type MergeCommitPayload, type MergeWizardSource } from './components/MergeWizard.svelte';
   import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import { guessHasHeader, parseCsvText, splitHeader } from './lib/csv';
-  import { detectType } from './lib/data-engine';
+  import { buildDataset, worksheetsFromImportResults } from './lib/import-build';
   import { formatCount } from './lib/format';
   import {
     beginSave,
@@ -24,7 +24,7 @@
     type SaveState,
   } from './lib/save-status';
   import { SAMPLE_CSV } from './lib/sample';
-  import type { Column, Dataset, SheetViewState, Workbook, Worksheet } from './lib/types';
+  import type { Column, Dataset, SheetSourceMetadata, SheetViewState, Workbook, Worksheet } from './lib/types';
   import type { ImportSheetResult } from './lib/formats/types';
   import { uid } from './lib/types';
   import {
@@ -179,49 +179,6 @@
     void runSave();
   }
 
-  function buildDataset(
-    labels: string[],
-    dataRows: string[][],
-    name: string,
-    columnSources?: ImportSheetResult['columnSources'],
-    columnTypes?: ImportSheetResult['columnTypes'],
-  ): Dataset {
-    const columns: Column[] = labels.map((label, ci) => {
-      const detected = detectType(dataRows.map((r) => r[ci] ?? ''));
-      let width = Math.min(320, Math.max(110, label.length * 9 + 32));
-      for (let i = 0; i < dataRows.length && i < 200; i++) {
-        width = Math.max(width, Math.min(320, (dataRows[i]?.[ci] ?? '').length * 7.5 + 24));
-      }
-      const src = columnSources?.[ci];
-      return {
-        id: uid(),
-        label,
-        // ODS provenance hint wins over heuristics (Fase 5: "00123" stays text).
-        type: columnTypes?.[ci] ?? detected.type,
-        visible: true,
-        width: Math.round(width),
-        ...(detected.currencySymbol ? { currencySymbol: detected.currencySymbol } : {}),
-        ...(detected.percent ? { percent: true } : {}),
-        // Fase 3 provenance: reconstruction path/kind ride along on the
-        // column so JSON export can unflatten after any edit session.
-        ...(src ? { sourcePath: src.path, sourceKind: src.kind } : {}),
-      };
-    });
-    const width = columns.length;
-    // Memory optimization (Phase E): when every row already matches the
-    // column count (the common case — CSV/XLSX parsers and the merge
-    // builder all produce uniform rows), reuse the row arrays instead
-    // of copying the whole dataset again.
-    const rows = dataRows.every((r) => r.length === width)
-      ? dataRows
-      : dataRows.map((r) => {
-          const nr = [...r];
-          while (nr.length < width) nr.push('');
-          return nr.slice(0, width);
-        });
-    return { id: uid(), name, columns, rows };
-  }
-
   /** Starts a Unified Import Wizard session (0.5.0 Fase 6). */
   function startImportSession(files: File[], append: boolean): void {
     if (files.some((f) => f.size > 100 * 1024 * 1024)) {
@@ -245,30 +202,6 @@
   }
 
 
-  /** Builds worksheets from an adapter import result, attaching provenance (Fase 3/4). */
-  function worksheetsFromImportResults(
-    sheets: ImportSheetResult[],
-    existing: Worksheet[],
-    datasetName: string,
-  ): Worksheet[] {
-    const acc: Worksheet[] = [...existing];
-    return sheets.map((s) => {
-      const ws = createWorksheet(
-        s.name,
-        buildDataset(
-          s.labels,
-          s.dataRows,
-          datasetName,
-          s.columnSources,
-          s.columnTypes,
-        ),
-        acc,
-      );
-      const withSource: Worksheet = s.source ? { ...ws, source: s.source } : ws;
-      acc.push(withSource);
-      return withSource;
-    });
-  }
 
   /** Shared open/append flow for Unified Import Wizard results (Fase 6). */
   function openImportResults(workbookName: string, sheets: ImportSheetResult[], append: boolean) {
@@ -472,8 +405,17 @@
   }
 
   /** Group & aggregate (0.4.0 Fase 3): append the result as a new worksheet, source untouched. Returns the final unique sheet name. */
-  function addGroupedSheet(name: string, ds: Dataset): string {
+  function addGroupedSheet(name: string, ds: Dataset, source?: SheetSourceMetadata): string {
     if (!workbook) return name;
+    if (source) {
+      // API refresh "add as new sheet(s)": carry provenance (Fase F).
+      const ws0 = createWorksheet(name, ds, workbook.sheets);
+      const ws = { ...ws0, source };
+      const wb = { ...workbook, sheets: [...workbook.sheets, ws], activeSheetId: ws.id, updatedAt: Date.now() };
+      openWorkbook(wb);
+      void persistWorkbook();
+      return ws.name;
+    }
     const wb = appendDatasetsToWorkbook(workbook, [{ name, dataset: ds }]);
     const finalName = wb.sheets[wb.sheets.length - 1]!.name;
     openWorkbook(wb);
@@ -743,6 +685,22 @@
               onClose={backHome}
               onDidChange={scheduleSave}
               onAddSheet={addGroupedSheet}
+              onSourceChange={(source) => {
+                const wb = workbook;
+                if (wb) {
+                  workbook = {
+                    ...wb,
+                    sheets: wb.sheets.map((s) => {
+                      if (s.id !== wb.activeSheetId) return s;
+                      if (source) return { ...s, source };
+                      const { source: _dropped, ...rest } = s;
+                      return rest;
+                    }),
+                    updatedAt: Date.now(),
+                  };
+                  void persistWorkbook();
+                }
+              }}
               {notify}
             />
           {/key}

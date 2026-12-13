@@ -52,6 +52,13 @@ export interface ApiConnection {
   limits?: { timeoutMs?: number; maxPages?: number; warnRecords?: number };
   /** Origin the user confirmed for this connection (ADR-0002). */
   expectedOrigin?: string;
+  /** JSON import options captured with the connection (Fase F refresh/recipe reuse). */
+  rootPath?: string;
+  arrayHandling?: 'json-string' | 'expand-safe' | 'separate-sheet';
+  separator?: string;
+  /** Maintenance metadata (Fase F): last fetch attempt outcome. */
+  lastFetchAt?: number;
+  lastFetchOk?: boolean;
 }
 
 export type ApiConnectionInput = Omit<ApiConnection, 'id' | 'version' | 'createdAt' | 'updatedAt'>;
@@ -260,6 +267,23 @@ export function validateApiConnection(
   if (input.recordsPath) value.recordsPath = input.recordsPath;
   if (limits) value.limits = limits;
   if (input.expectedOrigin) value.expectedOrigin = input.expectedOrigin;
+  // Import options + maintenance metadata: copied only when well-formed
+  // (field-wise tolerance — a malformed optional never sinks the entry).
+  if (typeof input.rootPath === 'string') value.rootPath = input.rootPath;
+  if (
+    input.arrayHandling === 'json-string' ||
+    input.arrayHandling === 'expand-safe' ||
+    input.arrayHandling === 'separate-sheet'
+  ) {
+    value.arrayHandling = input.arrayHandling;
+  }
+  if (typeof input.separator === 'string' && input.separator.length === 1) {
+    value.separator = input.separator;
+  }
+  if (typeof input.lastFetchAt === 'number' && Number.isFinite(input.lastFetchAt) && input.lastFetchAt >= 0) {
+    value.lastFetchAt = Math.floor(input.lastFetchAt);
+  }
+  if (typeof input.lastFetchOk === 'boolean') value.lastFetchOk = input.lastFetchOk;
   return { ok: true, value };
 }
 
@@ -303,6 +327,17 @@ export function parseStoredApiConnections(raw: string | null): ApiConnection[] {
     if (typeof entry.recordsPath === 'string') candidate.recordsPath = entry.recordsPath;
     if (isRecord(entry.limits)) candidate.limits = entry.limits as NonNullable<ApiConnection['limits']>;
     if (typeof entry.expectedOrigin === 'string') candidate.expectedOrigin = entry.expectedOrigin;
+    if (typeof entry.rootPath === 'string') candidate.rootPath = entry.rootPath;
+    if (
+      entry.arrayHandling === 'json-string' ||
+      entry.arrayHandling === 'expand-safe' ||
+      entry.arrayHandling === 'separate-sheet'
+    ) {
+      candidate.arrayHandling = entry.arrayHandling;
+    }
+    if (typeof entry.separator === 'string') candidate.separator = entry.separator;
+    if (typeof entry.lastFetchAt === 'number') candidate.lastFetchAt = entry.lastFetchAt;
+    if (typeof entry.lastFetchOk === 'boolean') candidate.lastFetchOk = entry.lastFetchOk;
     const validated = validateApiConnection(candidate);
     if (!validated.ok) continue;
     out.push({
@@ -344,6 +379,11 @@ function sanitizeForPersist(c: ApiConnection): ApiConnection | null {
     ...(c.recordsPath ? { recordsPath: c.recordsPath } : {}),
     ...(c.limits ? { limits: c.limits } : {}),
     ...(c.expectedOrigin ? { expectedOrigin: c.expectedOrigin } : {}),
+    ...(c.rootPath !== undefined ? { rootPath: c.rootPath } : {}),
+    ...(c.arrayHandling !== undefined ? { arrayHandling: c.arrayHandling } : {}),
+    ...(c.separator !== undefined ? { separator: c.separator } : {}),
+    ...(c.lastFetchAt !== undefined ? { lastFetchAt: c.lastFetchAt } : {}),
+    ...(c.lastFetchOk !== undefined ? { lastFetchOk: c.lastFetchOk } : {}),
   });
   if (!validated.ok) return null;
   return { ...validated.value, id: c.id, version: 1, createdAt: c.createdAt, updatedAt: c.updatedAt };
@@ -379,6 +419,27 @@ export function renameApiConnection(list: ApiConnection[], id: string, name: str
   return persist(list.map((c) => (c.id === id ? { ...c, name, updatedAt: Date.now() } : c)));
 }
 
+/** Replace a connection by id (used when re-saving an edited connection). */
+export function upsertApiConnection(list: ApiConnection[], connection: ApiConnection): ApiConnection[] {
+  const exists = list.some((c) => c.id === connection.id);
+  const next = exists
+    ? list.map((c) => (c.id === connection.id ? connection : c))
+    : [connection, ...list];
+  return persist(next);
+}
+
+/** Record a fetch attempt outcome (Fase F status display). */
+export function touchApiConnection(
+  list: ApiConnection[],
+  id: string,
+  ok: boolean,
+  at: number = Date.now(),
+): ApiConnection[] {
+  return persist(
+    list.map((c) => (c.id === id ? { ...c, lastFetchAt: Math.floor(at), lastFetchOk: ok, updatedAt: Math.floor(at) } : c)),
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Executor config mapping (session secrets merged at fetch time)      */
 /* ------------------------------------------------------------------ */
@@ -391,7 +452,7 @@ export function renameApiConnection(list: ApiConnection[], id: string, name: str
  */
 export function toExecutorConfig(
   connection: ApiConnection,
-  session: { authSecret?: string; headerSecrets?: Readonly<Record<string, string>> } = {},
+  session: { authSecret?: string | undefined; headerSecrets?: Readonly<Record<string, string>> } = {},
 ): ApiImportConfig {
   let auth: ApiAuthSpec;
   switch (connection.auth.kind) {

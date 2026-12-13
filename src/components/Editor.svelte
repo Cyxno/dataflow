@@ -20,6 +20,8 @@
     Hash,
     AlertTriangle,
     ClipboardCheck,
+    RefreshCw,
+    GitMerge,
     LayoutGrid,
     Plus,
     Replace,
@@ -46,6 +48,11 @@
     SortSpec,
   } from '../lib/types';
   import { uid } from '../lib/types';
+  import RefreshDialog from './RefreshDialog.svelte';
+  import JoinDialog from './JoinDialog.svelte';
+  import { loadApiConnections } from '../lib/api/connections';
+  import { buildDataset } from '../lib/import-build';
+  import type { ImportResult } from '../lib/formats/types';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import type { TranslationKey } from '../lib/locales/en.js';
   import {
@@ -140,11 +147,61 @@
     onClose: () => void;
     onDidChange: () => void;
     /** Append a prepared dataset as a new worksheet (group & aggregate); returns the final unique sheet name. */
-    onAddSheet?: (name: string, dataset: Dataset) => string;
+    onAddSheet?: (name: string, dataset: Dataset, source?: SheetSourceMetadata) => string;
+    /** Update the active sheet's source provenance (API refresh, Fase F). */
+    onSourceChange?: (source: SheetSourceMetadata | undefined) => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, onSourceChange, notify }: Props =
     $props();
+
+  // --- API refresh (0.6.0 Fase F) -------------------------------------------
+  let refreshOpen = $state(false);
+  let joinOpen = $state(false);
+
+  function applyJoin(name: string, ds: Dataset): void {
+    onAddSheet?.(name, ds);
+    joinOpen = false;
+    notify(t('join.created'), 'success');
+  }
+  const activeSource = $derived(
+    workbookSheets.find((s) => s.id === activeSheetId)?.source,
+  );
+  const refreshConnection = $derived(
+    activeSource?.apiConnectionId
+      ? loadApiConnections().find((c) => c.id === activeSource.apiConnectionId)
+      : undefined,
+  );
+  function openRefresh(): void {
+    if (activeSource?.apiConnectionId && !refreshConnection) {
+      notify(t('refresh.missingConnection'), 'error');
+      return;
+    }
+    refreshOpen = true;
+  }
+  function applyApiRefresh(mode: 'replace' | 'new', result: ImportResult): void {
+    const first = result.sheets[0];
+    if (!first) return;
+    if (mode === 'replace') {
+      const preserveIds = new Map(dataset.columns.map((c) => [c.label, c.id]));
+      const ds = buildDataset(first.labels, first.dataRows, dataset.name, first.columnSources, first.columnTypes, {
+        preserveIdsByLabel: preserveIds,
+      });
+      pushHistory();
+      setDataset(ds);
+      onSourceChange?.(first.source);
+    } else {
+      // Pre-build every dataset first so a build failure cannot leave
+      // a half-added set of sheets behind (atomicity, Fase F review M3).
+      const built = result.sheets.map((s) => ({
+        name: s.name,
+        ds: buildDataset(s.labels, s.dataRows, s.name, s.columnSources, s.columnTypes),
+        source: s.source,
+      }));
+      for (const b of built) onAddSheet?.(b.name, b.ds, b.source);
+    }
+    refreshOpen = false;
+  }
 
   /** All dataset mutations go through here so the parent workbook stays in sync. */
   function setDataset(ds: Dataset) {
@@ -1450,6 +1507,26 @@
       {/if}
     </button>
 
+    {#if activeSource?.apiConnectionId}
+      <button
+        class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+        onclick={openRefresh}
+        aria-label={t('refresh.button')}
+        data-testid="editor-refresh-api"
+      >
+        <RefreshCw size={15} /> <span class="hidden sm:inline">{t('refresh.button')}</span>
+      </button>
+    {/if}
+
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+      onclick={() => (joinOpen = true)}
+      aria-label={t('join.title')}
+      data-testid="editor-join"
+    >
+      <GitMerge size={15} /> <span class="hidden sm:inline">{t('join.title')}</span>
+    </button>
+
     <div class="relative">
       <button
         class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
@@ -2017,6 +2094,26 @@
       </button>
     {/each}
   </div>
+{/if}
+
+{#if joinOpen}
+  <JoinDialog
+    sheets={workbookSheets}
+    initialLeftId={activeSheetId}
+    onCommit={applyJoin}
+    onClose={() => (joinOpen = false)}
+  />
+{/if}
+
+{#if refreshOpen && refreshConnection}
+  <RefreshDialog
+    connection={refreshConnection}
+    currentLabels={dataset.columns.map((c) => c.label)}
+    currentRows={dataset.rows}
+    currentHash={activeSource?.apiGridHash}
+    onApply={applyApiRefresh}
+    onClose={() => (refreshOpen = false)}
+  />
 {/if}
 
 {#if confirm?.preview}
