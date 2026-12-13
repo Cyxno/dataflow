@@ -534,7 +534,7 @@
             </button>
           </div>
         {/each}
-        <button type="button" class="inline-flex items-center gap-1 text-sm font-medium text-accent" onclick={() => (headerRows = [...headerRows, { name: '', value: '' }])}>
+        <button type="button" class="inline-flex items-center gap-1 text-sm font-medium text-accent" onclick={() => (headerRows = [...headerRows, { name: '', value: '', secret: false }])}>
           <Plus size={14} /> {t('api.addRow')}
         </button>
       </fieldset>
