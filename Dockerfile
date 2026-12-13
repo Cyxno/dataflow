@@ -24,6 +24,14 @@ RUN rm /etc/nginx/conf.d/default.conf
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
+# OCI labels (the image name itself is supplied by the publisher; see
+# docs/rebrand/DISTRIBUTION-MIGRATION-PLAN.md). The source URL follows the
+# current repository name and updates at repository-rename time.
+LABEL org.opencontainers.image.title="DataFlow" \
+      org.opencontainers.image.description="DataFlow — a privacy-first data workspace for CSV, Excel, JSON, XML and ODS, entirely in your browser." \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.source="https://github.com/Cyxno/sheetslicer"
+
 ENV PORT=8080
 EXPOSE 8080
 

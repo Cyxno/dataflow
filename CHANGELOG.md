@@ -1,7 +1,20 @@
 # Changelog
 
-All notable changes to SheetSlicer are documented here.
+All notable changes to DataFlow (formerly SheetSlicer) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Changed
+- **Rebrand: SheetSlicer becomes DataFlow** (branch `feat/dataflow-rebrand-foundation`,
+  planned for 0.5.1). New product name, tagline ("Your data. Your workflow."), logo and
+  app icons, PWA manifest, refreshed documentation, and DataFlow creator metadata in
+  newly exported XLSX/ODS/XML files. Existing browser data is fully compatible: the
+  IndexedDB database (`sheetslicer`) and all `sheetslicer-*` localStorage keys keep their
+  legacy identifiers on purpose, so workbooks, profiles and preferences from SheetSlicer
+  open unchanged in DataFlow (see `docs/rebrand/IMPLEMENTATION-PLAN.md`). The no-backend,
+  no-account, no-upload design is unchanged. Production (SheetSlicer 0.5.0) is untouched
+  by this work; no release has been published from this branch.
 
 ## [0.5.0-rc.1] — UNRELEASED (release candidate)
 

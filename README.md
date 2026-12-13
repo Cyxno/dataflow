@@ -1,12 +1,13 @@
-# SheetSlicer
+# DataFlow
 
-**From raw data to polished spreadsheets.**
+**Your data. Your workflow.**
 
-SheetSlicer turns messy data files — CSV, TSV, Excel (`.xlsx`), JSON, XML
-and OpenDocument (`.ods`) — into clean, professional spreadsheets, for people
-who would rather not wrestle with Excel formulas, pivot tables or ribbon
-menus. Open a file, tidy it with plain-language controls, export in any of
-the six formats. That's it.
+DataFlow is a privacy-first data workspace. It turns messy data files —
+CSV, TSV, Excel (`.xlsx`), JSON, XML and OpenDocument (`.ods`) — into clean,
+connected, professional datasets, for people who would rather not wrestle
+with Excel formulas, pivot tables or ribbon menus. Import a file, explore
+and transform it with plain-language controls, export in any of the six
+formats. All of it happens in your browser — that's it.
 
 - **Private by design** — everything runs locally in your browser. Files are
   never uploaded; there is no account, no telemetry, no analytics.
@@ -14,7 +15,7 @@ the six formats. That's it.
   one small Docker container. Perfect for Unraid or any home server.
 - **Free and open source** (MIT).
 
-![SheetSlicer editor](docs/screenshot.png)
+![DataFlow editor](docs/screenshot.png)
 
 ## Features
 
@@ -94,11 +95,11 @@ the six formats. That's it.
 ### Docker (recommended)
 
 ```bash
-docker compose up -d          # or: docker run -d -p 8080:8080 sheetslicer
+docker compose up -d          # or: docker run -d -p 8080:8080 dataflow
 ```
 
 Open http://localhost:8080. Change the host port with
-`SHEETSLICER_PORT=9090 docker compose up -d`. No volumes or database needed —
+`DATAFLOW_PORT=9090 docker compose up -d` (the legacy `SHEETSLICER_PORT` name is still accepted). No volumes or database needed —
 it works well on Unraid (add the container, map port 8080, done).
 
 ### Local development
@@ -123,9 +124,9 @@ immutable asset caching, `/healthz` endpoint).
 
 ## Privacy
 
-SheetSlicer has **no backend**. CSV/TSV parsing (PapaParse), the hand-rolled
+DataFlow has **no backend**. CSV/TSV parsing (PapaParse), the hand-rolled
 XLSX and ODS engines, native JSON parsing and XML parsing (fast-xml-parser,
-parser-only; export uses SheetSlicer's own serializer) all happen entirely
+parser-only; export uses DataFlow's own serializer) all happen entirely
 in your browser. The app makes no network
 requests besides loading its own static files (enforced by a strict
 Content-Security-Policy in the Docker nginx config). "Recently opened"
@@ -196,6 +197,7 @@ src/
     ProfilesDialog.svelte  cleaning profile builder
     ExportWizard.svelte unified export: destination, format, settings, overview (0.5.0)
     Dialog.svelte       confirmations
+    DataFlowMark.svelte brand mark (header + hero)
   App.svelte            view state machine (home → preview → editor)
   app.css               design tokens (light/dark) + Tailwind theme
 ```
@@ -215,7 +217,7 @@ Key decisions:
   in a Web Worker with progress and cancellation: 100k rows ≈ 0.7 s,
   250k ≈ 2.8 s, main-thread heap stays flat during export. ExcelJS is
   now a dev-only dependency used to verify exported files in tests.
-- **TanStack Table was evaluated but not used**: SheetSlicer's needs
+- **TanStack Table was evaluated but not used**: DataFlow's needs
   (sorting/filtering as pure functions over row indices) are covered by the
   tested data engine, and the Svelte adapter's store-based reactivity
   conflicts with Svelte 5 runes. TanStack Virtual is used for rendering.
@@ -268,6 +270,11 @@ Key decisions:
   alongside CSV/XLSX, through one Unified Import Wizard and one Unified
   Export Wizard; localized adapter messages, focus-trapped dialogs and a
   full cross-format/security audit ([release candidate](docs/0.5.0-RC-VALIDATION.md)).
+- **0.5.1** — 🚧 DataFlow rebrand: SheetSlicer becomes DataFlow
+  (new name, logo and PWA manifest; existing browser data carries over
+  unchanged — see `docs/rebrand/`).
+- **0.6** — 📋 API Data Sources: import data directly from HTTPS APIs
+  in the browser (planned; see `docs/roadmap/0.6.0-API-DATA-SOURCES.md`).
 - **Later** — Command palette (Ctrl+K, deferred from 0.4.0), optional
   server-free "share link via compressed URL", PWA install/offline polish.
 

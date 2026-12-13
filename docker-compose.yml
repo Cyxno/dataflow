@@ -1,18 +1,19 @@
-# SheetSlicer — single-container deployment (e.g. on Unraid).
+# DataFlow — single-container deployment (e.g. on Unraid).
 #
 #   docker compose up -d
 #
 # The app is a static site: no database, no backend, no volumes needed.
-# Change the host port with SHEETSLICER_PORT (default 8080).
+# Change the host port with DATAFLOW_PORT (default 8080); the legacy
+# SHEETSLICER_PORT name is still accepted for backwards compatibility.
 
 services:
-  sheetslicer:
+  dataflow:
     build: .
-    image: sheetslicer:latest
-    container_name: sheetslicer
+    image: dataflow:latest
+    container_name: dataflow
     restart: unless-stopped
     environment:
       # Port *inside* the container that nginx listens on.
       PORT: "8080"
     ports:
-      - "${SHEETSLICER_PORT:-8080}:8080"
+      - "${DATAFLOW_PORT:-${SHEETSLICER_PORT:-8080}}:8080"

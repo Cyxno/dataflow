@@ -1,15 +1,15 @@
-# Contributing to SheetSlicer
+# Contributing to DataFlow
 
 Thanks for helping make spreadsheets less painful!
 
 ## Ground rules
 
-- **Privacy first:** SheetSlicer must never upload user files, phone home,
+- **Privacy first:** DataFlow must never upload user files, phone home,
   or add analytics/telemetry. If a feature needs a network call, discuss it
   in an issue first — the default answer is no.
 - **Keep it light:** prefer the standard library and existing dependencies.
   New runtime dependencies need a clear justification in the PR.
-- **No backend.** SheetSlicer is a static client-side app (Vite + Svelte 5).
+- **No backend.** DataFlow is a static client-side app (Vite + Svelte 5).
   Please don't add SvelteKit, a server, or a database.
 
 ## Getting started
