@@ -7,6 +7,7 @@
     Trash2,
     FolderOpen,
     ArrowRight,
+    Link2,
     Wand2,
     FileDown,
   } from 'lucide-svelte';
@@ -22,8 +23,9 @@
     onSample: () => void;
     onOpenRecent: (id: string) => void;
     onDeleteRecent: (id: string) => void;
+    onApiSource: () => void;
   }
-  let { recents, onFile, onCombineFiles, onSample, onOpenRecent, onDeleteRecent }: Props = $props();
+  let { recents, onFile, onCombineFiles, onSample, onOpenRecent, onDeleteRecent, onApiSource }: Props = $props();
 
   let dragging = $state(false);
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -124,6 +126,13 @@
         onchange={pickCombine}
         data-testid="combine-input"
       />
+      <button
+        class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
+        onclick={onApiSource}
+        data-testid="home-api-source"
+      >
+        <Link2 size={16} class="text-accent" /> {t('api.title')}
+      </button>
       <span class="inline-flex items-center gap-1.5 text-sm text-muted">
         <ShieldCheck size={16} class="text-success" /> {t('home.privacy')}
       </span>

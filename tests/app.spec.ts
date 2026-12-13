@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
 test('home shows upload zone and privacy statement', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByText('Drag & drop your CSV or Excel file here')).toBeVisible();
-  await expect(page.getByText('Your files stay on your device').first()).toBeVisible();
+  await expect(page.getByText('DataFlow uploads nothing').first()).toBeVisible();
 });
 
 test('sample data opens directly in the editor', async ({ page }) => {

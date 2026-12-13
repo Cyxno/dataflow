@@ -34,6 +34,11 @@ LABEL org.opencontainers.image.title="DataFlow" \
       org.opencontainers.image.source="https://github.com/Cyxno/dataflow"
 
 ENV PORT=8080
+# CSP connect-src extra origins for the API connector (ADR-0002).
+# Default allows any HTTPS origin plus explicit loopback-http literals
+# for local development APIs. Self-hosters may restrict this (e.g.
+# CONNECT_SRC_EXTRA="" for strict same-origin only) via compose env.
+ENV CONNECT_SRC_EXTRA="https: http://localhost:* http://127.0.0.1:* http://[::1]:*"
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

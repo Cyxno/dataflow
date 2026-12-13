@@ -390,7 +390,9 @@ export async function executeApiImport(
   const spec = config.pagination ?? { kind: 'none' as const };
   const recordsPath = config.recordsPath ?? '';
   const resolvedDeps = {
-    fetchImpl: deps.fetchImpl ?? (globalThis.fetch as ApiFetchImpl),
+    // Arrow wrapper: a detached `globalThis.fetch` reference throws
+    // "Illegal invocation" in browsers when called unbound.
+    fetchImpl: deps.fetchImpl ?? ((url, init) => globalThis.fetch(url, init) as ReturnType<ApiFetchImpl>),
     sleepImpl: deps.sleepImpl ?? DEFAULT_SLEEP,
     nowImpl: deps.nowImpl ?? (() => Date.now()),
   };
