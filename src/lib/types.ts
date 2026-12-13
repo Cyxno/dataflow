@@ -55,6 +55,25 @@ export interface SheetSourceMetadata {
    * array when this is set and the sheet has exactly that column.
    */
   primitiveArray?: boolean;
+  /**
+   * API imports (0.6.0, ADR-0001): origin of the endpoint the data was
+   * fetched from (scheme+host+port only — never path, query or secrets).
+   * `format` stays `'json'` for API sheets so JSON export round-trips.
+   */
+  apiOrigin?: string;
+  /** API imports: epoch ms when the data was fetched. */
+  apiFetchedAt?: number;
+  /**
+   * API imports: id of the saved connection this sheet was fetched
+   * from (a reference only — never configuration or credentials).
+   */
+  apiConnectionId?: string;
+  /**
+   * API imports: hash of the grid as imported (ADR-0005 refresh
+   * edit-detection). Mismatch on refresh ⇒ the sheet was edited since
+   * import. 8-char lowercase hex (FNV-1a, see api/provenance.ts).
+   */
+  apiGridHash?: string;
 }
 
 export interface Column {
