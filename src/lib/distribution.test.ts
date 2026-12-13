@@ -25,8 +25,11 @@ describe('distribution configuration guards', () => {
 
   it('serves the webmanifest with the correct MIME type without dropping stock types', () => {
     const nginx = read('nginx/default.conf.template');
-    expect(nginx).toContain('application/manifest+json webmanifest');
-    expect(nginx).toContain('include /etc/nginx/mime.types;');
+    // Pinned via default_type on an exact location: a types{} block at
+    // server level would replace all stock MIME types.
+    expect(nginx).toContain('location = /manifest.webmanifest');
+    expect(nginx).toContain('default_type application/manifest+json;');
+    expect(nginx).not.toContain('include /etc/nginx/mime.types;');
   });
 
   it('has a valid PWA manifest whose icons exist on disk', () => {

@@ -4,14 +4,14 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
-    # --- MIME types -------------------------------------------------------
-    # Stock nginx mime.types has no .webmanifest entry, so the PWA
-    # manifest would be served as application/octet-stream. The include
-    # keeps every stock type intact (a bare types{} block would replace
-    # them all).
-    types {
-        include /etc/nginx/mime.types;
-        application/manifest+json webmanifest;
+    # --- PWA manifest: correct MIME type ----------------------------------
+    # Stock nginx mime.types has no .webmanifest entry, so the manifest
+    # would be served as application/octet-stream. A types{} block at
+    # this level would replace every stock type (and mime.types cannot
+    # be included inside it), so pin the type with default_type instead.
+    location = /manifest.webmanifest {
+        default_type application/manifest+json;
+        try_files $uri =404;
     }
 
     # --- Compression -------------------------------------------------
