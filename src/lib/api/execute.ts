@@ -279,7 +279,9 @@ async function executeSingleRequest(
 
       if (res.status < 200 || res.status >= 300) {
         const classified = classifyHttpError(res.status, res.headers, deps.nowImpl());
-        if (classified.kind === 'rate-limited' && attempt < limits.maxRetries) {
+        // POST is never retried automatically (no idempotency guarantee,
+        // ADR-0003/Fase E §5): only GET retries on 429/503.
+        if (classified.kind === 'rate-limited' && planned.method === 'GET' && attempt < limits.maxRetries) {
           const waitMs = Math.min(
             classified.retryAfterMs ?? 1000 * 2 ** attempt,
             limits.retryCapMs,
@@ -299,7 +301,9 @@ async function executeSingleRequest(
         if (classified.kind === 'rate-limited') {
           throw new ApiFetchError(
             'rate-limited',
-            `The API rate-limited the request (HTTP ${res.status}) and retries were exhausted.`,
+            planned.method === 'POST'
+              ? `The API rate-limited the request (HTTP ${res.status}). POST requests are never retried automatically.`
+              : `The API rate-limited the request (HTTP ${res.status}) and retries were exhausted.`,
             { status: res.status, retryAfterMs: classified.retryAfterMs ?? undefined, excerpt },
           );
         }
@@ -372,20 +376,23 @@ async function readErrorExcerpt(
  * Fetch all pages of an API import with caps, retries, cancellation
  * and origin enforcement (ADR-0002/0003/0007). Atomic: either the
  * complete ordered page set is returned, or an `ApiFetchError` is
- * thrown and nothing is imported. GET only in Fase C.
+ * thrown and nothing is imported. GET and JSON POST (Fase E); POST is
+ * never retried. Redirects follow fetch semantics (301/302 POST→GET
+ * without body; 307/308 preserve) subject to the origin check.
  */
+/** Enforce the request-body size bound before anything is sent (ADR-0007 envelope). */
+export function assertBodyWithinCap(body: string | undefined, capBytes: number): void {
+  if (body === undefined) return;
+  if (new TextEncoder().encode(body).byteLength > capBytes) {
+    throw new ApiFetchError('invalid-config', 'The request body exceeds the size limit.');
+  }
+}
+
 export async function executeApiImport(
   config: ApiImportConfig,
   hooks?: AdapterLikeHooks,
   deps: ApiExecutorDeps = {},
 ): Promise<ApiFetchResult> {
-  const method = config.method ?? 'GET';
-  if (method !== 'GET') {
-    throw new ApiFetchError(
-      'unsupported-method',
-      'Only GET requests are supported yet (POST arrives in a later phase).',
-    );
-  }
   const limits = resolveApiLimits(config.limits);
   const spec = config.pagination ?? { kind: 'none' as const };
   const recordsPath = config.recordsPath ?? '';
@@ -398,6 +405,7 @@ export async function executeApiImport(
   };
 
   const firstPlanned = buildRequest(config);
+  assertBodyWithinCap(firstPlanned.body, limits.maxResponseBytes);
   const origin = firstPlanned.origin;
   if (config.expectedOrigin !== undefined && config.expectedOrigin !== origin) {
     throw new ApiFetchError(
