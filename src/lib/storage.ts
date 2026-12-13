@@ -109,6 +109,13 @@ export function sanitizeSheetSource(raw: unknown): SheetSourceMetadata | undefin
   str('rootElement');
   str('recordElement');
   str('attributePrefix');
+  // API provenance (0.6.0, ADR-0001): flat optional fields, same tolerance.
+  str('apiOrigin');
+  str('apiConnectionId');
+  str('apiGridHash');
+  if (typeof r.apiFetchedAt === 'number' && Number.isFinite(r.apiFetchedAt) && r.apiFetchedAt >= 0) {
+    out.apiFetchedAt = Math.floor(r.apiFetchedAt);
+  }
   if (
     r.arrayHandling === 'json-string' ||
     r.arrayHandling === 'expand-safe' ||

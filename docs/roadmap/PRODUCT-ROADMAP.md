@@ -39,7 +39,8 @@ for every visible string; existing browser data (including legacy
   Bearer/API-key/custom-header auth (secrets in memory only), pagination
   (page/offset/cursor/next-link), JSON flattening via the existing JSON
   engine, saved non-secret data sources, explicit refresh with preview.
-  No backend or proxy. Architecture:
+  No backend or proxy. Architecture: ADRs ratified in Fase B
+  ([`docs/adr/`](../adr/README.md)); design sketch:
   [`0.6.0-API-DATA-SOURCES.md`](0.6.0-API-DATA-SOURCES.md).
 
 ## Later — product experience
