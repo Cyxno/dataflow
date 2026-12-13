@@ -195,9 +195,14 @@ jobs:
             const odsDownload = await odsPromise;
             check('ODS export downloads .ods file', /\.ods$/.test(odsDownload.suggestedFilename()), odsDownload.suggestedFilename());
 
-            // Multi-sheet: import-all on the repo fixture
+            // Multi-sheet: generate a two-sheet workbook, then import-all it
             await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-            const allPath = path.join(process.env.GITHUB_WORKSPACE, 'tests/fixtures/sample-all.xlsx');
+            const ExcelJS = (await import('exceljs')).default;
+            const wb = new ExcelJS.Workbook();
+            wb.addWorksheet('One').addRow(['a', '1']);
+            wb.addWorksheet('Two').addRow(['b', '2']);
+            const allPath = path.join(process.env.RUNNER_TEMP, 'smoke-all.xlsx');
+            await wb.xlsx.writeFile(allPath);
             await page.getByTestId('file-input').setInputFiles(allPath);
             await page.getByTestId('xlsx-read-all').click();
             await page.getByTestId('open-workbook-all').click();
