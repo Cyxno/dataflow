@@ -128,6 +128,14 @@ jobs:
           # Attestation manifests are rejected by this registry/package
           # setup (observed 2026-12-13); a plain single-platform image
           # is what production runs, so disable provenance/SBOM export.
-          docker build --provenance=false --sbom=false -t "$IMAGE_NAME:$IMAGE_TAG" .
+          # Single version source: package.json. The Dockerfile label is a
+          # fallback for local builds and is kept in sync by test.
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          HEAD_SHA=$(git rev-parse HEAD)
+          docker build --provenance=false --sbom=false \
+            --label "org.opencontainers.image.version=$PKG_VERSION" \
+            --label "org.opencontainers.image.revision=$HEAD_SHA" \
+            -t "$IMAGE_NAME:$IMAGE_TAG" .
           docker push "$IMAGE_NAME:$IMAGE_TAG"
           docker inspect "$IMAGE_NAME:$IMAGE_TAG" --format 'image_id={{.Id}} size={{.Size}} arch={{.Architecture}}'
+          docker inspect "$IMAGE_NAME:$IMAGE_TAG" --format 'labels={{json .Config.Labels}}'
