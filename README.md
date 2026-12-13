@@ -31,6 +31,18 @@ formats. All of it happens in your browser — that's it.
   column-by-column in the Merge Wizard, everything else imports as
   separate worksheets (append supported)
 
+**API data sources (0.6.0)**
+- Fetch JSON from REST endpoints with the API wizard: GET and JSON POST,
+  query parameters, custom headers, and all four pagination strategies
+  (page, offset, cursor, next-link) with size/record caps, timeouts and
+  cancellation
+- Authentication presets (Bearer, API key, Basic, custom headers) whose
+  secrets live **only in tab memory** — never in storage, exports or logs
+- Saved connections (non-secret configuration only) with test, search,
+  duplicate and delete; refresh API sheets with a diff preview (never a
+  silent overwrite), recipe `apiFetch` steps by connection reference,
+  and joins between existing sheets from the editor
+
 **Editor**
 - Fast virtualized table (tested with 5,000+ rows) with sticky headers,
   row numbers, resizable and draggable columns
@@ -102,6 +114,11 @@ Open http://localhost:8080. Change the host port with
 `DATAFLOW_PORT=9090 docker compose up -d` (the legacy `SHEETSLICER_PORT` name is still accepted). No volumes or database needed —
 it works well on Unraid (add the container, map port 8080, done).
 
+To restrict which external APIs the browser may call, set
+`CONNECT_SRC_EXTRA` (default allows any HTTPS origin plus loopback
+development hosts; set it to `""` for same-origin only, or to specific
+origins such as `https://api.example.com`).
+
 ### Local development
 
 Requires Node.js ≥ 20 and pnpm ≥ 9 (corepack will provide pnpm).
@@ -127,9 +144,14 @@ immutable asset caching, `/healthz` endpoint).
 DataFlow has **no backend**. CSV/TSV parsing (PapaParse), the hand-rolled
 XLSX and ODS engines, native JSON parsing and XML parsing (fast-xml-parser,
 parser-only; export uses DataFlow's own serializer) all happen entirely
-in your browser. The app makes no network
-requests besides loading its own static files (enforced by a strict
-Content-Security-Policy in the Docker nginx config). "Recently opened"
+in your browser. DataFlow itself makes no network
+requests besides loading its own static files. The one exception is the
+API import feature: when **you** fetch from an API you configured,
+requests go directly from your browser to that origin (the Docker CSP
+allows HTTPS origins for this; see `CONNECT_SRC_EXTRA` above) — DataFlow
+has no proxy and sends nothing anywhere on its own. API credentials are
+kept only in tab memory and are never stored. Targets may refuse browser
+requests (CORS). "Recently opened"
 projects live in IndexedDB on your device; delete them any time from the home
 screen. There is no telemetry, analytics or third-party tracking of any kind.
 Very large files (>250k cells) are kept only for the current session and are
