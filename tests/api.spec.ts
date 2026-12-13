@@ -31,7 +31,7 @@ function jsonRoute(body: unknown, status = 200, headers: Record<string, string> 
 }
 
 test('API import: envelope response → root choice → new workbook', async ({ page }) => {
-  await page.route('https://api.test/**', jsonRoute({
+  await page.route(/api\.test\//, jsonRoute({
     meta: { total: 2 },
     data: [
       { id: 1, name: 'Alice', user: { city: 'AMS' } },
@@ -54,7 +54,7 @@ test('API import: envelope response → root choice → new workbook', async ({ 
 });
 
 test('API import: top-level array response', async ({ page }) => {
-  await page.route('https://api.test/**', jsonRoute([{ id: 7, label: 'seven' }]));
+  await page.route(/api\.test\//, jsonRoute([{ id: 7, label: 'seven' }]));
   await openWizardFromHome(page);
   await fillUrlAndConfirm(page, 'https://api.test/array');
   await page.getByTestId('api-fetch').click();
@@ -71,7 +71,7 @@ test('API import: page-based pagination across 3 pages', async ({ page }) => {
     '2': { items: [{ id: 3 }, { id: 4 }] },
     '3': { items: [{ id: 5 }] },
   };
-  await page.route('https://api.test/**', async (route) => {
+  await page.route(/api\.test\//, async (route) => {
     const pageNum = new URL(route.request().url()).searchParams.get('page') ?? '1';
     await route.fulfill({
       contentType: 'application/json',
@@ -92,7 +92,7 @@ test('API import: page-based pagination across 3 pages', async ({ page }) => {
 });
 
 test('API import: appends sheets to the open workbook (editor entry)', async ({ page }) => {
-  await page.route('https://api.test/**', jsonRoute([{ id: 1, city: 'AMS' }]));
+  await page.route(/api\.test\//, jsonRoute([{ id: 1, city: 'AMS' }]));
   await page.goto('/');
   await page.getByRole('button', { name: /Try the sample data/ }).click();
   await expect(page.getByTestId('data-table')).toBeVisible();
@@ -110,7 +110,7 @@ test('API import: appends sheets to the open workbook (editor entry)', async ({ 
 });
 
 test('API import: HTTP error shows status and imports nothing', async ({ page }) => {
-  await page.route('https://api.test/**', jsonRoute({ error: 'nope' }, 404));
+  await page.route(/api\.test\//, jsonRoute({ error: 'nope' }, 404));
   await openWizardFromHome(page);
   await fillUrlAndConfirm(page, 'https://api.test/missing');
   await page.getByTestId('api-fetch').click();
@@ -119,7 +119,7 @@ test('API import: HTTP error shows status and imports nothing', async ({ page })
 });
 
 test('API import: cancel during fetch imports nothing', async ({ page }) => {
-  await page.route('https://api.test/**', async (route) => {
+  await page.route(/api\.test\//, async (route) => {
     await new Promise((r) => setTimeout(r, 3000));
     await route.fulfill({ contentType: 'application/json', body: '[]' }).catch(() => undefined);
   });
@@ -133,7 +133,7 @@ test('API import: cancel during fetch imports nothing', async ({ page }) => {
 
 test('API import: oversized Content-Length is refused before import', async ({ page }) => {
   await page.route(
-    'https://api.test/**',
+    /api\.test\//,
     jsonRoute('[{"id":1}]', 200, { 'content-length': '999999999' }),
   );
   await openWizardFromHome(page);
@@ -144,7 +144,7 @@ test('API import: oversized Content-Length is refused before import', async ({ p
 });
 
 test('API import: failed fetch from editor leaves workbook untouched', async ({ page }) => {
-  await page.route('https://api.test/**', jsonRoute({ error: 'boom' }, 500));
+  await page.route(/api\.test\//, jsonRoute({ error: 'boom' }, 500));
   await page.goto('/');
   await page.getByRole('button', { name: /Try the sample data/ }).click();
   await expect(page.getByTestId('data-table')).toBeVisible();
