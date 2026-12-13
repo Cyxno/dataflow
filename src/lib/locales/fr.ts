@@ -1092,4 +1092,5 @@ export const fr: TranslationDict = {
   'api.passwordLabel': 'Mot de passe',
   'api.secretToggle': 'Valeur secrète',
   'api.authMemoryNote': 'Les identifiants restent uniquement dans la mémoire de cet onglet — ils ne sont jamais enregistrés dans DataFlow. Après un rechargement ou la fermeture de l’assistant, vous devrez les saisir à nouveau.',
+  'api.errRateLimitedPost': 'L’API a limité la requête (HTTP {status}). Les requêtes POST ne sont jamais réessayées automatiquement — vérifiez si la requête a peut-être déjà été traitée avant de réessayer.',
 };

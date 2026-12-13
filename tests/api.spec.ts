@@ -259,7 +259,7 @@ test('API auth: api-key and basic presets build correct headers', async ({ page 
   await expect(page.getByText('Fetched 0 records')).toBeVisible();
   expect(captured[0]?.headers['x-api-key']).toBe(SENTINEL);
   // Back to the connection step via the step pill.
-  await page.getByRole('button', { name: 'Connection' }).click();
+  await page.getByRole('button', { name: 'Connection', exact: true }).click();
   await page.getByTestId('api-auth-kind').selectOption('basic');
   await page.getByTestId('api-auth-username').fill('alice');
   await page.getByTestId('api-auth-password').fill('wonderland-pw');
@@ -276,8 +276,9 @@ test('API auth: custom secret header is sent but never stored', async ({ page })
   await openWizardFromHome(page);
   await fillUrlAndConfirm(page, 'https://api.test/custom');
   await page.getByTestId('api-auth-kind').selectOption('custom');
-  await page.getByLabel('Header name').fill('X-Signature');
-  await page.getByLabel('Value').fill(SENTINEL);
+  const headersGroup = page.getByRole('group', { name: 'Headers (non-secret)' });
+  await headersGroup.getByLabel('Header name').fill('X-Signature');
+  await headersGroup.getByLabel('Value').fill(SENTINEL);
   await page.getByLabel('Secret value').check();
   await page.getByTestId('api-fetch').click();
   await expect(page.getByText('Fetched 0 records')).toBeVisible();

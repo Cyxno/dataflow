@@ -1156,4 +1156,5 @@ export const nl: TranslationDict = {
   'api.passwordLabel': 'Wachtwoord',
   'api.secretToggle': 'Geheime waarde',
   'api.authMemoryNote': 'Credentials blijven alleen in het geheugen van dit tabblad — ze worden nooit opgeslagen in DataFlow. Na herladen of sluiten van de wizard moet je ze opnieuw invoeren.',
+  'api.errRateLimitedPost': 'De API heeft het verzoek beperkt (HTTP {status}). POST-requests worden nooit automatisch opnieuw geprobeerd — controleer of het verzoek mogelijk al is verwerkt voordat je het opnieuw probeert.',
 };

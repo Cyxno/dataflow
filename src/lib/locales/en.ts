@@ -1179,6 +1179,7 @@ export const en = {
   'api.passwordLabel': 'Password',
   'api.secretToggle': 'Secret value',
   'api.authMemoryNote': 'Credentials stay only in this tab’s memory — they are never saved in DataFlow. After reload or closing the wizard you will need to enter them again.',
+  'api.errRateLimitedPost': 'The API rate-limited the request (HTTP {status}). POST requests are never retried automatically — check whether the request may already have been processed before trying again.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

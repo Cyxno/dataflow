@@ -211,7 +211,9 @@
       case 'http-status':
         return t('api.errHttp', { status: e.status ?? '' });
       case 'rate-limited':
-        return t('api.errRateLimited', { status: e.status ?? '' });
+        return method === 'POST'
+          ? t('api.errRateLimitedPost', { status: e.status ?? '' })
+          : t('api.errRateLimited', { status: e.status ?? '' });
       case 'response-too-large':
       case 'total-too-large':
         return t('api.errTooLarge');

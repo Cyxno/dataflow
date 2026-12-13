@@ -1092,4 +1092,5 @@ export const de: TranslationDict = {
   'api.passwordLabel': 'Passwort',
   'api.secretToggle': 'Geheimer Wert',
   'api.authMemoryNote': 'Zugangsdaten bleiben nur im Speicher dieses Tabs — sie werden nie in DataFlow gespeichert. Nach dem Neuladen oder Schließen des Assistenten musst du sie erneut eingeben.',
+  'api.errRateLimitedPost': 'Die API hat die Anfrage gedrosselt (HTTP {status}). POST-Anfragen werden nie automatisch wiederholt — prüfe, ob die Anfrage möglicherweise bereits verarbeitet wurde, bevor du es erneut versuchst.',
 };
