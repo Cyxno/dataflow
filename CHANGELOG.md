@@ -3,6 +3,55 @@
 All notable changes to DataFlow (formerly SheetSlicer) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] — 2026-12-13
+
+API Data Sources: fetch data directly from REST APIs in the browser,
+transform it with the existing tooling, and export as usual. Still no
+backend, no account, no uploads by DataFlow itself.
+
+### Added
+- **API import wizard:** GET and JSON POST from user-entered endpoints
+  with query parameters and custom headers, all four pagination
+  strategies (page, offset, cursor, next-link), response preview with
+  JSON root/flattening options, and import into a new workbook or as
+  new worksheets. Requests are capped (50 MiB per response, 100 MiB
+  total, 250k records, 100 pages), cancellable, and origin-checked
+  (redirects and next-links never silently change origin).
+- **Authentication presets:** Bearer token, API key (configurable
+  header), Basic, and custom headers (literal or secret-marked).
+  Credentials exist **only in tab memory** — never in localStorage,
+  IndexedDB, recipes, provenance, exports or logs (enforced by
+  sentinel-absence tests). POST requires an explicit confirmation
+  step and is never retried automatically.
+- **Saved connections:** non-secret configurations (URL, method,
+  pagination, import options, confirmed origin) with search, load,
+  test, duplicate and delete. Secret-shaped query parameters are
+  rejected at save time.
+- **Refresh:** API sheets can be re-fetched (GET only) with a diff
+  preview (added/removed/changed rows and columns), an
+  edited-since-import warning, one-undo replace with stable column
+  ids, or add-as-new-sheet — never a silent overwrite.
+- **Recipe `apiFetch` step:** recipes can fetch from a saved
+  connection by id (first step only, credentials resolved at run
+  time; POST replay refused). Commands palette (Ctrl/Cmd+K) for
+  quick actions, join dialog for existing sheets (inner/left/right/
+  full, multi-key).
+
+### Security
+- CSP `connect-src` widened per ADR-0002 (`'self' https:` + loopback
+  literals, all header copies) with a `CONNECT_SRC_EXTRA` env override
+  for self-hosters to restrict allowed API origins.
+- Publish workflow hardened (see 0.5.2): env-only inputs, strict SHA
+  validation, GHCR overwrite guard, non-persisted checkout credentials.
+- API provenance stores origin + fetch timestamp + connection
+  reference + grid hash only — never URLs with queries or secrets.
+
+### Compatibility
+Existing workbooks, profiles and recipes are unchanged: storage
+identifiers (IndexedDB `sheetslicer`, all `sheetslicer-*` keys) are
+frozen, and API sheets remain ordinary `format:'json'` sheets for
+every existing feature.
+
 ## [0.5.2] — 2026-12-13
 
 Distribution and release-pipeline hardening on top of the 0.5.1 image.

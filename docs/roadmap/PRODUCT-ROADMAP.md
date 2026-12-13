@@ -34,7 +34,7 @@ for every visible string; existing browser data (including legacy
   metadata. Repository rename and the Unraid production switch remain
   pending separate approvals — see `docs/rebrand/A7-RENAME-PLAN.md`.
 
-- **0.6.0 — API Data Sources** 📋 PLANNED
+- **0.6.0 — API Data Sources** 🚀 RELEASE IN PREPARATION (Fase H)
   Import data directly from HTTPS APIs in the browser: GET requests,
   Bearer/API-key/custom-header auth (secrets in memory only), pagination
   (page/offset/cursor/next-link), JSON flattening via the existing JSON
