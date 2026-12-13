@@ -98,7 +98,7 @@
         <FileSpreadsheet size={17} /> {t('home.chooseFile')}
       </span>
       <p class="mt-4 text-xs text-faint">{t('home.supportedFormats')}</p>
-      <input bind:this={fileInput} type="file" accept=".csv,.txt,.tsv,.tab,.json,.xml,.xlsx,.xlsm,text/csv,text/tab-separated-values,application/json,text/xml,application/xml,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
+      <input bind:this={fileInput} type="file" accept=".csv,.txt,.tsv,.tab,.json,.xml,.ods,.xlsx,.xlsm,text/csv,text/tab-separated-values,application/json,text/xml,application/xml,application/vnd.oasis.opendocument.spreadsheet,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
     </div>
 
     <div class="mt-5 flex flex-wrap items-center justify-center gap-3">

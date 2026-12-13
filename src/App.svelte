@@ -7,7 +7,9 @@
   import ImportPreview from './components/ImportPreview.svelte';
   import JsonPreview from './components/JsonPreview.svelte';
   import XmlPreview from './components/XmlPreview.svelte';
+  import OdsPreview from './components/OdsPreview.svelte';
   import type { XmlImportAdapter } from './lib/formats/xml-adapter';
+  import type { OdsImportAdapter } from './lib/formats/ods-adapter';
   import XlsxPreview from './components/XlsxPreview.svelte';
   import Editor from './components/Editor.svelte';
   import SheetTabs from './components/SheetTabs.svelte';
@@ -59,7 +61,7 @@
     type RecentWorkbook,
   } from './lib/storage';
 
-  type View = 'home' | 'preview' | 'xlsx-preview' | 'json-preview' | 'xml-preview' | 'merge' | 'editor';
+  type View = 'home' | 'preview' | 'xlsx-preview' | 'json-preview' | 'xml-preview' | 'ods-preview' | 'merge' | 'editor';
 
   interface MergeFileState extends MergeWizardSource {
     text: string;
@@ -82,6 +84,11 @@
     text: string;
     bytes: ArrayBuffer;
     adapter: XmlImportAdapter;
+  } | null>(null);
+  let pendingOds = $state<{
+    name: string;
+    bytes: ArrayBuffer;
+    adapter: OdsImportAdapter;
   } | null>(null);
   let recents = $state<RecentWorkbook[]>([]);
 
@@ -202,6 +209,7 @@
     dataRows: string[][],
     name: string,
     columnSources?: ImportSheetResult['columnSources'],
+    columnTypes?: ImportSheetResult['columnTypes'],
   ): Dataset {
     const columns: Column[] = labels.map((label, ci) => {
       const detected = detectType(dataRows.map((r) => r[ci] ?? ''));
@@ -213,7 +221,8 @@
       return {
         id: uid(),
         label,
-        type: detected.type,
+        // ODS provenance hint wins over heuristics (Fase 5: "00123" stays text).
+        type: columnTypes?.[ci] ?? detected.type,
         visible: true,
         width: Math.round(width),
         ...(detected.currencySymbol ? { currencySymbol: detected.currencySymbol } : {}),
@@ -261,7 +270,10 @@
     const isJson = /\.json$/i.test(file.name) || file.type === 'application/json';
     const isXml =
       /\.xml$/i.test(file.name) || file.type === 'text/xml' || file.type === 'application/xml';
-    if (!isCsv && !isXlsx && !isJson && !isXml) {
+    const isOds =
+      /\.ods$/i.test(file.name) ||
+      file.type === 'application/vnd.oasis.opendocument.spreadsheet';
+    if (!isCsv && !isXlsx && !isJson && !isXml && !isOds) {
       notify(t('app.toastNotCsvXlsx', { name: file.name }), 'error');
       return;
     }
@@ -270,7 +282,18 @@
       return;
     }
     try {
-      if (isXml) {
+      if (isOds) {
+        const bytes = await file.arrayBuffer();
+        // Lazy chunk: keeps the ODS engine out of the initial bundle.
+        const mod = await import('./lib/formats/ods-adapter.js');
+        void mod.ensureOdsAdaptersRegistered();
+        pendingOds = {
+          name: file.name.replace(/\.ods$/i, ''),
+          bytes,
+          adapter: new mod.OdsImportAdapter(),
+        };
+        view = 'ods-preview';
+      } else if (isXml) {
         const bytes = await file.arrayBuffer();
         const text = new TextDecoder().decode(bytes);
         // Lazy chunk: keeps fast-xml-parser out of the main bundle.
@@ -395,8 +418,9 @@
         buildDataset(
           s.labels,
           s.dataRows,
-          pendingXml?.name ?? pendingJson?.name ?? 'SheetSlicer data',
+          pendingXml?.name ?? pendingJson?.name ?? pendingOds?.name ?? 'SheetSlicer data',
           s.columnSources,
+          s.columnTypes,
         ),
         acc,
       );
@@ -448,6 +472,11 @@
   function openFromXmlPreview(payload: { sheets: ImportSheetResult[] }) {
     if (!pendingXml) return;
     openImportResults(pendingXml.name, payload.sheets);
+  }
+
+  function openFromOdsPreview(payload: { sheets: ImportSheetResult[] }) {
+    if (!pendingOds) return;
+    openImportResults(pendingOds.name, payload.sheets);
   }
 
   async function loadXlsxSheet(target: string) {
@@ -655,9 +684,11 @@
     const xlsxs: File[] = [];
     const jsons: File[] = [];
     const xmls: File[] = [];
+    const odss: File[] = [];
     let invalid = 0;
     for (const f of files) {
-      if (/\.xml$/i.test(f.name) || f.type === 'text/xml' || f.type === 'application/xml') xmls.push(f);
+      if (/\.ods$/i.test(f.name) || f.type === 'application/vnd.oasis.opendocument.spreadsheet') odss.push(f);
+      else if (/\.xml$/i.test(f.name) || f.type === 'text/xml' || f.type === 'application/xml') xmls.push(f);
       else if (/\.json$/i.test(f.name) || f.type === 'application/json') jsons.push(f);
       else if (/\.(xlsx|xlsm)$/i.test(f.name) || f.type.includes('spreadsheetml')) xlsxs.push(f);
       else if (
@@ -671,6 +702,14 @@
     }
     // Single dropped JSON/XML files import directly; combining several
     // structured files arrives with the unified wizard (Fase 6).
+    if (odss.length === 1 && csvs.length === 0 && xlsxs.length === 0 && jsons.length === 0 && xmls.length === 0) {
+      if (invalid > 0) {
+        notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
+      }
+      void handleFile(odss[0]!, { append: true });
+      return;
+    }
+    if (odss.length > 0) invalid += odss.length;
     if (xmls.length === 1 && csvs.length === 0 && xlsxs.length === 0 && jsons.length === 0) {
       if (invalid > 0) {
         notify(t('dnd.invalidFiles', { count: formatCount(invalid, getLocaleTag()) }), 'error');
@@ -845,6 +884,16 @@
           bytes={pendingXml.bytes}
           adapter={pendingXml.adapter}
           onOpen={openFromXmlPreview}
+          onBack={backHome}
+        />
+      </div>
+    {:else if view === 'ods-preview' && pendingOds}
+      <div class="h-full overflow-y-auto">
+        <OdsPreview
+          fileName={pendingOds.name}
+          bytes={pendingOds.bytes}
+          adapter={pendingOds.adapter}
+          onOpen={openFromOdsPreview}
           onBack={backHome}
         />
       </div>

@@ -1071,7 +1071,10 @@
       if (config.mode === 'view' && isActive) {
         const sel = exportSelection('view');
         return {
-          name: config.sheetScope === 'active' ? config.excel.sheetName : sheet.name,
+          name:
+            config.sheetScope === 'active' && config.format === 'xlsx'
+              ? config.excel.sheetName
+              : sheet.name,
           columns: sel.columns,
           rows: sel.rows,
           ...(sheet.source ? { source: sheet.source } : {}),
@@ -1162,6 +1165,22 @@
           },
           { onWarning: (m) => exportWarnings.push(m) },
         );
+        downloadBlob(blob, config.fileName);
+      } else if (config.format === 'ods') {
+        // Fase 5: ODS export via the shared adapter (lazy-loaded;
+        // worksheet scope/view rules come from sheetsForExport).
+        const sheets = sheetsForExport(config);
+        exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
+        const { OdsExportAdapter } = await import('../lib/formats/ods-adapter.js');
+        const blob = await new OdsExportAdapter().build(sheets, { format: 'ods' }, {
+          onProgress: (p) => {
+            exportProgress = {
+              rowsDone: p.done,
+              totalRows: p.total,
+              sheetName: p.label,
+            };
+          },
+        });
         downloadBlob(blob, config.fileName);
       } else if (config.format === 'tsv') {
         // Fase 2: TSV goes through the shared ExportAdapter contract

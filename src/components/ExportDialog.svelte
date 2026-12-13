@@ -16,7 +16,7 @@
   import type { Column, SheetSourceMetadata } from '../lib/types';
 
   export interface ExportConfig {
-    format: 'xlsx' | 'csv' | 'tsv' | 'json' | 'xml';
+    format: 'xlsx' | 'csv' | 'tsv' | 'json' | 'xml' | 'ods';
     mode: 'view' | 'all';
     fileName: string;
     excel: ExcelExportOptions;
@@ -88,7 +88,7 @@
     onManageTemplates,
   }: Props = $props();
 
-  let format = $state<'xlsx' | 'csv' | 'tsv' | 'json' | 'xml'>('xlsx');
+  let format = $state<'xlsx' | 'csv' | 'tsv' | 'json' | 'xml' | 'ods'>('xlsx');
   let mode = $state<'view' | 'all'>('view');
   let sheetScope = $state<'workbook' | 'active' | 'selected'>('active');
   let selectedIds = $state<Set<string>>(new Set());
@@ -169,7 +169,9 @@
           ? '.json'
           : format === 'xml'
             ? '.xml'
-            : '.csv',
+            : format === 'ods'
+              ? '.ods'
+              : '.csv',
   );
   const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
   const selectedSheets = $derived(
@@ -180,7 +182,7 @@
         : sheets.filter((s) => selectedIds.has(s.id)),
   );
   const size = $derived(
-    format !== 'xlsx' && format !== 'json' && format !== 'xml'
+    format !== 'xlsx' && format !== 'json' && format !== 'xml' && format !== 'ods'
       ? 'normal'
       : templateResolution
         ? exportSizeForSheets(
@@ -292,6 +294,11 @@
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">XML (.xml)</span><span class="block text-xs text-muted">{t('export.xmlSub')}</span></span>
             </label>
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'ods' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+              <input type="radio" bind:group={format} value="ods" class="accent-accent" />
+              <FileSpreadsheet size={17} class="text-muted" />
+              <span class="min-w-0"><span class="block font-medium text-fg">ODS (.ods)</span><span class="block text-xs text-muted">{t('export.odsSub')}</span></span>
+            </label>
           </div>
         </fieldset>
 
@@ -382,7 +389,7 @@
         </fieldset>
 
         <!-- Worksheets (XLSX multi-sheet) -->
-        {#if format === 'xlsx' && sheets.length > 1 && !selectedTemplate}
+        {#if (format === 'xlsx' || format === 'ods') && sheets.length > 1 && !selectedTemplate}
           <fieldset>
             <legend class="mb-2 font-medium text-fg">{t('export.sheetsQuestion')}</legend>
             <div class="space-y-1.5">

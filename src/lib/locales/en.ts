@@ -34,7 +34,7 @@ export const en = {
   'home.dropActive': 'Drop the file to open it',
   'home.or': 'or',
   'home.chooseFile': 'Choose a file',
-  'home.supportedFormats': 'Supports CSV, TSV, JSON and XML files, and Excel (.xlsx) workbooks',
+  'home.supportedFormats': 'Supports CSV, TSV, JSON, XML and ODS files, and Excel (.xlsx) workbooks',
   'home.dropAria': 'Upload a CSV file',
   'home.trySample': 'Try the sample data',
   'home.combineFiles': 'Combine CSV files',
@@ -66,7 +66,7 @@ export const en = {
     'This file is large, so it will not be kept in “Recently opened” after you close it. Export it to keep a copy.',
   'app.toastOldXls':
     'That is the old .xls Excel format, which SheetSlicer cannot open. In Excel, choose “Save as” → Excel Workbook (.xlsx), then try again.',
-  'app.toastNotCsvXlsx': '“{name}” is not a CSV, TSV, JSON, XML or Excel file. Please choose a .csv, .tsv, .json, .xml or .xlsx file.',
+  'app.toastNotCsvXlsx': '“{name}” is not a CSV, TSV, JSON, XML, ODS or Excel file. Please choose a .csv, .tsv, .json, .xml, .ods or .xlsx file.',
   'app.toastTooBig':
     'That file is larger than 100 MB. SheetSlicer is built for everyday spreadsheets — try splitting the file first.',
   'app.toastUnreadable': 'This file could not be read. It may be corrupted or in an unsupported encoding.',
@@ -572,6 +572,7 @@ export const en = {
   'jsonpreview.reading': 'Reading JSON…',
   'jsonpreview.emptyDataset': 'This JSON contains no records to import.',
   'export.xmlSub': 'Structured data as XML',
+  'export.odsSub': 'OpenDocument spreadsheet',
   'export.xmlRoot': 'Root element',
   'export.xmlRecord': 'Record element',
   'export.xmlPretty': 'Pretty-print (indented)',

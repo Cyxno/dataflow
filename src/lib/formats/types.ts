@@ -30,7 +30,7 @@
  *    static because their engines are already in the main bundle.
  */
 import type { ExcelExportOptions, XlsxProgress } from '../excel.js';
-import type { ColumnSourceKind, FormatId, SheetSourceMetadata } from '../types.js';
+import type { ColumnSourceKind, DataType, FormatId, SheetSourceMetadata } from '../types.js';
 import type { Column } from '../types.js';
 
 export type { FormatId, SheetSourceMetadata };
@@ -138,6 +138,13 @@ export interface ImportSheetResult {
    * `Column.sourcePath`/`sourceKind` when the Dataset is built.
    */
   columnSources?: { path: string; kind: ColumnSourceKind }[];
+  /**
+   * Per-column source type hints aligned with `labels` (0.5.0 Fase 5,
+   * ODS): when a column's source cells were uniformly typed, the hint
+   * wins over text heuristics — a string cell "00123" must stay text.
+   * `undefined` per column = auto-detect as before.
+   */
+  columnTypes?: (DataType | undefined)[];
   /** Import provenance (0.5.0 §5.3); absent = safe defaults at export. */
   source?: SheetSourceMetadata;
   /** Spreadsheet diagnostics, mirroring the existing XLSX counters. */

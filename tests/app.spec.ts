@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import fs from 'node:fs';
 import ExcelJS from 'exceljs';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 const fixture = path.join(process.cwd(), 'tests/fixtures/people.csv');
 
@@ -155,6 +156,54 @@ test('XML upload → record preview → editor → XML export round-trip (0.5.0 
   expect(text).toContain('<customer id="1">');
   expect(text).toContain('<name>Alice</name>');
   expect(text).toContain('<city>Rotterdam</city>');
+});
+
+test('ODS upload → sheet preview → editor → ODS export (0.5.0 Fase 5)', async ({ page }) => {
+  const NS =
+    'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" ' +
+    'xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" ' +
+    'xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" office:version="1.2"';
+  const cell = (t: string) =>
+    `<table:table-cell office:value-type="string"><text:p>${t}</text:p></table:table-cell>`;
+  const content =
+    `<?xml version="1.0" encoding="UTF-8"?><office:document-content ${NS}>` +
+    `<office:body><office:spreadsheet><table:table table:name="People">` +
+    `<table:table-row>${cell('name')}${cell('city')}</table:table-row>` +
+    `<table:table-row>${cell('Alice')}${cell('Amsterdam')}</table:table-row>` +
+    `</table:table></office:spreadsheet></office:body></office:document-content>`;
+  const bytes = zipSync({
+    mimetype: [strToU8('application/vnd.oasis.opendocument.spreadsheet'), { level: 0 }],
+    'META-INF/manifest.xml': strToU8(
+      '<?xml version="1.0"?><manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.2">' +
+        '<manifest:file-entry manifest:full-path="/" manifest:version="1.2" manifest:media-type="application/vnd.oasis.opendocument.spreadsheet"/>' +
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/></manifest:manifest>',
+    ),
+    'content.xml': strToU8(content),
+  });
+  const file = path.join(process.cwd(), 'tests/fixtures/people.ods');
+  fs.writeFileSync(file, bytes);
+
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await expect(page.getByTestId('ods-read-selected')).toBeVisible();
+  await page.getByTestId('ods-read-selected').click();
+  await expect(page.getByTestId('open-workbook-ods')).toBeVisible();
+  await page.getByTestId('open-workbook-ods').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Amsterdam', { exact: true }).first()).toBeVisible();
+
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'ODS (.ods)' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.ods$/);
+  const out = unzipSync(new Uint8Array(fs.readFileSync(await download.path())));
+  expect(Object.keys(out)[0]).toBe('mimetype');
+  const contentXml = new TextDecoder().decode(out['content.xml']);
+  expect(contentXml).toContain('table:name="People"');
+  expect(contentXml).toContain('<text:p>Alice</text:p>');
 });
 
 test('search narrows rows and clearing restores them', async ({ page }) => {

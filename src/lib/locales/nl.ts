@@ -27,7 +27,7 @@ export const nl: TranslationDict = {
   'home.dropActive': 'Laat het bestand los om te openen',
   'home.or': 'of',
   'home.chooseFile': 'Bestand kiezen',
-  'home.supportedFormats': 'Ondersteunt CSV-, TSV-, JSON- en XML-bestanden en Excel (.xlsx)-werkboeken',
+  'home.supportedFormats': 'Ondersteunt CSV-, TSV-, JSON-, XML- en ODS-bestanden en Excel (.xlsx)-werkboeken',
   'home.dropAria': 'Een CSV-bestand uploaden',
   'home.trySample': 'Probeer de voorbeelddata',
   'home.combineFiles': 'CSV-bestanden combineren',
@@ -57,7 +57,7 @@ export const nl: TranslationDict = {
     'Dit bestand is groot en wordt daarom niet bewaard in “Onlangs geopend” nadat je het sluit. Exporteer het om een kopie te bewaren.',
   'app.toastOldXls':
     'Dat is het oude .xls Excel-formaat, dat SheetSlicer niet kan openen. Kies in Excel “Opslaan als” → Excel-werkmap (.xlsx) en probeer het opnieuw.',
-  'app.toastNotCsvXlsx': '“{name}” is geen CSV-, TSV-, JSON-, XML- of Excel-bestand. Kies een .csv-, .tsv-, .json-, .xml- of .xlsx-bestand.',
+  'app.toastNotCsvXlsx': '“{name}” is geen CSV-, TSV-, JSON-, XML-, ODS- of Excel-bestand. Kies een .csv-, .tsv-, .json-, .xml-, .ods- of .xlsx-bestand.',
   'app.toastTooBig':
     'Dat bestand is groter dan 100 MB. SheetSlicer is gemaakt voor alledaagse spreadsheets — splits het bestand eerst.',
   'app.toastUnreadable': 'Dit bestand kon niet worden gelezen. Het kan beschadigd zijn of een niet-ondersteunde codering hebben.',
@@ -551,6 +551,7 @@ export const nl: TranslationDict = {
   'jsonpreview.reading': 'JSON lezen…',
   'jsonpreview.emptyDataset': 'Dit JSON-bestand bevat geen records om te importeren.',
   'export.xmlSub': 'Gestructureerde data als XML',
+  'export.odsSub': 'OpenDocument-spreadsheet',
   'export.xmlRoot': 'Root-element',
   'export.xmlRecord': 'Record-element',
   'export.xmlPretty': 'Netjes opgemaakt (met inspringing)',
