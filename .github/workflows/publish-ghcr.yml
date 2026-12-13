@@ -95,6 +95,27 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      - name: Refuse to overwrite an existing image tag (unless explicitly allowed)
+        run: |
+          set -euo pipefail
+          TARGET="$IMAGE_NAME:$IMAGE_TAG"
+          # NOTE: check-then-push has an inherent TOCTOU window — two
+          # concurrent dispatches could both pass this check. Mitigations:
+          # only repo writers can dispatch; overwriting requires a pinned
+          # source_sha and is logged with the existing digest; and package
+          # owners can additionally set an immutable-tag rule in the GHCR
+          # package settings. Default posture is fail-closed.
+          if docker manifest inspect "$TARGET" >/dev/null 2>&1; then
+            EXISTING=$(docker manifest inspect --verbose "$TARGET" 2>/dev/null | grep -m1 -oE '"digest":\s*"sha256:[a-f0-9]{64}"' | sed 's/.*\(sha256:[a-f0-9]*\)".*/\1/' || true)
+            if [ "$OVERWRITE_TAG" != "true" ]; then
+              echo "::error::Image tag already exists: $TARGET (${EXISTING:-digest unknown}). Refusing to overwrite; set overwrite_tag=true only for a deliberate SHA-pinned re-publication."
+              exit 1
+            fi
+            echo "::warning::Overwriting existing image tag $TARGET (${EXISTING:-digest unknown}) - deliberate overwrite_tag=true with pinned source_sha $SOURCE_SHA"
+          else
+            echo "No existing image at $TARGET; safe to push."
+          fi
+
       - name: Build and push image
         run: |
           set -euo pipefail
