@@ -425,6 +425,56 @@ describe('executeApiImport — cancellation & timeout', () => {
     await assertion;
   });
 
+  it('trickling body hits the timeout instead of hanging (M1 regression)', async () => {
+    vi.useFakeTimers();
+    let pulls = 0;
+    const trickleBody = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulls++;
+        if (pulls === 1) {
+          controller.enqueue(enc.encode('{"partial":'));
+          return Promise.resolve();
+        }
+        // Never enqueues again and never closes: a headers-then-trickle server.
+        return new Promise<void>(() => undefined);
+      },
+    });
+    const { fetchImpl } = fakeFetch(() => ({
+      status: 200,
+      url: 'https://api.test/x',
+      headers: { get: () => null },
+      body: trickleBody,
+      arrayBuffer: async () => new ArrayBuffer(0),
+    }));
+    const promise = executeApiImport(
+      { url: 'https://api.test/x', limits: { timeoutMs: 5000 } },
+      undefined,
+      { fetchImpl },
+    );
+    const assertion = expectKind(promise, 'timeout');
+    await vi.advanceTimersByTimeAsync(5000);
+    await assertion;
+    expect(pulls).toBeGreaterThan(0);
+  });
+
+  it('first-record loop detection aborts repeated pages', async () => {
+    const { fetchImpl, calls } = fakeFetch(() =>
+      fakeResponse({ bodyText: JSON.stringify([{ id: 1 }]), url: 'https://api.test/x' }),
+    );
+    await expectKind(
+      executeApiImport(
+        {
+          url: 'https://api.test/x',
+          pagination: { kind: 'page', pageParam: 'page', pageSize: 1 },
+        },
+        undefined,
+        { fetchImpl },
+      ),
+      'pagination-loop',
+    );
+    expect(calls).toHaveLength(3);
+  });
+
   it('timeout aborts a hanging request with kind timeout', async () => {
     vi.useFakeTimers();
     const hanging = (_url: string, init: { signal: AbortSignal }) =>

@@ -259,12 +259,41 @@ export function loadApiConnections(): ApiConnection[] {
   }
 }
 
-function persist(connections: ApiConnection[]): void {
+/**
+ * Persist-path projection (ADR-0004 enforcement at the chokepoint):
+ * every connection is re-validated before it can reach storage —
+ * secret header values are stripped, secret-shaped query params and
+ * any other invalid shape drop the entry entirely. Callers cannot
+ * persist secrets by constructing objects directly.
+ */
+function sanitizeForPersist(c: ApiConnection): ApiConnection | null {
+  const validated = validateApiConnection({
+    name: c.name,
+    url: c.url,
+    method: c.method,
+    query: c.query,
+    headers: c.headers,
+    auth: c.auth,
+    ...(c.pagination !== undefined ? { pagination: c.pagination } : {}),
+    ...(c.recordsPath ? { recordsPath: c.recordsPath } : {}),
+    ...(c.limits ? { limits: c.limits } : {}),
+    ...(c.expectedOrigin ? { expectedOrigin: c.expectedOrigin } : {}),
+  });
+  if (!validated.ok) return null;
+  return { ...validated.value, id: c.id, version: 1, createdAt: c.createdAt, updatedAt: c.updatedAt };
+}
+
+function persist(connections: ApiConnection[]): ApiConnection[] {
+  const clean = connections
+    .map(sanitizeForPersist)
+    .filter((c): c is ApiConnection => c !== null)
+    .slice(0, MAX_CONNECTIONS);
   try {
-    localStorage.setItem(KEY, JSON.stringify(connections.slice(0, MAX_CONNECTIONS)));
+    localStorage.setItem(KEY, JSON.stringify(clean));
   } catch {
     /* storage full/unavailable — connections are a convenience, not critical */
   }
+  return clean;
 }
 
 export function createApiConnection(input: ApiConnectionInput): ApiConnection {
@@ -273,21 +302,15 @@ export function createApiConnection(input: ApiConnectionInput): ApiConnection {
 }
 
 export function addApiConnection(list: ApiConnection[], connection: ApiConnection): ApiConnection[] {
-  const next = [connection, ...list].slice(0, MAX_CONNECTIONS);
-  persist(next);
-  return next;
+  return persist([connection, ...list]);
 }
 
 export function removeApiConnection(list: ApiConnection[], id: string): ApiConnection[] {
-  const next = list.filter((c) => c.id !== id);
-  persist(next);
-  return next;
+  return persist(list.filter((c) => c.id !== id));
 }
 
 export function renameApiConnection(list: ApiConnection[], id: string, name: string): ApiConnection[] {
-  const next = list.map((c) => (c.id === id ? { ...c, name, updatedAt: Date.now() } : c));
-  persist(next);
-  return next;
+  return persist(list.map((c) => (c.id === id ? { ...c, name, updatedAt: Date.now() } : c)));
 }
 
 /* ------------------------------------------------------------------ */

@@ -201,7 +201,11 @@ export function assembleHeaders(
       assertNoControlChars(spec.username, 'Basic username');
       assertNoControlChars(spec.password, 'Basic password');
       if (spec.username === '') throw new ApiFetchError('invalid-config', 'Basic username is empty.');
-      const encoded = btoa(`${spec.username}:${spec.password}`);
+      // UTF-8-safe base64 (btoa alone throws on non-Latin1 input).
+      const bytes = new TextEncoder().encode(`${spec.username}:${spec.password}`);
+      let binary = '';
+      for (const b of bytes) binary += String.fromCharCode(b);
+      const encoded = btoa(binary);
       push('Authorization', `Basic ${encoded}`, false);
       if (spec.password !== '') secrets.push(spec.password);
       secrets.push(encoded);
@@ -434,7 +438,12 @@ export function buildRequest(
     }
   }
   const finalUrl = spec.kind === 'next-link' && state.nextUrl ? state.nextUrl : url.toString();
-  const finalOrigin = new URL(finalUrl).origin;
+  let finalOrigin: string;
+  try {
+    finalOrigin = new URL(finalUrl).origin;
+  } catch {
+    throw new ApiFetchError('invalid-pagination', 'The API returned an invalid next-page URL.');
+  }
 
   const method = config.method ?? 'GET';
   const planned: PlannedRequest = {

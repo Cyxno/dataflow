@@ -115,6 +115,16 @@ describe('assembleHeaders (ADR-0004)', () => {
     expect(secrets).toContain(encoded);
   });
 
+  it('basic encodes UTF-8 credentials without throwing', () => {
+    const { headers } = assembleHeaders(
+      { kind: 'basic', username: 'usér', password: 'päss🔑' },
+      undefined,
+    );
+    const encoded = (headers[0]?.[1] ?? '').replace('Basic ', '');
+    const decoded = new TextDecoder().decode(Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0)));
+    expect(decoded).toBe('usér:päss🔑');
+  });
+
   it('custom secret headers register secrets; literal do not', () => {
     const { secrets } = assembleHeaders(
       {

@@ -165,6 +165,27 @@ describe('connection storage round-trip (secrets never persisted)', () => {
   });
 });
 
+describe('persist-path secret projection (review M2)', () => {
+  it('addApiConnection strips secret header values even when smuggled in the object', () => {
+    const smuggled = createApiConnection({
+      ...baseInput,
+      headers: [{ name: 'X-Sig', kind: 'secret', value: 'sentinel-secret' }],
+    } as never);
+    const list = addApiConnection([], smuggled);
+    expect(list).toHaveLength(1);
+    expect(list[0]?.headers).toEqual([{ name: 'X-Sig', kind: 'secret' }]);
+    expect(store.get('sheetslicer-api-connections-v1') ?? '').not.toContain('sentinel-secret');
+    expect(loadApiConnections()[0]?.headers).toEqual([{ name: 'X-Sig', kind: 'secret' }]);
+  });
+
+  it('addApiConnection refuses entries with secret-shaped query params', () => {
+    const bad = createApiConnection({ ...baseInput, query: { api_key: 'sentinel-2' } });
+    const list = addApiConnection([], bad);
+    expect(list).toEqual([]);
+    expect(store.get('sheetslicer-api-connections-v1') ?? '').not.toContain('sentinel-2');
+  });
+});
+
 describe('toExecutorConfig', () => {
   it('merges session secrets into bearer/api-key/basic/custom shapes', () => {
     const bearer = createApiConnection({ ...baseInput, auth: { kind: 'bearer' } });

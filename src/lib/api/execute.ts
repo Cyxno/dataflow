@@ -13,6 +13,7 @@ import {
   buildRequest,
   classifyHttpError,
   countPageRecords,
+  extractRecords,
   initialPageState,
   nextPage,
   redactSecrets,
@@ -101,7 +102,7 @@ const DEFAULT_SLEEP = (ms: number, signal: AbortSignal): Promise<void> =>
  */
 export async function readBodyWithCap(
   res: ApiFetchResponseLike,
-  opts: { maxResponseBytes: number; maxTotalRemaining: number; signal?: AbortSignal },
+  opts: { maxResponseBytes: number; maxTotalRemaining: number; signal?: AbortSignal | undefined },
 ): Promise<{ bytes: Uint8Array; byteLength: number }> {
   const checkLength = (n: number) => {
     if (n > opts.maxResponseBytes) {
@@ -123,6 +124,13 @@ export async function readBodyWithCap(
     const reader = body.getReader();
     const chunks: Uint8Array[] = [];
     let total = 0;
+    // Wire the caller's signal straight into the reader: a pending
+    // read() must settle promptly on abort (timeout or UI cancel),
+    // otherwise a headers-then-trickle server hangs the import.
+    const onSignalAbort = () => {
+      reader.cancel().catch(() => undefined);
+    };
+    opts.signal?.addEventListener('abort', onSignalAbort, { once: true });
     try {
       for (;;) {
         if (opts.signal?.aborted) {
@@ -156,7 +164,13 @@ export async function readBodyWithCap(
       }
       throw new ApiFetchError('body-read-error', 'The API response could not be read completely.');
     } finally {
+      opts.signal?.removeEventListener('abort', onSignalAbort);
       reader.releaseLock?.();
+    }
+    // A cancel-driven reader.cancel() resolves read() as done — that is
+    // an abort, not a complete body.
+    if (opts.signal?.aborted) {
+      throw new ApiFetchError('cancelled', 'The request was cancelled.');
     }
     const bytes = new Uint8Array(total);
     let offset = 0;
@@ -217,139 +231,138 @@ async function executeSingleRequest(
     const onExternalAbort = () => controller.abort();
     hooks?.signal?.addEventListener('abort', onExternalAbort, { once: true });
 
-    let res: ApiFetchResponseLike;
+    // One controller + timer per attempt covers fetch AND body read:
+    // a headers-then-trickle server must hit the same timeout/cancel
+    // as a hanging fetch. The finally cleanup also runs on retry
+    // `continue`, so timers/listeners never leak across attempts.
     try {
-      res = await deps.fetchImpl(planned.url, {
-        method: planned.method,
-        headers: new Headers(planned.headers.map(([k, v]) => [k, v] as [string, string])),
-        ...(planned.body !== undefined ? { body: planned.body } : {}),
-        signal: controller.signal,
-        credentials: 'omit',
-      });
-    } catch (e) {
-      if (e instanceof ApiFetchError) throw e;
-      if (hooks?.signal?.aborted) {
-        throw new ApiFetchError('cancelled', 'The request was cancelled.');
+      let res: ApiFetchResponseLike;
+      try {
+        res = await deps.fetchImpl(planned.url, {
+          method: planned.method,
+          headers: new Headers(planned.headers.map(([k, v]) => [k, v] as [string, string])),
+          ...(planned.body !== undefined ? { body: planned.body } : {}),
+          signal: controller.signal,
+          credentials: 'omit',
+        });
+      } catch (e) {
+        if (e instanceof ApiFetchError) throw e;
+        if (hooks?.signal?.aborted) {
+          throw new ApiFetchError('cancelled', 'The request was cancelled.');
+        }
+        if (timedOut) {
+          throw new ApiFetchError('timeout', 'The API did not respond within the time limit.');
+        }
+        // TypeError from fetch (CORS, DNS, mixed content, CSP) lands here:
+        // the browser deliberately hides the reason — say exactly that.
+        throw new ApiFetchError(
+          'network',
+          'The request could not be completed. The API may be unreachable, may refuse browser connections (CORS), or may be blocked by this site\'s security policy.',
+        );
       }
-      if (timedOut) {
-        throw new ApiFetchError('timeout', 'The API did not respond within the time limit.');
+
+      // Redirect origin check — on headers, before any body read.
+      const finalUrl = res.url && res.url !== '' ? res.url : planned.url;
+      let finalOrigin = '';
+      try {
+        finalOrigin = new URL(finalUrl).origin;
+      } catch {
+        finalOrigin = '';
       }
-      // TypeError from fetch (CORS, DNS, mixed content, CSP) lands here:
-      // the browser deliberately hides the reason — say exactly that.
-      throw new ApiFetchError(
-        'network',
-        'The request could not be completed. The API may be unreachable, may refuse browser connections (CORS), or may be blocked by this site\'s security policy.',
-      );
+      if (finalOrigin !== args.expectedOrigin) {
+        await res.body?.cancel?.().catch(() => undefined);
+        throw new ApiFetchError(
+          'origin-changed',
+          'The API redirected to a different origin than the one confirmed. Refusing to follow.',
+        );
+      }
+
+      if (res.status < 200 || res.status >= 300) {
+        const classified = classifyHttpError(res.status, res.headers, deps.nowImpl());
+        if (classified.kind === 'rate-limited' && attempt < limits.maxRetries) {
+          const waitMs = Math.min(
+            classified.retryAfterMs ?? 1000 * 2 ** attempt,
+            limits.retryCapMs,
+          );
+          await res.body?.cancel?.().catch(() => undefined);
+          try {
+            await deps.sleepImpl(waitMs, hooks?.signal ?? new AbortController().signal);
+          } catch (e) {
+            if (e instanceof ApiFetchError) throw e;
+            throw new ApiFetchError('cancelled', 'The request was cancelled.');
+          }
+          continue;
+        }
+        const excerpt = await readErrorExcerpt(res, planned.secrets, controller.signal).catch(
+          () => undefined,
+        );
+        if (classified.kind === 'rate-limited') {
+          throw new ApiFetchError(
+            'rate-limited',
+            `The API rate-limited the request (HTTP ${res.status}) and retries were exhausted.`,
+            { status: res.status, retryAfterMs: classified.retryAfterMs ?? undefined, excerpt },
+          );
+        }
+        throw new ApiFetchError(
+          'http-status',
+          `The API responded with HTTP ${res.status}.`,
+          { status: res.status, excerpt },
+        );
+      }
+
+      // Success: stream-read under caps, guarded by the SAME attempt
+      // controller/timer (aborting it cancels the reader mid-body).
+      let read: { bytes: Uint8Array; byteLength: number };
+      try {
+        read = await readBodyWithCap(res, {
+          maxResponseBytes: limits.maxResponseBytes,
+          maxTotalRemaining: args.maxTotalRemaining,
+          signal: controller.signal,
+        });
+      } catch (e) {
+        await res.body?.cancel?.().catch(() => undefined);
+        if (e instanceof ApiFetchError && e.kind === 'cancelled') {
+          if (timedOut) {
+            throw new ApiFetchError('timeout', 'The API did not respond within the time limit.');
+          }
+          throw e;
+        }
+        throw e;
+      }
+
+      let body: unknown;
+      try {
+        body = JSON.parse(new TextDecoder().decode(read.bytes)) as unknown;
+      } catch {
+        throw new ApiFetchError('invalid-json', 'The API response was not valid JSON.');
+      }
+      return {
+        body,
+        finalUrl,
+        linkHeader: res.headers.get('link'),
+        bytesRead: read.byteLength,
+      };
     } finally {
       clearTimeout(timer);
       hooks?.signal?.removeEventListener('abort', onExternalAbort);
     }
-
-    // Redirect origin check — on headers, before any body read.
-    const finalUrl = res.url && res.url !== '' ? res.url : planned.url;
-    let finalOrigin = '';
-    try {
-      finalOrigin = new URL(finalUrl).origin;
-    } catch {
-      finalOrigin = '';
-    }
-    if (finalOrigin !== args.expectedOrigin) {
-      await res.body?.cancel?.().catch(() => undefined);
-      throw new ApiFetchError(
-        'origin-changed',
-        'The API redirected to a different origin than the one confirmed. Refusing to follow.',
-      );
-    }
-
-    if (res.status < 200 || res.status >= 300) {
-      const classified = classifyHttpError(res.status, res.headers, deps.nowImpl());
-      if (classified.kind === 'rate-limited' && attempt < limits.maxRetries) {
-        const waitMs = Math.min(
-          classified.retryAfterMs ?? 1000 * 2 ** attempt,
-          limits.retryCapMs,
-        );
-        // Drain/cancel the error body before retrying (bounded).
-        await res.body?.cancel?.().catch(() => undefined);
-        try {
-          await deps.sleepImpl(waitMs, hooks?.signal ?? new AbortController().signal);
-        } catch (e) {
-          if (e instanceof ApiFetchError) throw e;
-          throw new ApiFetchError('cancelled', 'The request was cancelled.');
-        }
-        continue;
-      }
-      const excerpt = await readErrorExcerpt(res, planned.secrets).catch(() => undefined);
-      if (classified.kind === 'rate-limited') {
-        throw new ApiFetchError(
-          'rate-limited',
-          `The API rate-limited the request (HTTP ${res.status}) and retries were exhausted.`,
-          { status: res.status, retryAfterMs: classified.retryAfterMs ?? undefined, excerpt },
-        );
-      }
-      throw new ApiFetchError(
-        'http-status',
-        `The API responded with HTTP ${res.status}.`,
-        { status: res.status, excerpt },
-      );
-    }
-
-    // Success: stream-read under caps. Timeout during read also aborts
-    // via the same controller (still armed until body completes).
-    let read: { bytes: Uint8Array; byteLength: number };
-    const readController = new AbortController();
-    let readTimedOut = false;
-    const readTimer = setTimeout(() => {
-      readTimedOut = true;
-      readController.abort();
-    }, limits.timeoutMs);
-    const onExt = () => readController.abort();
-    hooks?.signal?.addEventListener('abort', onExt, { once: true });
-    try {
-      read = await readBodyWithCap(res, {
-        maxResponseBytes: limits.maxResponseBytes,
-        maxTotalRemaining: args.maxTotalRemaining,
-        signal: readController.signal,
-      });
-    } catch (e) {
-      await res.body?.cancel?.().catch(() => undefined);
-      if (e instanceof ApiFetchError && e.kind === 'cancelled') {
-        if (readTimedOut) {
-          throw new ApiFetchError('timeout', 'The API did not respond within the time limit.');
-        }
-        throw e;
-      }
-      throw e;
-    } finally {
-      clearTimeout(readTimer);
-      hooks?.signal?.removeEventListener('abort', onExt);
-    }
-
-    let body: unknown;
-    try {
-      body = JSON.parse(new TextDecoder().decode(read.bytes)) as unknown;
-    } catch {
-      throw new ApiFetchError('invalid-json', 'The API response was not valid JSON.');
-    }
-    return {
-      body,
-      finalUrl,
-      linkHeader: res.headers.get('link'),
-      bytesRead: read.byteLength,
-    };
   }
 }
 
 async function readErrorExcerpt(
   res: ApiFetchResponseLike,
   secrets: readonly string[],
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   try {
     const { bytes } = await readBodyWithCap(res, {
       maxResponseBytes: 8192,
       maxTotalRemaining: 8192,
+      signal,
     });
-    const text = new TextDecoder().decode(bytes).slice(0, 500);
-    return redactSecrets(text, secrets);
+    // Redact BEFORE slicing: slicing first could leave a partial
+    // secret fragment that no longer matches the redaction needle.
+    return redactSecrets(new TextDecoder().decode(bytes), secrets).slice(0, 500);
   } catch {
     return undefined;
   }
@@ -393,6 +406,7 @@ export async function executeApiImport(
   const secrets = firstPlanned.secrets;
 
   const pages: ApiFetchPage[] = [];
+  const firstRecordCounts = new Map<string, number>();
   let totalBytes = 0;
   let totalRecords = 0;
   let state: PageState = initialPageState(spec);
@@ -432,6 +446,22 @@ export async function executeApiImport(
         'too-many-records',
         `The import exceeded the maximum of ${limits.maxRecords} records.`,
       );
+    }
+    // First-record loop guard (ADR-0007): a misbehaving endpoint that
+    // ignores page parameters returns the same first record forever.
+    const firstRecords = extractRecords(outcome.body, recordsPath);
+    if (firstRecords && firstRecords.length > 0) {
+      const sig = JSON.stringify(firstRecords[0]);
+      if (sig !== undefined) {
+        const n = (firstRecordCounts.get(sig) ?? 0) + 1;
+        firstRecordCounts.set(sig, n);
+        if (n >= 3) {
+          throw new ApiFetchError(
+            'pagination-loop',
+            'Pagination kept returning the same first record. Aborting the import.',
+          );
+        }
+      }
     }
     pages.push({ url: outcome.finalUrl, body: outcome.body, recordsCount });
     hooks?.onProgress?.({
