@@ -29,7 +29,7 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # current repository name and updates at repository-rename time.
 LABEL org.opencontainers.image.title="DataFlow" \
       org.opencontainers.image.description="Privacy-first client-side data workspace" \
-      org.opencontainers.image.version="0.5.2" \
+      org.opencontainers.image.version="0.6.0" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.source="https://github.com/Cyxno/dataflow"
 
