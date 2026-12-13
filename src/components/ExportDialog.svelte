@@ -16,11 +16,13 @@
   import type { Column } from '../lib/types';
 
   export interface ExportConfig {
-    format: 'xlsx' | 'csv';
+    format: 'xlsx' | 'csv' | 'tsv';
     mode: 'view' | 'all';
     fileName: string;
     excel: ExcelExportOptions;
     csvDelimiter: string;
+    /** Delimited formats only (0.5.0 Fase 2): write the header row. Default true. */
+    includeHeader: boolean;
     /** Which worksheets to include (XLSX only; CSV always exports the active sheet). */
     sheetScope: 'workbook' | 'active' | 'selected';
     selectedSheetIds: string[];
@@ -74,13 +76,14 @@
     onManageTemplates,
   }: Props = $props();
 
-  let format = $state<'xlsx' | 'csv'>('xlsx');
+  let format = $state<'xlsx' | 'csv' | 'tsv'>('xlsx');
   let mode = $state<'view' | 'all'>('view');
   let sheetScope = $state<'workbook' | 'active' | 'selected'>('active');
   let selectedIds = $state<Set<string>>(new Set());
   let baseName = $state(defaultName.replace(/\.[^.]+$/, ''));
   let excel = $state<ExcelExportOptions>({ ...DEFAULT_EXCEL_OPTIONS });
   let csvDelimiter = $state(',');
+  let includeHeader = $state(true);
 
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
@@ -132,7 +135,7 @@
     wasOpen = open;
   });
 
-  const ext = $derived(format === 'xlsx' ? '.xlsx' : '.csv');
+  const ext = $derived(format === 'xlsx' ? '.xlsx' : format === 'tsv' ? '.tsv' : '.csv');
   const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
   const selectedSheets = $derived(
     sheetScope === 'workbook'
@@ -191,6 +194,7 @@
       fileName: `${baseName.trim() || 'sheetslicer-export'}${ext}`,
       excel: { ...excel },
       csvDelimiter,
+      includeHeader,
       sheetScope,
       selectedSheetIds: [...selectedIds],
       templateId: format === 'xlsx' ? selectedTemplateId : null,
@@ -218,16 +222,21 @@
         <!-- Format -->
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('export.format')}</legend>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="grid grid-cols-3 gap-2">
             <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xlsx' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="xlsx" class="accent-accent" />
               <FileSpreadsheet size={17} class="text-accent" />
-              <span><span class="block font-medium text-fg">Excel (.xlsx)</span><span class="block text-xs text-muted">{t('export.xlsxSub')}</span></span>
+              <span class="min-w-0"><span class="block font-medium text-fg">Excel (.xlsx)</span><span class="block text-xs text-muted">{t('export.xlsxSub')}</span></span>
             </label>
             <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'csv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="csv" class="accent-accent" />
               <FileText size={17} class="text-muted" />
-              <span><span class="block font-medium text-fg">CSV (.csv)</span><span class="block text-xs text-muted">{t('export.csvSub')}</span></span>
+              <span class="min-w-0"><span class="block font-medium text-fg">CSV (.csv)</span><span class="block text-xs text-muted">{t('export.csvSub')}</span></span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'tsv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+              <input type="radio" bind:group={format} value="tsv" class="accent-accent" />
+              <FileText size={17} class="text-muted" />
+              <span class="min-w-0"><span class="block font-medium text-fg">TSV (.tsv)</span><span class="block text-xs text-muted">{t('export.tsvSub')}</span></span>
             </label>
           </div>
         </fieldset>
@@ -358,7 +367,7 @@
               {t('export.scopeNote')}
             </p>
           </fieldset>
-        {:else if format === 'csv' && sheets.length > 1}
+        {:else if format !== 'xlsx' && sheets.length > 1}
           <p class="text-xs text-muted">{t('export.csvActiveOnly')}</p>
         {/if}
 
@@ -423,15 +432,29 @@
               <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoWidths} class="h-4 w-4 accent-accent" /> {t('export.fitWidths')}</label>
             </div>
           </div>
+        {:else if format === 'tsv'}
+          <div class="space-y-2">
+            <p class="text-sm text-muted">{t('export.tsvDelimiterFixed')}</p>
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="checkbox" bind:checked={includeHeader} class="h-4 w-4 accent-accent" data-testid="export-include-header" />
+              {t('export.includeHeader')}
+            </label>
+          </div>
         {:else}
-          <label class="block">
-            <span class="mb-1 block font-medium text-fg">{t('export.separator')}</span>
-            <select bind:value={csvDelimiter} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg">
-              <option value=",">Comma ( , )</option>
-              <option value=";">Semicolon ( ; )</option>
-              <option value="\t">Tab</option>
-            </select>
-          </label>
+          <div class="space-y-2">
+            <label class="block">
+              <span class="mb-1 block font-medium text-fg">{t('export.separator')}</span>
+              <select bind:value={csvDelimiter} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg">
+                <option value=",">Comma ( , )</option>
+                <option value=";">Semicolon ( ; )</option>
+                <option value={'\t'}>Tab</option>
+              </select>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="checkbox" bind:checked={includeHeader} class="h-4 w-4 accent-accent" data-testid="export-include-header" />
+              {t('export.includeHeader')}
+            </label>
+          </div>
         {/if}
       </div>
 

@@ -375,7 +375,7 @@
         <input
           bind:this={moreInput}
           type="file"
-          accept=".csv,.txt,text/csv,text/plain"
+          accept=".csv,.txt,.tsv,.tab,text/csv,text/tab-separated-values,text/plain"
           multiple
           class="hidden"
           onchange={(e) => {

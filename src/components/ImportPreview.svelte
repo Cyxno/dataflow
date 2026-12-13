@@ -24,13 +24,15 @@
     fileName: string;
     text: string;
     bytes?: ArrayBuffer;
+    /** Delimited format of the dropped file (0.5.0 Fase 2); TSV fixes the starting delimiter to Tab. */
+    format?: 'csv' | 'tsv';
     onOpen: (payload: { labels: string[]; dataRows: string[][] }) => void;
     onBack: () => void;
   }
-  let { fileName, text, bytes, onOpen, onBack }: Props = $props();
+  let { fileName, text, bytes, format = 'csv', onOpen, onBack }: Props = $props();
 
   const initial = parseCsvText(text, { locale: getLocale() });
-  let delimiterChoice = $state(initial.delimiter);
+  let delimiterChoice = $state(format === 'tsv' ? '\t' : initial.delimiter);
   let customChar = $state('');
   let hasHeader = $state(guessHasHeader(initial.rows));
 
@@ -59,6 +61,7 @@
   const split = $derived(splitHeader(parsed.rows, hasHeader));
   const labels = $derived(split.labels);
   const effectiveSettings: ImportProfileSettings = $derived({
+    format,
     delimiter: effectiveDelimiter,
     hasHeader,
     encoding,
@@ -73,6 +76,7 @@
     const p = activeProfile;
     if (!p) return false;
     return (
+      (p.format !== undefined && p.format !== format) ||
       (p.delimiter !== 'auto' && p.delimiter !== effectiveDelimiter) ||
       (p.hasHeader !== null && p.hasHeader !== hasHeader) ||
       p.encoding !== encoding ||
@@ -86,8 +90,8 @@
     selectedProfileId = id;
     profileFeedback = null;
     if (!id) {
-      // back to automatic detection
-      delimiterChoice = initial.delimiter;
+      // back to automatic detection (TSV files restart from Tab)
+      delimiterChoice = format === 'tsv' ? '\t' : initial.delimiter;
       customChar = '';
       hasHeader = guessHasHeader(initial.rows);
       decimalSep = 'auto';
@@ -122,6 +126,7 @@
       return;
     }
     const profile = createImportProfile(name, {
+      format,
       delimiter: effectiveDelimiter,
       hasHeader,
       encoding,
@@ -188,7 +193,7 @@
       >
         <option value=",">{t('delim.comma')}</option>
         <option value=";">{t('delim.semicolon')}</option>
-        <option value="\t">{t('delim.tab')}</option>
+        <option value={'\t'}>{t('delim.tab')}</option>
         <option value="|">{t('delim.pipe')}</option>
         <option value="__custom__">{t('importprof.custom')}</option>
       </select>

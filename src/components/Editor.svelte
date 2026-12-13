@@ -96,6 +96,7 @@
     type ExportTemplate,
   } from '../lib/export-templates';
   import { buildCsvString } from '../lib/csv';
+  import { TsvExportAdapter } from '../lib/formats/tsv-adapter.js';
   import {
     buildXlsxWorkbookBlob,
     cancelXlsxExport,
@@ -1114,8 +1115,19 @@
         exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
         const blob = await buildXlsxWorkbookBlob(sheets, config.excel, (p) => (exportProgress = p));
         downloadBlob(blob, config.fileName);
+      } else if (config.format === 'tsv') {
+        // Fase 2: TSV goes through the shared ExportAdapter contract
+        // (fixed tab delimiter, needed-only quoting via PapaParse).
+        const blob = await new TsvExportAdapter().build(
+          [{ name: 'SheetSlicer data', columns: sel.columns, rows: sel.rows }],
+          { format: 'tsv', includeHeader: config.includeHeader },
+        );
+        downloadBlob(blob, config.fileName);
       } else {
-        const text = buildCsvString(sel.columns, sel.rows, { delimiter: config.csvDelimiter });
+        const text = buildCsvString(sel.columns, sel.rows, {
+          delimiter: config.csvDelimiter,
+          includeHeader: config.includeHeader,
+        });
         const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
         downloadBlob(blob, config.fileName);
       }

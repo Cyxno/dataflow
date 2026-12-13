@@ -24,6 +24,13 @@ export type ThousandsSeparator = 'auto' | '.' | ',' | ' ' | '';
 export const SUPPORTED_ENCODINGS = ['utf-8', 'windows-1252', 'iso-8859-1'] as const;
 
 export interface ImportProfileSettings {
+  /**
+   * Delimited format this profile was captured for (0.5.0 Fase 2).
+   * Optional and additive: profiles stored by 0.4.0 have no such field
+   * and behave exactly as before (delimiter-driven). TSV profiles fix
+   * the tab delimiter; CSV profiles leave detection to `delimiter`.
+   */
+  format?: 'csv' | 'tsv';
   /** 'auto' (detect) or a single delimiter character. */
   delimiter: string;
   /** null = auto-guess per file. */
@@ -81,7 +88,18 @@ export function sanitizeSettings(raw: unknown): ImportProfileSettings {
       : 'auto';
   const dateFormat =
     typeof r.dateFormat === 'string' && r.dateFormat.length <= 32 ? r.dateFormat : '';
-  return { delimiter, hasHeader, encoding, decimalSeparator, thousandsSeparator, dateFormat };
+  const out: ImportProfileSettings = {
+    delimiter,
+    hasHeader,
+    encoding,
+    decimalSeparator,
+    thousandsSeparator,
+    dateFormat,
+  };
+  // Additive (0.5.0): only set when valid, so 0.4.0-shaped settings
+  // round-trip without gaining a key.
+  if (r.format === 'csv' || r.format === 'tsv') out.format = r.format;
+  return out;
 }
 
 export function parseStoredProfiles(raw: string | null): ImportProfile[] {

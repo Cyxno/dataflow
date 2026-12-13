@@ -1,8 +1,8 @@
 /**
  * Adapter registry (0.5.0 Fase 1).
  *
- * CSV and XLSX are registered by default. Future formats (TSV Fase 2,
- * JSON Fase 3, XML Fase 4, ODS Fase 5) register here in their own
+ * CSV, TSV and XLSX are registered by default. Future formats
+ * (JSON Fase 3, XML Fase 4, ODS Fase 5) register here in their own
  * phases — detection (detect.ts) already knows their ids, so the
  * wizard can show ranked candidates before an adapter exists and
  * `getImportAdapter`/`getExportAdapter` fail with
@@ -15,6 +15,7 @@
 import type { FormatId } from '../types.js';
 import { CsvExportAdapter, CsvImportAdapter } from './csv-adapter.js';
 import { FormatNotRegisteredError, type ExportAdapter, type ImportAdapter } from './types.js';
+import { TsvExportAdapter, TsvImportAdapter } from './tsv-adapter.js';
 import { XlsxExportAdapter, XlsxImportAdapter } from './xlsx-adapter.js';
 
 const importAdapters = new Map<FormatId, ImportAdapter>();
@@ -72,6 +73,8 @@ export function registerDefaultAdapters(): void {
   defaultsRegistered = true;
   registerImportAdapter(new CsvImportAdapter());
   registerExportAdapter(new CsvExportAdapter());
+  registerImportAdapter(new TsvImportAdapter());
+  registerExportAdapter(new TsvExportAdapter());
   registerImportAdapter(new XlsxImportAdapter());
   registerExportAdapter(new XlsxExportAdapter());
 }

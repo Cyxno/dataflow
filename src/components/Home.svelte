@@ -98,7 +98,7 @@
         <FileSpreadsheet size={17} /> {t('home.chooseFile')}
       </span>
       <p class="mt-4 text-xs text-faint">{t('home.supportedFormats')}</p>
-      <input bind:this={fileInput} type="file" accept=".csv,.txt,.xlsx,.xlsm,text/csv,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
+      <input bind:this={fileInput} type="file" accept=".csv,.txt,.tsv,.tab,.xlsx,.xlsm,text/csv,text/tab-separated-values,text/plain" class="hidden" onchange={pickFiles} data-testid="file-input" />
     </div>
 
     <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
@@ -118,7 +118,7 @@
       <input
         bind:this={combineInput}
         type="file"
-        accept=".csv,.txt,text/csv,text/plain"
+        accept=".csv,.txt,.tsv,.tab,text/csv,text/tab-separated-values,text/plain"
         multiple
         class="hidden"
         onchange={pickCombine}

@@ -64,7 +64,12 @@
   let workbook = $state<Workbook | null>(null);
   /** Per-sheet editor view state (search/filters/sorts/undo history), keyed by sheet id. */
   let viewStates = $state<Record<string, SheetViewState>>({});
-  let pendingFile = $state<{ name: string; text: string; bytes: ArrayBuffer } | null>(null);
+  let pendingFile = $state<{
+    name: string;
+    text: string;
+    bytes: ArrayBuffer;
+    format: 'csv' | 'tsv';
+  } | null>(null);
   let pendingXlsx = $state<{ name: string; data: Uint8Array; sheets: XlsxSheetInfo[] } | null>(null);
   let recents = $state<RecentWorkbook[]>([]);
 
@@ -216,10 +221,17 @@
     importAppend = !!opts.append && workbook !== null;
     const isXlsx = /\.(xlsx|xlsm)$/i.test(file.name);
     const isLegacyXls = /\.xls$/i.test(file.name) && !isXlsx;
+    // TSV (Fase 2) shares the delimited-text preview path; the format
+    // tag only steers the preview's default delimiter and profiles.
+    const isTsv = /\.(tsv|tab)$/i.test(file.name) || file.type.includes('tab-separated');
     const isCsv =
       !isXlsx &&
       !isLegacyXls &&
-      (/\.csv$/i.test(file.name) || /\.txt$/i.test(file.name) || file.type.includes('csv') || file.type === 'text/plain');
+      (isTsv ||
+        /\.csv$/i.test(file.name) ||
+        /\.txt$/i.test(file.name) ||
+        file.type.includes('csv') ||
+        file.type === 'text/plain');
     if (isLegacyXls) {
       notify(t('app.toastOldXls'), 'error');
       return;
@@ -241,7 +253,12 @@
       } else {
         const bytes = await file.arrayBuffer();
         const text = new TextDecoder().decode(bytes);
-        pendingFile = { name: file.name.replace(/\.csv$/i, ''), text, bytes };
+        pendingFile = {
+          name: file.name.replace(/\.(csv|tsv|tab|txt)$/i, ''),
+          text,
+          bytes,
+          format: isTsv ? 'tsv' : 'csv',
+        };
         view = 'preview';
       }
     } catch (err) {
@@ -429,7 +446,11 @@
 
   async function openMergeWizard(files: File[]) {
     const csvFiles = files.filter(
-      (f) => /\.csv$/i.test(f.name) || /\.txt$/i.test(f.name) || f.type.includes('csv') || f.type === 'text/plain',
+      (f) =>
+        /\.(csv|tsv|tab|txt)$/i.test(f.name) ||
+        f.type.includes('csv') ||
+        f.type.includes('tab-separated') ||
+        f.type === 'text/plain',
     );
     const skipped = files.length - csvFiles.length;
     if (skipped > 0) {
@@ -525,7 +546,13 @@
     let invalid = 0;
     for (const f of files) {
       if (/\.(xlsx|xlsm)$/i.test(f.name) || f.type.includes('spreadsheetml')) xlsxs.push(f);
-      else if (/\.(csv|txt)$/i.test(f.name) || f.type.includes('csv') || f.type === 'text/plain') csvs.push(f);
+      else if (
+        /\.(csv|tsv|tab|txt)$/i.test(f.name) ||
+        f.type.includes('csv') ||
+        f.type.includes('tab-separated') ||
+        f.type === 'text/plain'
+      )
+        csvs.push(f);
       else invalid++;
     }
     if (invalid > 0) {
@@ -663,6 +690,7 @@
           fileName={pendingFile.name}
           text={pendingFile.text}
           bytes={pendingFile.bytes}
+          format={pendingFile.format}
           onOpen={openFromPreview}
           onBack={backHome}
         />
@@ -734,7 +762,7 @@
         <input
           bind:this={appendCsvInput}
           type="file"
-          accept=".csv,.txt,text/csv,text/plain"
+          accept=".csv,.txt,.tsv,.tab,text/csv,text/tab-separated-values,text/plain"
           class="hidden"
           onchange={(e) => appendFilePicked(e, 'csv')}
           data-testid="append-csv-input"
@@ -750,7 +778,7 @@
         <input
           bind:this={combineWorkspaceInput}
           type="file"
-          accept=".csv,.txt,text/csv,text/plain"
+          accept=".csv,.txt,.tsv,.tab,text/csv,text/tab-separated-values,text/plain"
           multiple
           class="hidden"
           onchange={(e) => {

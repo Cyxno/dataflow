@@ -41,6 +41,49 @@ test('CSV upload → preview (semicolon detected) → editor', async ({ page }) 
   await expect(page.getByText('people', { exact: true }).first()).toBeVisible();
 });
 
+test('TSV upload → preview (tab) → editor → TSV export with/without header (0.5.0 Fase 2)', async ({
+  page,
+}) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/tsv-people.tsv');
+  fs.writeFileSync(
+    file,
+    ['name\tage\tcity', 'Alice\t30\tAmsterdam', 'Bob\t25\tRotterdam'].join('\n') + '\n',
+  );
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await expect(page.getByText('Check your file')).toBeVisible();
+  await expect(page.getByTestId('delimiter-select')).toHaveValue('\t');
+  await page.getByTestId('open-editor').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Alice', { exact: true }).first()).toBeVisible();
+
+  // Export as TSV with header row.
+  await page.getByTestId('export-open').click();
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  await page.locator('label', { hasText: 'TSV (.tsv)' }).click();
+  await expect(page.getByText('.tsv', { exact: true })).toBeVisible();
+  const [download1] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  expect(download1.suggestedFilename()).toMatch(/\.tsv$/);
+  const text1 = fs.readFileSync(await download1.path(), 'utf8');
+  expect(text1).toContain('name\tage\tcity');
+  expect(text1).toContain('Alice\t30\tAmsterdam');
+
+  // Export as TSV without header row.
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'TSV (.tsv)' }).click();
+  await page.getByTestId('export-include-header').uncheck();
+  const [download2] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  const text2 = fs.readFileSync(await download2.path(), 'utf8');
+  expect(text2.startsWith('Alice\t30\tAmsterdam')).toBe(true);
+  expect(text2).not.toContain('name\tage');
+});
+
 test('search narrows rows and clearing restores them', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
