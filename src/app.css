@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* SheetSlicer design tokens — "Precision Calm" */
+/* DataFlow design tokens — "Precision Calm" */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 :root {

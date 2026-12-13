@@ -41,13 +41,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build Docker image
-        run: docker build -t sheetslicer:ci .
+        run: docker build -t dataflow:ci .
       - name: Smoke test container
         run: |
-          docker run -d --name sheetslicer-ci -p 18080:8080 sheetslicer:ci
+          docker run -d --name dataflow-ci -p 18080:8080 dataflow:ci
           for i in $(seq 1 20); do
             if curl -fs http://127.0.0.1:18080/healthz >/dev/null; then break; fi
             sleep 1
           done
           curl -fs http://127.0.0.1:18080/healthz
-          curl -fs http://127.0.0.1:18080/ | grep -q "SheetSlicer"
+          curl -fs http://127.0.0.1:18080/ | grep -q "DataFlow"

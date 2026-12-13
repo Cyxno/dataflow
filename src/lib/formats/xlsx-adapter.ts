@@ -136,7 +136,7 @@ export class XlsxImportAdapter implements ImportAdapter {
     }
     return {
       format: 'xlsx',
-      displayName: input.fileName.replace(/\.(xlsx|xlsm)$/i, '') || 'SheetSlicer data',
+      displayName: input.fileName.replace(/\.(xlsx|xlsm)$/i, '') || 'DataFlow data',
       sheets: sheets.map((s) => ({ name: s.name, target: s.target })),
       warnings: [],
     };

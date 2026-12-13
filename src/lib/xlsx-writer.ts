@@ -30,7 +30,7 @@ export interface XlsxWriteOptions {
 }
 
 export const DEFAULT_WRITE_OPTIONS: XlsxWriteOptions = {
-  sheetName: 'SheetSlicer data',
+  sheetName: 'DataFlow data',
   styledHeaders: true,
   bandedRows: true,
   freezeHeader: true,
@@ -234,11 +234,11 @@ const ROOT_RELS =
 
 const APP_XML =
   XML_DECL +
-  `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>SheetSlicer</Application></Properties>`;
+  `<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>DataFlow</Application></Properties>`;
 
 const CORE_XML =
   XML_DECL +
-  `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>SheetSlicer</dc:creator><dc:title>Exported with SheetSlicer</dc:title></cp:coreProperties>`;
+  `<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:creator>DataFlow</dc:creator><dc:title>Exported with DataFlow</dc:title></cp:coreProperties>`;
 
 function workbookXml(sheetNames: string[]): string {
   const entries = sheetNames
@@ -445,7 +445,7 @@ export async function generateXlsx(
   opts: { onProgress?: ProgressFn | undefined; yieldLoop?: boolean | undefined } = {},
 ): Promise<Uint8Array> {
   return generateXlsxWorkbook(
-    [{ name: options.sheetName || 'SheetSlicer data', columns, rows }],
+    [{ name: options.sheetName || 'DataFlow data', columns, rows }],
     options,
     opts,
   );

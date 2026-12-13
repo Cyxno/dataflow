@@ -7,11 +7,11 @@
     Trash2,
     FolderOpen,
     ArrowRight,
-    Table2,
     Wand2,
     FileDown,
   } from 'lucide-svelte';
   import type { RecentWorkbook } from '../lib/storage';
+  import DataFlowMark from './DataFlowMark.svelte';
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
 
@@ -67,7 +67,7 @@
   <section class="pt-10 pb-8 text-center sm:pt-16">
     <div class="animate-fade-up">
       <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-accentfg shadow-card">
-        <Table2 size={28} strokeWidth={1.8} />
+        <DataFlowMark size={32} />
       </div>
       <h1 class="text-3xl font-bold tracking-tight text-fg sm:text-4xl">{t('home.heroTitle')}</h1>
       <p class="mx-auto mt-3 max-w-xl text-base leading-relaxed text-muted">

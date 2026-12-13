@@ -345,7 +345,7 @@ export function validateRecipe(raw: unknown): RecipeValidation {
 /* Storage (localStorage pattern, like import-profiles)                */
 /* ------------------------------------------------------------------ */
 
-const KEY = 'sheetslicer-recipes-v1';
+const KEY = 'sheetslicer-recipes-v1'; // Legacy SheetSlicer-era key — FROZEN: renaming orphans existing user data.
 const MAX_RECIPES = 50;
 
 export function parseStoredRecipes(raw: string | null): Recipe[] {

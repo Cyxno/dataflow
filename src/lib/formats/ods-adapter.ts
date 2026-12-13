@@ -76,7 +76,7 @@ function validateOdsOptions(raw: unknown): OdsParseOptions {
 }
 
 function baseName(fileName: string): string {
-  return fileName.replace(/\.ods$/i, '') || 'SheetSlicer data';
+  return fileName.replace(/\.ods$/i, '') || 'DataFlow data';
 }
 
 function toBytes(input: ParseInput, locale: Locale = 'en'): Uint8Array {

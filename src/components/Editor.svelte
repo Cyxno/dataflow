@@ -1227,7 +1227,7 @@
             includeHeader: config.includeHeader,
           });
         };
-        const base = config.fileName.replace(/\.[^.]+$/, '') || 'sheetslicer-export';
+        const base = config.fileName.replace(/\.[^.]+$/, '') || 'dataflow-export';
         const ext = isCsv ? '.csv' : '.tsv';
         if (sheets.length <= 1 || config.csvMultiMode === 'single') {
           const activeName = workbookSheets.find((s) => s.id === activeSheetId)?.name;

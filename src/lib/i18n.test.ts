@@ -76,8 +76,8 @@ describe('dictionaries', () => {
   });
 
   it('de/fr translate real strings (no English fallback for known keys)', () => {
-    expect(translate('de', 'home.heroTitle')).toBe('Von Rohdaten zu fertigen Tabellen');
-    expect(translate('fr', 'home.heroTitle')).toBe('Des données brutes aux tableurs soignés');
+    expect(translate('de', 'home.heroTitle')).toBe('Deine Daten. Dein Workflow.');
+    expect(translate('fr', 'home.heroTitle')).toBe('Vos données. Votre workflow.');
     expect(translate('de', 'common.cancel')).toBe('Abbrechen');
     expect(translate('de', 'home.rows', { count: 5 })).toBe('5 Zeilen');
     expect(translate('fr', 'home.rows', { count: 1 })).toBe('1 ligne');

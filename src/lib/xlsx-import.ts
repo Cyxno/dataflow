@@ -9,7 +9,7 @@
  * using their last calculated (cached) value, counted, and surfaced to
  * the user in the import preview. Cells with a formula but no cached
  * value import as empty and are counted separately. Formulas
- * themselves are never preserved — SheetSlicer's model is values only.
+ * themselves are never preserved — DataFlow's model is values only.
  */
 import { unzipSync, type Unzipped } from 'fflate';
 import { translate, type Locale } from './i18n.js';

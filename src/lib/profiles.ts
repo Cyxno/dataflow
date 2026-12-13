@@ -39,7 +39,7 @@ export interface CleaningProfile {
   createdAt: number;
 }
 
-const KEY = 'sheetslicer-cleaning-profiles-v1';
+const KEY = 'sheetslicer-cleaning-profiles-v1'; // Legacy SheetSlicer-era key — FROZEN: renaming orphans existing user data.
 const MAX_PROFILES = 20;
 const VALID_KINDS = new Set<string>(TRANSFORM_CATALOG.map((e) => e.kind));
 

@@ -49,7 +49,7 @@ export interface ImportProfile extends ImportProfileSettings {
   createdAt: number;
 }
 
-const KEY = 'sheetslicer-import-profiles-v1';
+const KEY = 'sheetslicer-import-profiles-v1'; // Legacy SheetSlicer-era key — FROZEN: renaming orphans existing user data.
 const MAX_PROFILES = 30;
 
 export const DEFAULT_IMPORT_SETTINGS: ImportProfileSettings = {

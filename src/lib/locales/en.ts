@@ -7,9 +7,9 @@
  */
 export const en = {
   // App chrome
-  'app.tagline': 'From raw data to polished spreadsheets',
+  'app.tagline': 'Your data. Your workflow.',
   'app.filesStay': 'Your files stay on your device',
-  'app.home': 'SheetSlicer home',
+  'app.home': 'DataFlow home',
   'app.themeDark': 'Switch to dark theme',
   'app.themeLight': 'Switch to light theme',
   'app.darkMode': 'Dark mode',
@@ -27,9 +27,9 @@ export const en = {
   'common.loading': 'Loading…',
 
   // Home
-  'home.heroTitle': 'From raw data to polished spreadsheets',
+  'home.heroTitle': 'Your data. Your workflow.',
   'home.heroSub':
-    'Drop in a messy CSV file. SheetSlicer cleans it up, lets you sort, filter and tidy the columns — then exports a professional Excel file. No formulas, no menus, no account.',
+    'Drop in a CSV, Excel, JSON, XML or ODS file. DataFlow lets you explore, connect and transform it in your browser — then export it polished. No account, no uploads: your data never leaves your device.',
   'home.dropTitle': 'Drag & drop your CSV or Excel file here',
   'home.dropActive': 'Drop the file to open it',
   'home.or': 'or',
@@ -65,10 +65,10 @@ export const en = {
   'app.toastLargeNotPersisted':
     'This file is large, so it will not be kept in “Recently opened” after you close it. Export it to keep a copy.',
   'app.toastOldXls':
-    'That is the old .xls Excel format, which SheetSlicer cannot open. In Excel, choose “Save as” → Excel Workbook (.xlsx), then try again.',
+    'That is the old .xls Excel format, which DataFlow cannot open. In Excel, choose “Save as” → Excel Workbook (.xlsx), then try again.',
   'app.toastNotCsvXlsx': '“{name}” is not a CSV, TSV, JSON, XML, ODS or Excel file. Please choose a .csv, .tsv, .json, .xml, .ods or .xlsx file.',
   'app.toastTooBig':
-    'That file is larger than 100 MB. SheetSlicer is built for everyday spreadsheets — try splitting the file first.',
+    'That file is larger than 100 MB. DataFlow is built for everyday spreadsheets — try splitting the file first.',
   'app.toastUnreadable': 'This file could not be read. It may be corrupted or in an unsupported encoding.',
   'app.toastOpened': {
     one: 'Opened {name} — {count} row ready to tidy.',
@@ -155,8 +155,8 @@ export const en = {
   'xlsx.worksheetUnreadable': 'This worksheet could not be read',
   'xlsx.workbookUnreadable': 'This workbook could not be read',
   'xlsx.formulaNote': {
-    one: 'This worksheet contains {count} formula cell. SheetSlicer imports the last calculated values — formulas themselves are not kept.',
-    other: 'This worksheet contains {count} formula cells. SheetSlicer imports the last calculated values — formulas themselves are not kept.',
+    one: 'This worksheet contains {count} formula cell. DataFlow imports the last calculated values — formulas themselves are not kept.',
+    other: 'This worksheet contains {count} formula cells. DataFlow imports the last calculated values — formulas themselves are not kept.',
   },
   'xlsx.formulaNoValue': '{count} of them had no calculated value and will be empty.',
   'xlsx.errorCells': {
@@ -617,7 +617,7 @@ export const en = {
   'adapter.jsonMaxDepth': 'JSON maxDepth must be an integer between 0 and {max}.',
   'adapter.jsonArrayHandling': 'JSON arrayHandling must be "json-string", "expand-safe" or "separate-sheet".',
   'adapter.jsonNeedText': 'JSON import needs file text or bytes.',
-  'adapter.jsonTooLarge': 'This JSON file is larger than 100 MB, above SheetSlicer’s safety limit. Split it into smaller files first.',
+  'adapter.jsonTooLarge': 'This JSON file is larger than 100 MB, above DataFlow’s safety limit. Split it into smaller files first.',
   'adapter.jsonTooDeep': 'This JSON is nested too deeply to read safely. Flatten the structure or split the file first.',
   'adapter.jsonInvalidAt': 'Invalid JSON at line {line}, column {column}: {message}',
   'adapter.jsonInvalidNear': 'Invalid JSON near line {line}, column {column}: {message}',
@@ -640,9 +640,9 @@ export const en = {
   'adapter.xmlMaxDepth': 'XML maxDepth must be an integer between 0 and {max}.',
   'adapter.xmlAttrPrefix': 'XML attribute prefix must be 1-8 characters without whitespace or <> characters.',
   'adapter.xmlNeedText': 'XML import needs file text or bytes.',
-  'adapter.xmlTooLarge': 'This XML file is larger than 100 MB, above SheetSlicer’s safety limit. Split it into smaller files first.',
-  'adapter.xmlEntitiesRefused': 'This XML declares entities (<!ENTITY>), which SheetSlicer refuses for safety. Remove the DOCTYPE entity declarations and inline the values, then try again.',
-  'adapter.xmlExternalDtd': 'This XML references an external DTD, which SheetSlicer refuses for safety (external resources are never fetched). Remove the DOCTYPE reference and try again.',
+  'adapter.xmlTooLarge': 'This XML file is larger than 100 MB, above DataFlow’s safety limit. Split it into smaller files first.',
+  'adapter.xmlEntitiesRefused': 'This XML declares entities (<!ENTITY>), which DataFlow refuses for safety. Remove the DOCTYPE entity declarations and inline the values, then try again.',
+  'adapter.xmlExternalDtd': 'This XML references an external DTD, which DataFlow refuses for safety (external resources are never fetched). Remove the DOCTYPE reference and try again.',
   'adapter.xmlInvalidAt': 'Invalid XML at line {line}, column {column}: {message}',
   'adapter.xmlInvalid': 'Invalid XML: {message}',
   'adapter.xmlTooDeep': 'This XML is nested too deeply to read safely. Split it into smaller documents first.',
@@ -658,15 +658,15 @@ export const en = {
   'adapter.odsNotZip': 'This file could not be read as an OpenDocument spreadsheet (.ods). Make sure it is a real .ods file, then try again.',
   'adapter.odsNoContent': 'This does not look like an OpenDocument spreadsheet — no content part was found inside the file.',
   'adapter.odsWrongType': 'This file’s package type is not an OpenDocument spreadsheet. Make sure it is a real .ods file, then try again.',
-  'adapter.odsTooLarge': 'This ODS file is larger than 100 MB, above SheetSlicer’s safety limit. Split it into smaller files first.',
+  'adapter.odsTooLarge': 'This ODS file is larger than 100 MB, above DataFlow’s safety limit. Split it into smaller files first.',
   'adapter.odsTooManyEntries': 'This spreadsheet archive contains {count} parts, above the safety limit of {max}.',
   'adapter.odsEntryTooLarge': 'One part of this spreadsheet is too large ({name}). Split the file into smaller sheets first.',
   'adapter.odsTooExpanded': 'This spreadsheet expands to more than 512 MB of data, above the safety limit. Split it into smaller files.',
   'adapter.odsRatioBomb': 'This spreadsheet archive compresses suspiciously well (possible ZIP bomb) and was refused for safety.',
-  'adapter.odsEntities': 'This spreadsheet declares XML entities, which SheetSlicer refuses for safety. Re-save the file from your spreadsheet application and try again.',
+  'adapter.odsEntities': 'This spreadsheet declares XML entities, which DataFlow refuses for safety. Re-save the file from your spreadsheet application and try again.',
   'adapter.odsNoSheets': 'This OpenDocument spreadsheet contains no worksheets to import.',
-  'adapter.odsTooWide': 'Worksheet "{name}" is wider than SheetSlicer’s limit ({max} columns).',
-  'adapter.odsTooManyRows': 'Worksheet "{name}" is larger than SheetSlicer’s limit ({max} rows). Split it into smaller sheets first.',
+  'adapter.odsTooWide': 'Worksheet "{name}" is wider than DataFlow’s limit ({max} columns).',
+  'adapter.odsTooManyRows': 'Worksheet "{name}" is larger than DataFlow’s limit ({max} rows). Split it into smaller sheets first.',
   'adapter.odsOptionsObject': 'ODS import options must be an object.',
   'adapter.odsIncludeSheetsType': 'ODS includeSheets must be an array of worksheet names.',
   'adapter.odsHasHeaderType': 'ODS hasHeader option must be true or false.',
@@ -677,7 +677,7 @@ export const en = {
   'adapter.xlsxNoWorkbookPart': 'This does not look like an Excel (.xlsx) workbook — no workbook part was found inside the file.',
   'adapter.xlsxNoSheets': 'This workbook contains no worksheets to import.',
   'adapter.xlsxSheetMissing': 'Worksheet "{name}" was not found inside the workbook.',
-  'adapter.xlsxTooLarge': 'This worksheet is larger than SheetSlicer’s limit ({max} rows). Split it into smaller sheets first.',
+  'adapter.xlsxTooLarge': 'This worksheet is larger than DataFlow’s limit ({max} rows). Split it into smaller sheets first.',
   'adapter.xlsxOptionsObject': 'XLSX import options must be an object.',
   'adapter.xlsxMode': 'XLSX mode must be "single" or "all".',
   'adapter.xlsxTarget': 'XLSX target must be a non-empty worksheet path.',
@@ -749,7 +749,7 @@ export const en = {
   'cat.moveColumn.label': "Move column",
   'cat.moveColumn.desc': "Change a column’s position.",
   'cat.changeType.label': "Change data type",
-  'cat.changeType.desc': "Tell SheetSlicer how to interpret this column.",
+  'cat.changeType.desc': "Tell DataFlow how to interpret this column.",
   'cat.roundNumber.label': "Round values",
   'cat.roundNumber.desc': "Round to a number of decimal places.",
   'cat.setDecimalPrecision.label': "Set decimal places",

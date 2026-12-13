@@ -16,5 +16,5 @@ labels: bug
 
 **Environment**
 - Browser / version:
-- SheetSlicer version or commit:
+- DataFlow version or commit:
 - CSV separator (comma / semicolon / tab) and approximate size:

@@ -5,7 +5,7 @@ labels: enhancement
 ---
 
 **The problem**
-What are you trying to do today that SheetSlicer makes hard?
+What are you trying to do today that DataFlow makes hard?
 
 **Proposed solution**
 What would you like to happen?

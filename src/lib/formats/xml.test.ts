@@ -394,9 +394,29 @@ describe('XML export', () => {
       { onWarning: (m) => warnings.push(m) },
     );
     const text = await blob.text();
-    expect(text).toContain('xmlns:zz="urn:sheetslicer:namespace:zz"');
+    expect(text).toContain('xmlns:zz="urn:dataflow:namespace:zz"');
     expect(text).toContain('<zz:name>Alice</zz:name>');
     expect(warnings.join(' ')).toContain('zz');
+  });
+
+  it('imports files written with the legacy SheetSlicer namespace URN', async () => {
+    // Files exported by SheetSlicer 0.5.0 carry generated URNs of the form
+    // urn:sheetslicer:namespace:<prefix>. The DataFlow exporter writes
+    // urn:dataflow:namespace:<prefix> instead; the importer must accept
+    // both (URIs are provenance metadata, never a gate).
+    const legacy =
+      '<?xml version="1.0"?>\n' +
+      '<root xmlns:zz="urn:sheetslicer:namespace:zz">' +
+      '<item><zz:name>Alice</zz:name></item><item><zz:name>Bob</zz:name></item></root>';
+    const result = await importer.parse({ fileName: 'legacy.xml', text: legacy });
+    expect(result.sheets).toHaveLength(1);
+    const flat = JSON.stringify(result.sheets[0]);
+    expect(flat).toContain('Alice');
+    expect(flat).toContain('Bob');
+    expect(result.sheets[0]?.source?.namespaces).toContainEqual({
+      prefix: 'zz',
+      uri: 'urn:sheetslicer:namespace:zz',
+    });
   });
 
   it('rejects empty exports and honours cancellation', async () => {

@@ -3,7 +3,7 @@
  *
  * `t(key, params)` reads the current locale state, so components
  * re-render automatically when the user switches language.
- * The manual choice persists in localStorage (`sheetslicer-locale`)
+ * The manual choice persists in localStorage (`sheetslicer-locale` — legacy key, kept for compatibility)
  * and always wins over browser detection (see `resolveLocale` in
  * the pure core, `i18n.ts`).
  */
@@ -18,7 +18,7 @@ registerDict('nl', nl);
 registerDict('de', de);
 registerDict('fr', fr);
 
-const STORAGE_KEY = 'sheetslicer-locale';
+const STORAGE_KEY = 'sheetslicer-locale'; // Legacy SheetSlicer-era key — FROZEN: renaming orphans existing user data.
 
 function initialLocale(): Locale {
   try {

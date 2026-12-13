@@ -15,7 +15,7 @@ export interface FilterPreset {
   createdAt: number;
 }
 
-const KEY = 'sheetslicer-filter-presets-v1';
+const KEY = 'sheetslicer-filter-presets-v1'; // Legacy SheetSlicer-era key — FROZEN: renaming orphans existing user data.
 const MAX_PRESETS = 30;
 
 export function loadPresets(): FilterPreset[] {

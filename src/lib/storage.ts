@@ -53,8 +53,15 @@ export interface RecentWorkbook {
 /** Above this many cells (per workbook) we skip persisting the data. */
 export const PERSIST_CELL_CAP = 250_000;
 
-const DB_NAME = 'sheetslicer';
-const STORE = 'projects';
+/**
+ * Legacy persistence identifiers, FROZEN for compatibility: existing
+ * SheetSlicer-era workbooks live in this database under these names.
+ * Renaming either value would silently orphan every saved workbook
+ * (reads fail soft to an empty list, no error). Do not rename; guarded
+ * by `storage-compat.test.ts`.
+ */
+export const DB_NAME = 'sheetslicer';
+export const STORE = 'projects';
 
 /* ------------------------------------------------------------------ */
 /* Pure conversion / migration (unit-tested)                           */

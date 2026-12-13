@@ -106,7 +106,7 @@ describe('XLSX import', () => {
     expect(progress[progress.length - 1]).toEqual([2, 2, '']);
   });
 
-  it('round-trips SheetSlicer exports (writer → importer)', async () => {
+  it('round-trips DataFlow exports (writer → importer)', async () => {
     const columns: Column[] = [
       { id: 'a', label: 'Artikel', type: 'text', visible: true, width: 120 },
       { id: 'b', label: 'Prijs', type: 'currency', visible: true, width: 100, currencySymbol: '€' },

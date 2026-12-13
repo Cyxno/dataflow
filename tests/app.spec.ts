@@ -619,11 +619,11 @@ test('a11y/responsive: dialogs fit a mobile viewport and Escape closes them (0.4
 test('i18n: de/fr hero strings render from the full-parity dictionaries (0.4.0 Fase 7)', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('language-select').selectOption('de');
-  await expect(page.getByText('Von Rohdaten zu fertigen Tabellen').first()).toBeVisible();
+  await expect(page.getByText('Deine Daten. Dein Workflow.').first()).toBeVisible();
   await page.getByTestId('language-select').selectOption('fr');
-  await expect(page.getByText('Des données brutes aux tableurs soignés').first()).toBeVisible();
+  await expect(page.getByText('Vos données. Votre workflow.').first()).toBeVisible();
   await page.getByTestId('language-select').selectOption('nl');
-  await expect(page.getByText('Van ruwe data naar strakke spreadsheets').first()).toBeVisible();
+  await expect(page.getByText('Jouw data. Jouw workflow.').first()).toBeVisible();
 });
 
 test('column panel can hide a column', async ({ page }) => {
@@ -1218,7 +1218,7 @@ test('export template: save with hidden column, apply, verify export columns', a
 test('language: manual nl override shows Dutch UI', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('sheetslicer-locale', 'nl'));
   await page.goto('/');
-  await expect(page.getByText('Van ruwe data naar strakke spreadsheets').first()).toBeVisible();
+  await expect(page.getByText('Jouw data. Jouw workflow.').first()).toBeVisible();
   await expect(page.getByTestId('language-select')).toHaveValue('nl');
 });
 
@@ -1233,13 +1233,13 @@ test('language: browser detection de-DE when no override stored', async ({ page 
     }
   });
   await page.goto('/');
-  await expect(page.getByText('Von Rohdaten zu fertigen Tabellen').first()).toBeVisible();
+  await expect(page.getByText('Deine Daten. Dein Workflow.').first()).toBeVisible();
 });
 
 test('language: header selector switches to fr and persists the choice', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('language-select').selectOption('fr');
-  await expect(page.getByText('Des données brutes aux tableurs soignés').first()).toBeVisible();
+  await expect(page.getByText('Vos données. Votre workflow.').first()).toBeVisible();
   const stored = await page.evaluate(() => localStorage.getItem('sheetslicer-locale'));
   expect(stored).toBe('fr');
 });
