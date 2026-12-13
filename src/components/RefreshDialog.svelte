@@ -25,7 +25,7 @@
   }
   let { connection, currentLabels, currentRows, currentHash, onApply, onClose }: Props = $props();
 
-  const isPost = connection.method === 'POST';
+  const isPost = $derived(connection.method === 'POST');
   const editedSinceImport = $derived(
     currentHash !== undefined && !apiGridUnchanged(currentLabels, currentRows, currentHash),
   );
@@ -184,7 +184,7 @@
     }
   }
 
-  const secretHeaders = connection.headers.filter((h) => h.kind === 'secret');
+  const secretHeaders = $derived(connection.headers.filter((h) => h.kind === 'secret'));
 </script>
 
 <svelte:window onkeydown={handleKeydown} />
