@@ -1,0 +1,50 @@
+# Publish the release image to GHCR (manual dispatch only).
+#
+# Builds EXACTLY the input tag's tree with the repo Dockerfile and pushes
+# ghcr.io/cyxno/sheetslicer-web:<version>. Uses only the built-in
+# GITHUB_TOKEN (packages: write) — no secrets, no third-party actions.
+name: Publish GHCR image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Git tag to build (e.g. v0.5.0)"
+        required: true
+        default: "v0.5.0"
+      image_tag:
+        description: "Image tag to push (e.g. 0.5.0)"
+        required: true
+        default: "0.5.0"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/cyxno/sheetslicer-web
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Verify checkout is the requested tag
+        run: |
+          set -euo pipefail
+          echo "HEAD=$(git rev-parse HEAD)"
+          git describe --tags --exact-match HEAD
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push image
+        run: |
+          set -euo pipefail
+          docker build -t "$IMAGE_NAME:${{ inputs.image_tag }}" .
+          docker push "$IMAGE_NAME:${{ inputs.image_tag }}"
+          docker inspect "$IMAGE_NAME:${{ inputs.image_tag }}" --format 'image_id={{.Id}} size={{.Size}} arch={{.Architecture}}'
