@@ -67,6 +67,65 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return v != null && typeof v === 'object' && !Array.isArray(v);
 }
 
+const AUTH_ALLOWED_KEYS: Record<StoredAuthSpec['kind'], readonly string[]> = {
+  none: ['kind'],
+  bearer: ['kind'],
+  'api-key': ['kind', 'header'],
+  basic: ['kind', 'username'],
+};
+
+/**
+ * Allowlist projection for the stored auth object (Fase E §4): build a
+ * fresh object from known non-secret fields only. Any extra property
+ * (smuggled token/password/value, nested objects) is a validation
+ * ERROR — never silently stripped — so callers learn the stored shape
+ * can never carry secrets. TypeScript types are not a trust boundary.
+ */
+export function projectStoredAuth(
+  raw: unknown,
+): { ok: true; value: StoredAuthSpec } | { ok: false; error: string } {
+  if (!isRecord(raw) || typeof raw.kind !== 'string') {
+    return { ok: false, error: 'Authentication configuration is invalid.' };
+  }
+  const allowed = AUTH_ALLOWED_KEYS[raw.kind as StoredAuthSpec['kind']];
+  if (!allowed) {
+    return { ok: false, error: `Unknown authentication kind: ${raw.kind}` };
+  }
+  for (const key of Object.keys(raw)) {
+    if (!allowed.includes(key)) {
+      return {
+        ok: false,
+        error: `Authentication field "${key}" is not allowed in saved connections — secrets are never stored.`,
+      };
+    }
+  }
+  switch (raw.kind) {
+    case 'none':
+      return { ok: true, value: { kind: 'none' } };
+    case 'bearer':
+      return { ok: true, value: { kind: 'bearer' } };
+    case 'api-key': {
+      const header =
+        typeof raw.header === 'string' && raw.header !== '' ? raw.header : 'X-API-Key';
+      try {
+        assertValidHeader(header, 'x');
+      } catch {
+        return { ok: false, error: `API key header name is not allowed: ${header}` };
+      }
+      return { ok: true, value: { kind: 'api-key', header } };
+    }
+    case 'basic': {
+      const username = typeof raw.username === 'string' ? raw.username : '';
+      if (/[\r\n\0]/.test(username)) {
+        return { ok: false, error: 'Basic username contains illegal characters.' };
+      }
+      return { ok: true, value: { kind: 'basic', username } };
+    }
+    default:
+      return { ok: false, error: 'Authentication configuration is invalid.' };
+  }
+}
+
 function validatePagination(raw: unknown): PaginationSpec | undefined | null {
   if (raw === undefined) return undefined;
   if (!isRecord(raw)) return null;
@@ -171,11 +230,18 @@ export function validateApiConnection(
   const pagination = validatePagination(input.pagination);
   if (pagination === null) errors.push('Pagination configuration is invalid.');
 
+  const projectedAuth = projectStoredAuth(input.auth);
+  if (!projectedAuth.ok) errors.push(projectedAuth.error);
+
   let limits: ApiConnection['limits'];
   if (input.limits !== undefined) {
     try {
       resolveApiLimits(input.limits);
-      limits = { ...input.limits };
+      // Rebuild from known keys only — unknown limit fields never persist.
+      limits = {};
+      if (input.limits.timeoutMs !== undefined) limits.timeoutMs = input.limits.timeoutMs;
+      if (input.limits.maxPages !== undefined) limits.maxPages = input.limits.maxPages;
+      if (input.limits.warnRecords !== undefined) limits.warnRecords = input.limits.warnRecords;
     } catch (e) {
       errors.push(e instanceof ApiFetchError ? e.message : 'Limits are invalid.');
     }
@@ -188,7 +254,7 @@ export function validateApiConnection(
     method: input.method,
     query: { ...(input.query ?? {}) },
     headers,
-    auth: input.auth,
+    auth: projectedAuth.ok ? projectedAuth.value : { kind: 'none' },
   };
   if (pagination !== undefined && pagination !== null) value.pagination = pagination;
   if (input.recordsPath) value.recordsPath = input.recordsPath;

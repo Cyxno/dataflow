@@ -296,13 +296,51 @@ describe('executeApiImport — HTTP errors, retry, redaction', () => {
     await expectKind(executeApiImport({ url: 'https://api.test/x' }, undefined, { fetchImpl }), 'invalid-json');
   });
 
-  it('POST is refused in Fase C (unsupported-method, no fetch call)', async () => {
-    const { fetchImpl, calls } = fakeFetch(() => fakeResponse({ bodyText: '[]' }));
-    await expectKind(
-      executeApiImport({ url: 'https://api.test/x', method: 'POST', bodyJson: { a: 1 } }, undefined, { fetchImpl }),
-      'unsupported-method',
+  it('POST sends JSON body with content type and imports the response (Fase E)', async () => {
+    const { fetchImpl, calls } = fakeFetch(() =>
+      fakeResponse({ bodyText: '[{"id":1}]', url: 'https://api.test/search' }),
     );
-    expect(calls).toHaveLength(0);
+    const result = await executeApiImport(
+      { url: 'https://api.test/search', method: 'POST', bodyJson: { q: 'x', paginate: false } },
+      undefined,
+      { fetchImpl },
+    );
+    expect(result.totalRecords).toBe(1);
+    expect(calls[0]?.method).toBe('POST');
+    expect(calls[0]?.body).toBe('{"q":"x","paginate":false}');
+    expect(calls[0]?.headers.get('content-type')).toBe('application/json');
+  });
+
+  it('POST is never retried on 429 (no idempotency guarantee)', async () => {
+    const sleeps: number[] = [];
+    const { fetchImpl, calls } = fakeFetch(() =>
+      fakeResponse({ status: 429, headers: { 'retry-after': '0' }, bodyText: 'slow', url: 'https://api.test/search' }),
+    );
+    const err = await expectKind(
+      executeApiImport(
+        { url: 'https://api.test/search', method: 'POST', bodyJson: { q: 'x' } },
+        undefined,
+        {
+          fetchImpl,
+          sleepImpl: async (ms) => {
+            sleeps.push(ms);
+          },
+        },
+      ),
+      'rate-limited',
+    );
+    expect(calls).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+    expect(err.message).toContain('never retried');
+  });
+
+  it('assertBodyWithinCap rejects oversized bodies (small-cap seam)', async () => {
+    const { assertBodyWithinCap } = await import('./execute.js');
+    expect(() => assertBodyWithinCap('12345', 10)).not.toThrow();
+    expect(() => assertBodyWithinCap('12345678901', 10)).toThrowError(
+      expect.objectContaining({ kind: 'invalid-config' }),
+    );
+    expect(() => assertBodyWithinCap(undefined, 10)).not.toThrow();
   });
 });
 
