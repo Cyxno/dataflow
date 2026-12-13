@@ -1,7 +1,12 @@
 # Publish the release image to GHCR (manual dispatch only).
 #
-# Builds EXACTLY the input tag's tree with the repo Dockerfile and pushes
-# ghcr.io/cyxno/sheetslicer-web:<version>. Uses only the built-in
+# Builds the requested source tree with the repo Dockerfile and pushes
+# the requested image. Tag mode (default) builds an exact git tag and
+# verifies HEAD is that tag. SHA-pinned mode (source_ref + source_sha)
+# builds a branch tip only when HEAD equals the pinned 40-hex SHA; it
+# fails closed on any mismatch. All inputs reach shell steps via env:
+# (never ${{ inputs.* }} interpolation) and are validated before any
+# checkout, login, build, or push happens. Uses only the built-in
 # GITHUB_TOKEN (packages: write) — no secrets, no third-party actions.
 name: Publish GHCR image
 
@@ -17,17 +22,22 @@ on:
         required: true
         default: "0.5.0"
       image_name:
-        description: "Full image name (default keeps the legacy package)"
+        description: "Full image name (default is the canonical DataFlow package)"
         required: true
-        default: "ghcr.io/cyxno/sheetslicer-web"
+        default: "ghcr.io/cyxno/dataflow"
       source_ref:
         description: "Optional branch/ref to build instead of tag (SHA-pinned publish, e.g. DataFlow A3)"
         required: false
         default: ""
       source_sha:
-        description: "Optional expected commit SHA; the verify step asserts HEAD equals it"
+        description: "Optional pinned commit SHA (40 lowercase hex); HEAD must equal it exactly"
         required: false
         default: ""
+      overwrite_tag:
+        description: "Allow pushing over an existing image tag (requires source_sha; logged loudly)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -35,11 +45,37 @@ permissions:
 
 env:
   IMAGE_NAME: ${{ inputs.image_name }}
+  IMAGE_TAG: ${{ inputs.image_tag }}
+  RELEASE_TAG: ${{ inputs.tag }}
+  SOURCE_REF: ${{ inputs.source_ref }}
+  SOURCE_SHA: ${{ inputs.source_sha }}
+  OVERWRITE_TAG: ${{ inputs.overwrite_tag }}
 
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
+      - name: Validate dispatch inputs (fail closed, before any side effect)
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          if [ -n "$SOURCE_SHA" ] && ! printf '%s' "$SOURCE_SHA" | grep -Eq '^[0-9a-f]{40}$'; then
+            fail "source_sha must be exactly 40 lowercase hex characters (got: $SOURCE_SHA)"
+          fi
+          if [ -n "$SOURCE_REF" ] && [ -z "$SOURCE_SHA" ]; then
+            fail "source_sha is required when source_ref is set: only SHA-pinned branch builds are allowed"
+          fi
+          if [ "$OVERWRITE_TAG" = "true" ] && [ -z "$SOURCE_SHA" ]; then
+            fail "overwrite_tag requires a pinned source_sha"
+          fi
+          printf '%s' "$RELEASE_TAG" | grep -Eq '^v?[0-9]+\.[0-9]+\.[0-9]+([-.+][0-9A-Za-z.-]+)?$' \
+            || fail "tag must be a semantic-version tag like v0.5.0 (got: $RELEASE_TAG)"
+          printf '%s' "$IMAGE_NAME" | grep -Eq '^ghcr\.io/[a-z0-9][a-z0-9_.-]*/[a-z0-9][a-z0-9_.-]*$' \
+            || fail "image_name must be ghcr.io/<owner>/<package> in lowercase (got: $IMAGE_NAME)"
+          printf '%s' "$IMAGE_TAG" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$' \
+            || fail "image_tag has invalid characters (got: $IMAGE_TAG)"
+          echo "Inputs validated: image=$IMAGE_NAME:$IMAGE_TAG ref=${SOURCE_REF:-<tag $RELEASE_TAG>} sha=${SOURCE_SHA:-<tag mode>} overwrite=$OVERWRITE_TAG"
+
       - name: Check out the requested source
         uses: actions/checkout@v4
         with:
@@ -49,9 +85,9 @@ jobs:
         run: |
           set -euo pipefail
           echo "HEAD=$(git rev-parse HEAD)"
-          if [ -n "${{ inputs.source_sha }}" ]; then
-            test "$(git rev-parse HEAD)" = "${{ inputs.source_sha }}"
-            echo "Verified HEAD equals requested source_sha"
+          if [ -n "$SOURCE_SHA" ]; then
+            test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+            echo "Verified HEAD equals pinned source_sha"
           else
             git describe --tags --exact-match HEAD
           fi
@@ -65,6 +101,6 @@ jobs:
           # Attestation manifests are rejected by this registry/package
           # setup (observed 2026-12-13); a plain single-platform image
           # is what production runs, so disable provenance/SBOM export.
-          docker build --provenance=false --sbom=false -t "$IMAGE_NAME:${{ inputs.image_tag }}" .
-          docker push "$IMAGE_NAME:${{ inputs.image_tag }}"
-          docker inspect "$IMAGE_NAME:${{ inputs.image_tag }}" --format 'image_id={{.Id}} size={{.Size}} arch={{.Architecture}}'
+          docker build --provenance=false --sbom=false -t "$IMAGE_NAME:$IMAGE_TAG" .
+          docker push "$IMAGE_NAME:$IMAGE_TAG"
+          docker inspect "$IMAGE_NAME:$IMAGE_TAG" --format 'image_id={{.Id}} size={{.Size}} arch={{.Architecture}}'
