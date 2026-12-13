@@ -1,9 +1,14 @@
 # A5 — Repository Rename, Release & Unraid Migration Plan
 
-Status: **PREPARED — nothing in this plan has been executed.** Each phase
-needs its own explicit approval (see the approval matrix at the end).
-Production remains SheetSlicer 0.5.0 on `http://192.168.1.2:8080` until the
-Unraid switch is separately approved and executed.
+Status: **PARTLY EXECUTED (A6, 2026-12-13).** Executed: hardening PR #3
+merged (`ac40316…`), releaseprep PR #4 merged (`86ea7e70…`), tag `v0.5.2`
+created, `ghcr.io/cyxno/dataflow:0.5.2` published (digest
+`sha256:8acc5375…d777`, publish run `49160723987`, anonymous-pull +
+container/browser smoke green in run `49160850851`), GitHub Release
+[published](https://github.com/Cyxno/sheetslicer/releases/tag/v0.5.2).
+**Still pending, each needing separate approval:** repository rename
+(§2 / A7 plan), Unraid production switch (§3). Production remains
+SheetSlicer 0.5.0 on `http://192.168.1.2:8080`.
 
 Baseline facts (verified 2026-12-13, A5 preflight):
 

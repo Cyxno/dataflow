@@ -258,6 +258,34 @@ no production change):
 
 ---
 
+## A6 addendum — 0.5.2 production release (2026-12-13)
+
+Executed after separate approvals (A4 merge, A5 hardening, A6 release):
+
+- PR #3 (distribution hardening) squash-merged → `ac40316…`; PR #4
+  (releaseprep: version 0.5.2 + changelog) squash-merged → `86ea7e70…`.
+  Post-merge CI green on both (attempt 1 on `86ea7e70…` hit a freeze-test
+  timeout flake at 78/79 e2e; identical tree, attempt 2 fully green —
+  documented, no code change).
+- Tag **`v0.5.2`** (annotated, object `2351490b…`) → commit `86ea7e70…`.
+- Published **`ghcr.io/cyxno/dataflow:0.5.2`** via the hardened workflow
+  in tag mode (run `49160723987`): digest
+  `sha256:8acc5375792cc2d06e5c52e8ab7d14d4308d996a0b4ed693d1c251851134d777`,
+  linux/amd64, 21,295,640 compressed layer bytes. OCI labels verified
+  incl. `revision=86ea7e70…`. Anonymous pull + container/browser smoke
+  green (run `49160850851`): healthz 200, SPA fallback, JS/CSS MIME +
+  immutable cache, manifest now `application/manifest+json`, zero
+  console/page/request errors.
+- **GitHub Release published:**
+  https://github.com/Cyxno/sheetslicer/releases/tag/v0.5.2
+- Negative security tests re-run against merged workflow code: invalid
+  SHA and existing-tag publication refused before build/push.
+- Rollback references unchanged: `dataflow:0.5.1` @ `5717b43f…`,
+  `sheetslicer:0.5.0` @ `8bc51f2a…`. Repository rename and the Unraid
+  switch remain pending separate approval (see `A7-RENAME-PLAN.md`).
+
+---
+
 - **IMPLEMENTATION COMPLETE.**
 - **READY FOR REVIEW.**
 - **NOT DEPLOYED.**

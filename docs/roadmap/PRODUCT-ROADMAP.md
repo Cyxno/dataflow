@@ -19,15 +19,20 @@ for every visible string; existing browser data (including legacy
 
 ## Next
 
-- **0.5.1 — DataFlow rebrand** 🚧 IN PROGRESS (branch
-  `feat/dataflow-rebrand-foundation`, not deployed)
-  SheetSlicer becomes **DataFlow** ("Your data. Your workflow."): new
+- **0.5.1 — DataFlow rebrand** ✅ MERGED + IMAGE PUBLISHED (2026-12-13)
+  SheetSlicer became **DataFlow** ("Your data. Your workflow."): new
   name, logo/app-icon system, PWA manifest, refreshed documentation and
   export metadata. Fully data-compatible: all existing workbooks,
   profiles and preferences carry over unchanged. See
-  `docs/rebrand/IMPLEMENTATION-PLAN.md`. Release (tag, GHCR publish,
-  repo rename, Unraid switch) happens only after explicit approval —
-  see `docs/rebrand/DISTRIBUTION-MIGRATION-PLAN.md`.
+  `docs/rebrand/DATAFLOW-REBRAND-COMPLETION.md`.
+
+- **0.5.2 — Distribution hardening** ✅ RELEASED (2026-12-13)
+  Tag `v0.5.2`, GitHub Release published, image
+  `ghcr.io/cyxno/dataflow:0.5.2` public. Publish-workflow security
+  (env-only inputs, fail-closed SHA validation, GHCR overwrite guard,
+  credential hardening), webmanifest MIME fix, single-source OCI
+  metadata. Repository rename and the Unraid production switch remain
+  pending separate approvals — see `docs/rebrand/A7-RENAME-PLAN.md`.
 
 - **0.6.0 — API Data Sources** 📋 PLANNED
   Import data directly from HTTPS APIs in the browser: GET requests,
