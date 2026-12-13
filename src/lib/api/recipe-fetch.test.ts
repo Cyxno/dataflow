@@ -109,6 +109,18 @@ describe('fetchApiRecipeSheet (ADR-0006)', () => {
     expect(store.get('sheetslicer-api-connections-v1') ?? '').not.toContain('runtime-token');
   });
 
+  it('unknown sheetName is a loud error, not a silent first-sheet fallback', async () => {
+    saveConn({ recordsPath: '' });
+    await expect(
+      fetchApiRecipeSheet(
+        { connectionId: 'conn-1', sheetName: 'missing' },
+        {},
+        undefined,
+        { fetchImpl: fakeFetch(JSON.stringify({ orders: [{ id: 1 }] })) as never },
+      ),
+    ).rejects.toMatchObject({ kind: 'invalid-pagination' });
+  });
+
   it('sheetName selects among multiple sheets', async () => {
     saveConn({ recordsPath: '' });
     const outcome = await fetchApiRecipeSheet(

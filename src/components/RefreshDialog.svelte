@@ -200,7 +200,7 @@
   >
     <div class="flex items-start justify-between gap-3">
       <h2 bind:this={headingEl} tabindex="-1" class="text-lg font-bold text-fg outline-none">{t('refresh.title')}</h2>
-      <button type="button" class="rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('api.cancelFetch')}>
+      <button type="button" class="rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
         <X size={17} />
       </button>
     </div>

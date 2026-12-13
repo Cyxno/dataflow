@@ -92,8 +92,14 @@
     }
   }
 
+  let loadedParsePrefs = $state<{ rootPath?: string; arrayHandling?: ApiConnection['arrayHandling'] } | null>(null);
+
   function loadIntoForm(conn: ApiConnection): void {
     clearAuthSecrets();
+    loadedParsePrefs = {
+      ...(conn.rootPath !== undefined ? { rootPath: conn.rootPath } : {}),
+      ...(conn.arrayHandling !== undefined ? { arrayHandling: conn.arrayHandling } : {}),
+    };
     url = conn.url;
     method = conn.method;
     queryRows = Object.entries(conn.query).map(([k, v]) => ({ k, v }));
@@ -140,6 +146,13 @@
 
   async function testConnection(conn: ApiConnection): Promise<void> {
     if (testingId !== null) return;
+    // POST connections are never auto-executed (Fase E invariant):
+    // testing one would send a real empty-body POST without the
+    // wizard's explicit confirmation flow. Refuse like refresh does.
+    if (conn.method === 'POST') {
+      testResults = { ...testResults, [conn.id]: t('refresh.postRefused') };
+      return;
+    }
     testingId = conn.id;
     const config = toExecutorConfig(conn, sessionSecretsFromForm());
     config.limits = { ...config.limits, maxPages: 1 };
@@ -218,8 +231,17 @@
       pagination: buildPagination(),
       ...(recordsPath.trim() ? { recordsPath: recordsPath.trim() } : {}),
       ...(origin ? { expectedOrigin: origin } : {}),
-      ...(selectedRoot !== AUTO_ROOT ? { rootPath: selectedRoot } : {}),
+      ...(selectedRoot !== AUTO_ROOT
+        ? { rootPath: selectedRoot }
+        : loadedParsePrefs?.rootPath !== undefined
+          ? { rootPath: loadedParsePrefs.rootPath }
+          : {}),
       arrayHandling,
+      // Preserve a previously stored separator (no UI for it in the wizard).
+      ...(() => {
+        const existing = loadedId ? connections.find((c) => c.id === loadedId) : undefined;
+        return existing?.separator !== undefined ? { separator: existing.separator } : {};
+      })(),
     };
     const validated = validateApiConnection(input);
     if (!validated.ok) {
@@ -527,6 +549,13 @@
       assembled = assembleApiPayload(result.pages, recordsPath.trim());
       rootCandidates = assembled.multiPage ? [] : apiRootCandidates(result.pages[0]!.body);
       selectedRoot = AUTO_ROOT;
+      // Restore stored import options from the loaded connection (Fase F M2).
+      if (loadedParsePrefs?.rootPath !== undefined && rootCandidates.includes(loadedParsePrefs.rootPath)) {
+        selectedRoot = loadedParsePrefs.rootPath;
+      }
+      if (loadedParsePrefs?.arrayHandling !== undefined) {
+        arrayHandling = loadedParsePrefs.arrayHandling;
+      }
       fetching = false;
       void runPreview();
     } catch (e) {

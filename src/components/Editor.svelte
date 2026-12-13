@@ -191,10 +191,14 @@
       setDataset(ds);
       onSourceChange?.(first.source);
     } else {
-      for (const s of result.sheets) {
-        const ds = buildDataset(s.labels, s.dataRows, s.name, s.columnSources, s.columnTypes);
-        onAddSheet?.(s.name, ds, s.source);
-      }
+      // Pre-build every dataset first so a build failure cannot leave
+      // a half-added set of sheets behind (atomicity, Fase F review M3).
+      const built = result.sheets.map((s) => ({
+        name: s.name,
+        ds: buildDataset(s.labels, s.dataRows, s.name, s.columnSources, s.columnTypes),
+        source: s.source,
+      }));
+      for (const b of built) onAddSheet?.(b.name, b.ds, b.source);
     }
     refreshOpen = false;
   }

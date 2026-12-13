@@ -51,11 +51,16 @@ export async function fetchApiRecipeSheet(
     connectionId: connection.id,
   });
   const sheet =
-    (params.sheetName !== undefined
+    params.sheetName !== undefined
       ? stamped.sheets.find((s) => s.name === params.sheetName)
-      : undefined) ?? stamped.sheets[0];
+      : stamped.sheets[0];
   if (!sheet) {
-    throw new ApiFetchError('invalid-pagination', 'The API response contained no sheets to import.');
+    throw new ApiFetchError(
+      'invalid-pagination',
+      params.sheetName !== undefined
+        ? `Sheet "${params.sheetName}" was not found in the API response.`
+        : 'The API response contained no sheets to import.',
+    );
   }
   return { ok: true, sheet, origin: result.origin, fetchedAt: result.fetchedAt };
 }
