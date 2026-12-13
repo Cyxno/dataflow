@@ -1141,4 +1141,9 @@ export const de: TranslationDict = {
   'join.previewRows': { one: 'Ergebnisvorschau ist nicht verfügbar.', other: 'Ergebnisvorschau ist nicht verfügbar.' },
   'join.resultPreview': 'Das Ergebnis hat {count} Zeilen',
   'join.caseSensitive': 'Schlüssel beachten Groß-/Kleinschreibung',
+  'recipe.opApiFetch': 'Von API-Verbindung abrufen',
+  'recipe.apiFetchConnection': 'API-Verbindung',
+  'recipe.apiFetchSheetName': 'Blattname (optional)',
+  'recipe.apiFetchNoConnections': 'Noch keine gespeicherten Verbindungen — erstelle zuerst eine im API-Assistenten.',
+  'api.secretPromptTitle': 'Zugangsdaten eingeben',
 };

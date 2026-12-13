@@ -27,7 +27,12 @@
     type Recipe,
     type RecipeStep,
   } from '../lib/recipes';
-  import { describeRecipeStep, resolveColumnIndex, runRecipe } from '../lib/recipe-engine';
+  import { applyRecipeSteps, describeRecipeStep, resolveColumnIndex, runRecipe } from '../lib/recipe-engine';
+  import ApiSecretPrompt from './ApiSecretPrompt.svelte';
+  import { loadApiConnections, type ApiConnection } from '../lib/api/connections';
+  import { connectionNeedsSecrets, fetchApiRecipeSheet, type ApiRecipeSecrets } from '../lib/api/recipe-fetch';
+  import { buildDataset } from '../lib/import-build';
+  import { ApiFetchError } from '../lib/api/types';
   import { TRANSFORM_CATALOG, type TransformParamDef } from '../lib/transform';
   import type { Dataset, FilterOp } from '../lib/types';
   import { uid } from '../lib/types';
@@ -94,6 +99,97 @@
       : null,
   );
 
+  // apiFetch async apply flow (0.6.0 Fase F, ADR-0006): the sync runner
+  // refuses apiFetch steps; here we fetch first (prompting for secrets
+  // when needed), then run the remaining steps through the same engine
+  // and confirm through the same PreviewDialog.
+  const apiFetchStep = $derived(selected?.steps.find((s) => s.kind === 'apiFetch'));
+  let showApiPreview = $state(false);
+  const apiPreviewModel = $derived.by(() =>
+    apiResultDataset && selected
+      ? buildPreviewModel({
+          before: dataset,
+          after: apiResultDataset,
+          title: t('recipe.title'),
+          description: selected.name,
+          operation: 'recipe',
+        })
+      : null,
+  );
+
+  async function runApiFetch(
+    recipe: Recipe,
+    conn: ApiConnection,
+    secrets: ApiRecipeSecrets,
+  ): Promise<void> {
+    apiBusy = true;
+    apiErrorMsg = null;
+    apiAbort = new AbortController();
+    try {
+      const stepParams = recipe.steps[0]!.params;
+      const outcome = await fetchApiRecipeSheet(
+        {
+          connectionId: String(stepParams.connectionId ?? ''),
+          ...(typeof stepParams.sheetName === 'string' ? { sheetName: stepParams.sheetName } : {}),
+        },
+        secrets,
+        { signal: apiAbort.signal, locale: getLocale() },
+      );
+      if (!outcome.ok) {
+        apiErrorMsg =
+          outcome.reason === 'missing-connection'
+            ? t('refresh.missingConnection')
+            : t('refresh.postRefused');
+        return;
+      }
+      const preserve = new Map(dataset.columns.map((c) => [c.label, c.id]));
+      const fetchedDs = buildDataset(
+        outcome.sheet.labels,
+        outcome.sheet.dataRows,
+        dataset.name,
+        outcome.sheet.columnSources,
+        outcome.sheet.columnTypes,
+        { preserveIdsByLabel: preserve },
+      );
+      const rest = applyRecipeSteps(recipe.steps.slice(1), fetchedDs, { locale: getLocale() });
+      if (!rest.ok) {
+        apiErrorMsg = rest.error.message;
+        return;
+      }
+      apiResultDataset = rest.dataset;
+      showApiPreview = true;
+    } catch (e) {
+      apiErrorMsg =
+        e instanceof ApiFetchError && e.kind === 'cancelled'
+          ? t('api.errCancelled')
+          : e instanceof Error
+            ? e.message
+            : t('api.errGeneric');
+    } finally {
+      apiBusy = false;
+    }
+  }
+
+  function startApiRecipe(): void {
+    if (!selected || !apiFetchStep) return;
+    const connId = String(apiFetchStep.params.connectionId ?? '');
+    const conn = loadApiConnections().find((c) => c.id === connId);
+    if (!conn) {
+      apiErrorMsg = t('refresh.missingConnection');
+      return;
+    }
+    if (conn.method === 'POST') {
+      apiErrorMsg = t('refresh.postRefused');
+      return;
+    }
+    apiErrorMsg = null;
+    if (connectionNeedsSecrets(conn)) {
+      promptConn = conn;
+      return;
+    }
+    void runApiFetch(selected, conn, { headerSecrets: {} });
+  }
+
   /* ---- step builder ---- */
   let builderOpen = $state(false);
   let editingStepId = $state<string | null>(null);
@@ -110,6 +206,15 @@
   let frReplace = $state('');
   let frCase = $state(false);
   let dupKeys = $state<string[]>([]);
+  // apiFetch step form + async apply flow (0.6.0 Fase F, ADR-0006)
+  let apiFetchConnId = $state('');
+  let apiFetchSheetName = $state('');
+  let savedConnections = $state<ApiConnection[]>(loadApiConnections());
+  let promptConn = $state<ApiConnection | null>(null);
+  let apiBusy = $state(false);
+  let apiErrorMsg = $state<string | null>(null);
+  let apiResultDataset = $state<Dataset | null>(null);
+  let apiAbort: AbortController | null = null;
   let dupKeep = $state<'first' | 'last'>('first');
   let dupMerge = $state(false);
   let grpCol = $state(firstColId);
@@ -140,6 +245,12 @@
     builderKind = kind;
     editingStepId = null;
     resetDraft(kind);
+    if (kind === 'apiFetch') {
+      savedConnections = loadApiConnections();
+      if (!savedConnections.some((c) => c.id === apiFetchConnId)) {
+        apiFetchConnId = savedConnections[0]?.id ?? '';
+      }
+    }
   }
 
   function loadStepIntoBuilder(step: RecipeStep) {
@@ -162,6 +273,10 @@
       dupKeys = ((p.keys as ColumnParam[] | undefined) ?? []).map(resolveToId);
       dupKeep = p.keep === 'last' ? 'last' : 'first';
       dupMerge = p.mergeMissingValues === true;
+    } else if (step.kind === 'apiFetch') {
+      savedConnections = loadApiConnections();
+      apiFetchConnId = typeof p.connectionId === 'string' ? p.connectionId : '';
+      apiFetchSheetName = typeof p.sheetName === 'string' ? p.sheetName : '';
     } else if (step.kind === 'groupAggregate') {
       const gb = (p.groupBy as ColumnParam[] | undefined) ?? [];
       grpCol = gb[0] ? resolveToId(gb[0]) : firstColId;
@@ -208,6 +323,15 @@
     }
     if (builderKind === 'removeDuplicates') {
       return { id, kind: builderKind, params: { keys: dupKeys.map(refById), keep: dupKeep, mergeMissingValues: dupMerge } };
+    }
+    if (builderKind === 'apiFetch') {
+      return {
+        id, kind: builderKind,
+        params: {
+          connectionId: apiFetchConnId,
+          ...(apiFetchSheetName.trim() ? { sheetName: apiFetchSheetName.trim() } : {}),
+        },
+      };
     }
     if (builderKind === 'groupAggregate') {
       return {
@@ -423,6 +547,7 @@
                   <option value="findReplace">{t('recipe.opFindReplace')}</option>
                   <option value="removeDuplicates">{t('recipe.opRemoveDuplicatesRich')}</option>
                   <option value="groupAggregate">{t('recipe.opGroupAggregate')}</option>
+                  <option value="apiFetch">{t('recipe.opApiFetch')}</option>
                 </optgroup>
                 {#each GROUPS as group (group)}
                   <optgroup label={group}>
@@ -537,6 +662,18 @@
               <label class="inline-flex items-center gap-1.5 text-sm text-fg">
                 <input type="checkbox" bind:checked={dupMerge} data-testid="recipe-dup-merge" /> {t('recipe.fieldMergeMissing')}
               </label>
+            {:else if builderKind === 'apiFetch'}
+              <label class="block text-xs font-medium text-fg">{t('recipe.apiFetchConnection')}
+                <select bind:value={apiFetchConnId} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-apifetch-conn">
+                  {#each savedConnections as conn (conn.id)}<option value={conn.id}>{conn.name}</option>{/each}
+                </select>
+              </label>
+              {#if savedConnections.length === 0}
+                <p class="text-xs text-danger" role="status">{t('recipe.apiFetchNoConnections')}</p>
+              {/if}
+              <label class="block text-xs font-medium text-fg">{t('recipe.apiFetchSheetName')}
+                <input bind:value={apiFetchSheetName} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-apifetch-sheet" />
+              </label>
             {:else if builderKind === 'groupAggregate'}
               <div class="grid grid-cols-2 gap-2">
                 <label class="block text-xs font-medium text-fg">{t('recipe.fieldGroupBy')}
@@ -580,7 +717,18 @@
 
         <div class="rounded-lg bg-surface2 p-3" data-testid="recipe-preview">
           <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('recipe.preview')}</h3>
-          {#if run?.ok}
+          {#if apiFetchStep}
+            {#if apiBusy}
+              <p class="mt-1 flex items-center gap-2 text-xs text-fg" role="status">
+                {t('api.fetching')}
+                <button type="button" class="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => apiAbort?.abort()} data-testid="recipe-api-cancel">{t('api.cancelFetch')}</button>
+              </p>
+            {:else if apiErrorMsg}
+              <p class="mt-1 text-xs font-medium text-danger" role="alert" data-testid="recipe-api-error">{apiErrorMsg}</p>
+            {:else}
+              <p class="mt-1 text-xs text-muted">{t('recipe.opApiFetch')}</p>
+            {/if}
+          {:else if run?.ok}
             <p class="mt-1 text-xs text-fg" data-testid="recipe-preview-ok">{t('recipe.previewOk')}</p>
             <ul class="mt-1 space-y-0.5 text-xs text-muted">
               {#each run.report.steps as rep (rep.stepId)}
@@ -595,8 +743,8 @@
           <button
             type="button"
             class="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            disabled={!run?.ok}
-            onclick={() => { if (run?.ok) showPreview = true; }}
+            disabled={(!run?.ok && !apiFetchStep) || apiBusy}
+            onclick={() => { if (apiFetchStep) startApiRecipe(); else if (run?.ok) showPreview = true; }}
             data-testid="recipe-apply"
           >
             <Play size={14} /> {t('recipe.apply')}
@@ -624,6 +772,31 @@
   >
     <p>{t('recipe.deleteMsg', { name: deleteTarget.name })}</p>
   </Dialog>
+{/if}
+
+{#if promptConn}
+  <ApiSecretPrompt
+    connection={promptConn}
+    onSubmit={(secrets) => {
+      const conn = promptConn;
+      promptConn = null;
+      if (selected && conn) void runApiFetch(selected, conn, secrets);
+    }}
+    onCancel={() => (promptConn = null)}
+  />
+{/if}
+
+{#if showApiPreview && apiResultDataset && selected && apiPreviewModel}
+  <PreviewDialog
+    model={apiPreviewModel}
+    applyLabel={t('recipe.apply')}
+    onCancel={() => { showApiPreview = false; apiResultDataset = null; }}
+    onApply={() => {
+      showApiPreview = false;
+      onApply(apiResultDataset!, selected!.name);
+      apiResultDataset = null;
+    }}
+  />
 {/if}
 
 {#if showPreview && run?.ok && selected}

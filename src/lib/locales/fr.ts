@@ -1141,4 +1141,9 @@ export const fr: TranslationDict = {
   'join.previewRows': { one: 'L’aperçu du résultat n’est pas disponible.', other: 'L’aperçu du résultat n’est pas disponible.' },
   'join.resultPreview': 'Le résultat aura {count} lignes',
   'join.caseSensitive': 'Clés sensibles à la casse',
+  'recipe.opApiFetch': 'Récupérer depuis une connexion API',
+  'recipe.apiFetchConnection': 'Connexion API',
+  'recipe.apiFetchSheetName': 'Nom de la feuille (optionnel)',
+  'recipe.apiFetchNoConnections': 'Aucune connexion enregistrée pour le moment — créez-en une d’abord dans l’assistant API.',
+  'api.secretPromptTitle': 'Saisir les identifiants',
 };

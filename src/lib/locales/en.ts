@@ -1228,6 +1228,11 @@ export const en = {
   'join.previewRows': { one: 'Result preview is not available.', other: 'Result preview is not available.' },
   'join.resultPreview': 'Result will have {count} rows',
   'join.caseSensitive': 'Case-sensitive keys',
+  'recipe.opApiFetch': 'Fetch from API connection',
+  'recipe.apiFetchConnection': 'API connection',
+  'recipe.apiFetchSheetName': 'Sheet name (optional)',
+  'recipe.apiFetchNoConnections': 'No saved connections yet — create one in the API wizard first.',
+  'api.secretPromptTitle': 'Enter credentials',
 } as const;
 
 export type TranslationKey = keyof typeof en;

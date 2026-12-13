@@ -1205,4 +1205,9 @@ export const nl: TranslationDict = {
   'join.previewRows': { one: 'Resultaatvoorbeeld is niet beschikbaar.', other: 'Resultaatvoorbeeld is niet beschikbaar.' },
   'join.resultPreview': 'Resultaat krijgt {count} rijen',
   'join.caseSensitive': 'Sleutels hoofdlettergevoelig',
+  'recipe.opApiFetch': 'Ophalen van API-verbinding',
+  'recipe.apiFetchConnection': 'API-verbinding',
+  'recipe.apiFetchSheetName': 'Sheetnaam (optioneel)',
+  'recipe.apiFetchNoConnections': 'Nog geen opgeslagen verbindingen — maak er eerst een aan in de API-wizard.',
+  'api.secretPromptTitle': 'Voer credentials in',
 };
