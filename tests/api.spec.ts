@@ -30,39 +30,6 @@ function jsonRoute(body: unknown, status = 200, headers: Record<string, string> 
   };
 }
 
-test('DIAG raw fetch via route interception', async ({ page }) => {
-  const events: string[] = [];
-  page.on('console', (m) => events.push(`console:${m.type()}:${m.text()}`));
-  page.on('pageerror', (e) => events.push(`pageerror:${e.message}`));
-  page.on('requestfailed', (r) => events.push(`requestfailed:${r.url()} ${r.failure()?.errorText}`));
-  page.on('request', (r) => events.push(`request:${r.method()} ${r.url()}`));
-  await page.route(/api\.test\//, (route) =>
-    route.fulfill({ contentType: 'application/json', body: '{"ok":true}' }),
-  );
-  await page.goto('/');
-  const out = await page.evaluate(async () => {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 30000);
-    try {
-      const r = await fetch('https://api.test/x', {
-        method: 'GET',
-        headers: new Headers([]),
-        credentials: 'omit',
-        signal: ctl.signal,
-      });
-      const body = await r.text();
-      clearTimeout(timer);
-      return `status:${r.status} url:${r.url} body:${body}`;
-    } catch (e) {
-      clearTimeout(timer);
-      return `ERR:${e instanceof Error ? `${e.name}:${e.message}` : String(e)}`;
-    }
-  });
-  // eslint-disable-next-line no-console
-  console.log('DIAG_FETCH_RESULT:', out, 'EVENTS:', events.join(' | '));
-  expect(out, out).toContain('status:200');
-});
-
 test('API import: envelope response → root choice → new workbook', async ({ page }) => {
   await page.route(/api\.test\//, jsonRoute({
     meta: { total: 2 },

@@ -73,6 +73,25 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('executeApiImport — default fetch binding (browser regression)', () => {
+  it('calls the default fetch as a method (detached fetch throws Illegal invocation in browsers)', async () => {
+    const original = globalThis.fetch;
+    let receiverOk = false;
+    (globalThis as { fetch: unknown }).fetch = function (this: unknown) {
+      receiverOk = this === globalThis;
+      if (!receiverOk) throw new TypeError('Failed to execute \'fetch\' on \'Window\': Illegal invocation');
+      return Promise.resolve(fakeResponse({ bodyText: '[1]', url: 'https://api.test/x' }));
+    };
+    try {
+      const result = await executeApiImport({ url: 'https://api.test/x' });
+      expect(result.totalRecords).toBe(1);
+      expect(receiverOk).toBe(true);
+    } finally {
+      (globalThis as { fetch: unknown }).fetch = original;
+    }
+  });
+});
+
 describe('executeApiImport — success paths', () => {
   it('single GET: auth header sent, records counted via recordsPath, progress reported', async () => {
     const { fetchImpl, calls } = fakeFetch(() =>
