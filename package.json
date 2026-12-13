@@ -1,6 +1,6 @@
 {
   "name": "dataflow",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "private": true,
   "description": "DataFlow — a privacy-first data workspace: import, connect, explore, transform and export data, entirely in your browser.",
   "license": "MIT",
