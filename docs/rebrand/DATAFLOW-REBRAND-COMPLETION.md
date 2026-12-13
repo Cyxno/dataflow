@@ -218,6 +218,44 @@ no merge, no GHCR publication, no rename, no production change):
   Nothing was created, published, or modified in GHCR.
 - `main` unchanged (PR open, not merged); production still on SheetSlicer 0.5.0.
 
+## A3 addendum — GHCR publication (2026-12-13)
+
+Executed per gate A3 (publish only; no merge, no tag, no release, no rename,
+no production change):
+
+- New **public** package **`ghcr.io/cyxno/dataflow:0.5.1`** published from the
+  PR branch via the existing publish workflow, extended with an optional
+  SHA-pinned source mode (tag mode remains the default; this avoided creating
+  a git tag, which belongs to A4). The workflow verified HEAD equals the
+  pinned SHA before building. Because fulfilling the OCI-label requirements
+  needed two Dockerfile label lines (`version`, exact `description`), the
+  published head is `8941110…` (one labels/workflow commit on top of the
+  A2-validated `86df4e0…`, full CI green on the new head first). Product code
+  is otherwise identical to the A2-validated tree.
+- Image: manifest digest `sha256:5717b43f…89b1` (matches the workflow's
+  `docker inspect` output), amd64/linux, 21,311,049 bytes, single-platform
+  docker v2 manifest (attestations disabled per existing registry constraint),
+  tags: `["0.5.1"]` only (no `latest`). OCI labels verified from the pushed
+  config blob: title `DataFlow`, description `Privacy-first client-side data
+  workspace`, version `0.5.1`, licenses `MIT`, source
+  `https://github.com/Cyxno/sheetslicer` (plus an inherited nginx maintainer
+  label). Anonymous pull verified via the public registry API (token + tags +
+  manifest + config blob readable without credentials).
+- **Smoke-tests against the published image** (in CI, anonymous pull →
+  container): `/healthz` 200; SPA fallback 200 `text/html`; main JS asset 200
+  with `Content-Type: application/javascript` and
+  `Cache-Control: public, immutable, max-age=31536000`; manifest/favicon 200;
+  browser checks (home, editor with sample data, ImportWizard with a real
+  file, ExportWizard) all rendered correctly with **0 console errors, 0 page
+  errors, 0 failed requests**; container logs show only same-origin requests.
+- Minor finding for A4: `manifest.webmanifest` is served as
+  `application/octet-stream` (stock nginx mime types lack `.webmanifest`);
+  add a `types { application/manifest+json webmanifest; }` mapping in the
+  nginx template before release. Not changed in A3 (scope).
+- Old packages intact: `ghcr.io/cyxno/sheetslicer:0.5.0` digest unchanged
+  (`sha256:8bc51f2a…c39`), `ghcr.io/cyxno/sheetslicer-web` untouched (still
+  auth-gated). `main` unchanged at `bbcb20b`; production still SheetSlicer 0.5.0.
+
 ---
 
 - **IMPLEMENTATION COMPLETE.**
