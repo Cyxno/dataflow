@@ -36,6 +36,36 @@ jobs:
       - name: Production build
         run: pnpm build
 
+      # TEMPORARY (DataFlow A3): smoke-test the PUBLISHED GHCR image
+      # (anonymous pull + container + HTTP/browser checks). Removed again
+      # once A3 validation is complete.
+      - name: Smoke-test published dataflow image (temporary, A3)
+        run: |
+          set -euo pipefail
+          docker pull ghcr.io/cyxno/dataflow:0.5.1
+          docker run -d --name df-smoke -p 18081:8080 ghcr.io/cyxno/dataflow:0.5.1
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18081/healthz >/dev/null && break; sleep 1; done
+          echo "healthz=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/healthz)"
+          curl -fs http://127.0.0.1:18081/ | grep -q "DataFlow — Your data. Your workflow."
+          echo "spa-fallback=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18081/some/deep/route)"
+          ASSET=$(curl -fs http://127.0.0.1:18081/ | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -1)
+          echo "main-asset=$ASSET"
+          curl -sI "http://127.0.0.1:18081$ASSET" | grep -iE "HTTP/|content-type|cache-control"
+          curl -sI http://127.0.0.1:18081/manifest.webmanifest | grep -iE "HTTP/|content-type"
+          curl -sI http://127.0.0.1:18081/favicon.svg | grep -iE "HTTP/|content-type"
+          BASE_URL=http://127.0.0.1:18081/ node .github/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dataflow-smoke-shots
+          path: shots/
+          if-no-files-found: ignore
+      - name: Show smoke container logs (temporary, A3)
+        if: always()
+        run: |
+          docker logs df-smoke || true
+          docker rm -f df-smoke || true
+
   docker:
     runs-on: ubuntu-latest
     steps:
