@@ -1210,4 +1210,6 @@ export const nl: TranslationDict = {
   'recipe.apiFetchSheetName': 'Sheetnaam (optioneel)',
   'recipe.apiFetchNoConnections': 'Nog geen opgeslagen verbindingen — maak er eerst een aan in de API-wizard.',
   'api.secretPromptTitle': 'Voer credentials in',
+  'join.created': 'Join-sheet aangemaakt',
+  'join.noSecondSheet': 'Voor een join zijn minstens twee sheets nodig. Importeer of voeg eerst een andere sheet toe.',
 };

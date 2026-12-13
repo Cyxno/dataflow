@@ -12,7 +12,7 @@
  *  - type-inconsistency warnings (values are never coerced).
  */
 import { detectType, normalizeColumnNames, removeDuplicateRows } from './data-engine.js';
-import type { DataType } from './types.js';
+import type { Dataset, DataType } from './types.js';
 
 export interface MergeSource {
   id: string;
@@ -20,6 +20,22 @@ export interface MergeSource {
   name: string;
   labels: string[];
   rows: string[][];
+}
+
+/**
+ * Adapt an in-memory Dataset (existing workbook sheet / API sheet) to
+ * the join engine's source shape (0.6.0 Fase F). Labels come from the
+ * dataset columns; rows pass through by reference (engine never
+ * mutates inputs). This is the only wiring the join UI needs — the
+ * engine itself is unchanged.
+ */
+export function datasetToMergeSource(dataset: Dataset): MergeSource {
+  return {
+    id: dataset.id,
+    name: dataset.name,
+    labels: dataset.columns.map((c) => c.label),
+    rows: dataset.rows,
+  };
 }
 
 /* ------------------------------------------------------------------ */

@@ -1146,4 +1146,6 @@ export const fr: TranslationDict = {
   'recipe.apiFetchSheetName': 'Nom de la feuille (optionnel)',
   'recipe.apiFetchNoConnections': 'Aucune connexion enregistrée pour le moment — créez-en une d’abord dans l’assistant API.',
   'api.secretPromptTitle': 'Saisir les identifiants',
+  'join.created': 'Feuille jointe créée',
+  'join.noSecondSheet': 'La jointure nécessite au moins deux feuilles. Importez ou ajoutez d’abord une autre feuille.',
 };

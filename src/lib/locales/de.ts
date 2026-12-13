@@ -1146,4 +1146,6 @@ export const de: TranslationDict = {
   'recipe.apiFetchSheetName': 'Blattname (optional)',
   'recipe.apiFetchNoConnections': 'Noch keine gespeicherten Verbindungen — erstelle zuerst eine im API-Assistenten.',
   'api.secretPromptTitle': 'Zugangsdaten eingeben',
+  'join.created': 'Verknüpftes Blatt erstellt',
+  'join.noSecondSheet': 'Für einen Join werden mindestens zwei Blätter benötigt. Importiere oder füge zuerst ein weiteres Blatt hinzu.',
 };

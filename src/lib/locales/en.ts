@@ -1233,6 +1233,8 @@ export const en = {
   'recipe.apiFetchSheetName': 'Sheet name (optional)',
   'recipe.apiFetchNoConnections': 'No saved connections yet — create one in the API wizard first.',
   'api.secretPromptTitle': 'Enter credentials',
+  'join.created': 'Joined sheet created',
+  'join.noSecondSheet': 'Joining needs at least two sheets. Import or add another sheet first.',
 } as const;
 
 export type TranslationKey = keyof typeof en;
