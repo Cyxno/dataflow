@@ -6,6 +6,7 @@
   import DataFlowMark from './components/DataFlowMark.svelte';
   import Home from './components/Home.svelte';
   import ImportWizard from './components/ImportWizard.svelte';
+  import ApiWizard from './components/ApiWizard.svelte';
   import { classifyImportFiles } from './lib/formats/import-session';
   import Editor from './components/Editor.svelte';
   import SheetTabs from './components/SheetTabs.svelte';
@@ -49,7 +50,7 @@
     type RecentWorkbook,
   } from './lib/storage';
 
-  type View = 'home' | 'import' | 'merge' | 'editor';
+  type View = 'home' | 'import' | 'merge' | 'editor' | 'api';
 
   interface MergeFileState extends MergeWizardSource {
     text: string;
@@ -61,6 +62,8 @@
   let viewStates = $state<Record<string, SheetViewState>>({});
   /** Unified import session (0.5.0 Fase 6): files enter through one wizard. */
   let importSession = $state<{ id: number; files: File[]; append: boolean } | null>(null);
+  /** API import session (0.6.0 Fase D): append=true when opened from the editor. */
+  let apiSession = $state<{ id: number; append: boolean } | null>(null);
   let sessionSeq = 0;
   let recents = $state<RecentWorkbook[]>([]);
 
@@ -298,6 +301,25 @@
         count: formatCount(sheets.length, getLocaleTag()),
       }),
     );
+  }
+
+  /** Starts an API import wizard session (0.6.0 Fase D). */
+  function startApiWizard(toAppend: boolean): void {
+    apiSession = {
+      id: ++sessionSeq,
+      append: toAppend && workbook !== null,
+    };
+    view = 'api';
+  }
+
+  function cancelApiWizard() {
+    const wasAppend = apiSession?.append ?? false;
+    apiSession = null;
+    if (wasAppend && workbook) {
+      view = 'editor';
+    } else {
+      backHome();
+    }
   }
 
   function cancelImportSession() {
@@ -636,6 +658,7 @@
           onSample={openSample}
           onOpenRecent={openRecent}
           onDeleteRecent={removeRecent}
+          onApiSource={() => startApiWizard(false)}
         />
       </div>
     {:else if view === 'import' && importSession}
@@ -652,6 +675,22 @@
               openImportResults(name, sheets, wasAppend);
             }}
             onCancel={cancelImportSession}
+          />
+        {/key}
+      </div>
+    {:else if view === 'api' && apiSession}
+      <div class="h-full overflow-y-auto">
+        {#key apiSession.id}
+          <ApiWizard
+            append={apiSession.append}
+            onDone={(payload) => {
+              const wasAppend = apiSession?.append ?? false;
+              const name = payload.workbookName;
+              const sheets = payload.sheets;
+              apiSession = null;
+              openImportResults(name, sheets, wasAppend);
+            }}
+            onCancel={cancelApiWizard}
           />
         {/key}
       </div>
@@ -684,6 +723,7 @@
           onAddFromCsv={() => pickAppendFile('csv')}
           onAddFromExcel={() => pickAppendFile('xlsx')}
           onCombineCsv={() => combineWorkspaceInput?.click()}
+          onAddFromApi={() => startApiWizard(true)}
         />
         <div class="min-h-0 flex-1">
           {#key currentSheet.id}
