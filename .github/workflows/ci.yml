@@ -38,39 +38,6 @@ jobs:
       - name: Production build
         run: pnpm build
 
-      # TEMPORARY (DataFlow A6): pull + smoke-test the PUBLISHED 0.5.2
-      # image anonymously (runner has no registry credentials), incl.
-      # browser checks. Removed again after A6 validation.
-      - name: Smoke-test published dataflow:0.5.2 image (temporary, A6)
-        run: |
-          set -euo pipefail
-          docker pull ghcr.io/cyxno/dataflow:0.5.2
-          docker inspect ghcr.io/cyxno/dataflow:0.5.2 --format 'pulled_id={{.Id}} arch={{.Architecture}} labels={{json .Config.Labels}}'
-          docker run -d --name df-smoke -p 18081:8080 ghcr.io/cyxno/dataflow:0.5.2
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:18081/healthz >/dev/null && break; sleep 1; done
-          echo "healthz=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/healthz)"
-          curl -fs http://127.0.0.1:18081/ | grep -q "DataFlow — Your data. Your workflow."
-          echo "spa-fallback=$(curl -s -o /dev/null -w '%{http_code} %{content_type}' http://127.0.0.1:18081/some/deep/route)"
-          curl -fsI http://127.0.0.1:18081/manifest.webmanifest | grep -i "Content-Type: application/manifest+json"
-          curl -fsI http://127.0.0.1:18081/favicon.svg | grep -i "Content-Type: image/svg+xml"
-          ASSET=$(curl -fs http://127.0.0.1:18081/ | grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' | head -1)
-          CSS=$(curl -fs http://127.0.0.1:18081/ | grep -oE '/assets/index-[A-Za-z0-9_-]+\.css' | head -1)
-          echo "js-asset=$ASSET css-asset=$CSS"
-          curl -sI "http://127.0.0.1:18081$ASSET" | grep -iE "HTTP/|content-type|cache-control"
-          curl -sI "http://127.0.0.1:18081$CSS" | grep -iE "HTTP/|content-type|cache-control"
-          BASE_URL=http://127.0.0.1:18081/ node .github/smoke.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: dataflow-0.5.2-smoke-shots
-          path: shots/
-          if-no-files-found: ignore
-      - name: Show smoke container logs (temporary, A6)
-        if: always()
-        run: |
-          docker logs df-smoke || true
-          docker rm -f df-smoke || true
-
   docker:
     runs-on: ubuntu-latest
     steps:
