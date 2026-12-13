@@ -3,6 +3,47 @@
 All notable changes to SheetSlicer are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0-rc.1] — UNRELEASED (release candidate)
+
+Universal data formats on the unified workbook model. Production remains
+0.4.0 until explicit release approval; see `docs/0.5.0-RC-VALIDATION.md`.
+
+### Added
+- **TSV** (Fase 2): `.tsv`/`.tab` import/export on the shared PapaParse
+  engine (fixed tab, needed-only quoting), header toggle, detector support.
+- **JSON** (Fase 3): native parsing with an iterative flatten engine —
+  nested objects via dot paths, arrays as JSON text / expanded by index /
+  separate worksheets, `data`-property and explicit root paths, typed
+  export (pretty/compact, empty-cell modes, multi-sheet keyed objects,
+  primitive arrays), prototype-safe unflattening.
+- **XML** (Fase 4): `fast-xml-parser` 5.12.1 pinned as parser-only plus a
+  hand-rolled serializer — record-element detection, attributes,
+  namespaces, CDATA-as-text, repeated elements, strict entity/external-DTD
+  refusal, XML injection-safe export. Lazy-loaded chunk.
+- **ODS** (Fase 5): hand-rolled ODF package reader/writer on fflate —
+  multi-sheet, typed cells (string/number/boolean/date/percentage/
+  currency), cached formula values, ZIP-bomb header inspection before
+  inflating; validated headless with LibreOffice in both directions.
+- **Unified Import Wizard** (Fase 6): one flow for all six formats —
+  automatic detection with manual correction at ambiguity, per-format
+  configuration and preview, append support, delimited multi-file merge
+  via the existing Merge Wizard.
+- **Unified Export Wizard** (Fase 7): destination (rows + worksheet scope),
+  format settings, live overview with expected file count, warnings and
+  data preview; CSV/TSV multi-sheet handling as separate files, one ZIP
+  (default), or one explicitly chosen sheet — never silently merged.
+- **UX/i18n polish** (Fase 8): all adapter errors/warnings localized
+  (EN/NL/DE/FR, 969 keys at exact parity), focus traps in dialogs,
+  progressbar semantics, 320px responsive fixes.
+
+### Security
+- XLSX imports now inspect the ZIP central directory before inflating
+  (entry/size/ratio caps, Fase 9); JSON/XML path resolution cannot traverse
+  prototypes; prototype-pollution, zip-bomb, XXE and formula-injection
+  payloads are covered by regression tests. Runtime dependencies have zero
+  known advisories; remaining `pnpm audit` findings are dev-tooling only
+  (see the RC validation document).
+
 ## [Unreleased]
 
 ### Added

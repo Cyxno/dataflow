@@ -2,10 +2,11 @@
 
 **From raw data to polished spreadsheets.**
 
-SheetSlicer turns messy CSV files into clean, professional Excel spreadsheets —
-for people who would rather not wrestle with Excel formulas, pivot tables or
-ribbon menus. Open a file, tidy it with plain-language controls, export a
-polished `.xlsx` (or `.csv`). That's it.
+SheetSlicer turns messy data files — CSV, TSV, Excel (`.xlsx`), JSON, XML
+and OpenDocument (`.ods`) — into clean, professional spreadsheets, for people
+who would rather not wrestle with Excel formulas, pivot tables or ribbon
+menus. Open a file, tidy it with plain-language controls, export in any of
+the six formats. That's it.
 
 - **Private by design** — everything runs locally in your browser. Files are
   never uploaded; there is no account, no telemetry, no analytics.
@@ -17,12 +18,17 @@ polished `.xlsx` (or `.csv`). That's it.
 
 ## Features
 
-**Import**
-- Drag & drop or pick a file; comma, semicolon, tab and pipe separators with
-  automatic detection (adjustable in the preview)
+**Import (0.5.0: six formats, one wizard)**
+- Drag & drop or pick a file — CSV, TSV, XLSX, JSON, XML or ODS, detected
+  automatically (content + name), correctable per file when ambiguous
+- One Unified Import Wizard: format-specific options (delimiters/encodings
+  and import profiles for CSV/TSV, sheet selection for XLSX/ODS, root path
+  and flattening for JSON, record element for XML), preview with
+  row/column counts and warnings before you commit
 - UTF-8 with or without BOM, quoted fields, ragged rows — explained in plain
-  language instead of error codes
-- Import preview with row/column counts before you commit
+  language instead of error codes; several delimited files still combine
+  column-by-column in the Merge Wizard, everything else imports as
+  separate worksheets (append supported)
 
 **Editor**
 - Fast virtualized table (tested with 5,000+ rows) with sticky headers,
@@ -61,12 +67,20 @@ polished `.xlsx` (or `.csv`). That's it.
 - One generic preview dialog confirms destructive operations over the
   exact computed result (always exactly one undo step)
 
-**Export**
+**Export (0.5.0: one Unified Export Wizard)**
 - Excel `.xlsx` via Export Engine 2.0 (background worker, progress + cancel): styled headers, alternating row colours, frozen
   header row, AutoFilter buttons, fitted column widths, correct number /
   currency / date formats, real typed cells (not text)
-- CSV export with selectable separator
-- Export the current view (visible columns + filtered/sorted rows) or all data
+- CSV/TSV with selectable (CSV) or fixed-tab (TSV) separator, header toggle,
+  custom delimiter (CSV), quoting and formula-injection protection;
+  several worksheets export as separate files, one ZIP archive, or an
+  explicitly chosen single sheet — never silently merged or dropped
+- JSON (array of objects, pretty/compact, nested reconstruction from source
+  paths, multi-sheet as one keyed object), XML (configurable root/record
+  elements, attributes and namespaces preserved, pretty/compact), ODS
+  (multi-sheet OpenDocument package; formulas/formatting are not preserved)
+- Export destination (current view vs all data; active, selected or whole
+  workbook), live overview with expected file count and data preview
 - Spreadsheet formula injection is neutralised on export
 
 **General**
@@ -109,8 +123,10 @@ immutable asset caching, `/healthz` endpoint).
 
 ## Privacy
 
-SheetSlicer has **no backend**. CSV parsing and Excel generation happen
-entirely in your browser with PapaParse and SheetSlicer's own XLSX engine. The app makes no network
+SheetSlicer has **no backend**. CSV/TSV parsing (PapaParse), the hand-rolled
+XLSX and ODS engines, native JSON parsing and XML parsing (fast-xml-parser,
+parser-only; export uses SheetSlicer's own serializer) all happen entirely
+in your browser. The app makes no network
 requests besides loading its own static files (enforced by a strict
 Content-Security-Policy in the Docker nginx config). "Recently opened"
 projects live in IndexedDB on your device; delete them any time from the home
@@ -125,10 +141,14 @@ not stored in "Recently opened".
 | Framework | Svelte 5 (runes) + Vite (no SvelteKit — static SPA) |
 | Language | TypeScript (strict) |
 | Styling | Tailwind CSS 4 with a CSS-variable design-token system |
-| CSV | PapaParse |
+| CSV / TSV | PapaParse (shared delimited engine) |
 | Virtualization | TanStack Virtual (Svelte adapter) |
 | Excel generation | Hand-rolled XLSX writer + fflate, in a Web Worker (Export Engine 2.0) |
-| Excel import | Hand-rolled tokenizer parser over fflate unzip |
+| Excel import | Hand-rolled tokenizer parser over fflate unzip (central-directory inspection before inflating) |
+| JSON | Native `JSON.parse`/`JSON.stringify` + own flatten/unflatten engine |
+| XML | fast-xml-parser 5.12.1 (pinned, parser-only) + hand-rolled serializer |
+| ODS | Hand-rolled ODF package read/write on fflate (header-inspected unzip) |
+| Formats | Unified adapter registry + detector (`src/lib/formats/`) |
 | Icons | Lucide |
 | Persistence | IndexedDB (hand-rolled, no dependency) + localStorage for theme |
 | Tests | Vitest (unit) + Playwright (end-to-end) |
@@ -146,6 +166,8 @@ src/
     excel.ts      export facade: worker dispatch, progress, cancellation
     excel-worker.ts Web Worker entry for workbook generation
     xlsx-import.ts .xlsx parsing: sheets, styles, shared strings, formulas policy
+    formats/      unified import/export adapters (CSV/TSV/XLSX/JSON/XML/ODS),
+                  detector, registry, flatten engine, ODS package reader/writer
     format.ts     display formatting
     storage.ts    IndexedDB workbooks (record v2, on-read migration)
     workbook.ts   workbook/sheet model + per-sheet undo snapshots
@@ -160,8 +182,7 @@ src/
     sample.ts     built-in demo dataset
   components/
     Home.svelte         landing, drop zone, recents
-    ImportPreview.svelte delimiter/header check before opening (CSV)
-    XlsxPreview.svelte     worksheet selection + preview (XLSX)
+    ImportWizard.svelte   unified import: detection, per-format config, preview (0.5.0)
     MergeWizard.svelte     combine files: append mapping + joins
     Editor.svelte       toolbar, filters, virtualized table, columns panel
     TransformPanel.svelte  transformation builder + cleaning profiles
@@ -173,7 +194,7 @@ src/
     SheetTabs.svelte       worksheet tabs
     FindReplace.svelte     find & replace panel
     ProfilesDialog.svelte  cleaning profile builder
-    ExportDialog.svelte export configuration
+    ExportWizard.svelte unified export: destination, format, settings, overview (0.5.0)
     Dialog.svelte       confirmations
   App.svelte            view state machine (home → preview → editor)
   app.css               design tokens (light/dark) + Tailwind theme
@@ -212,10 +233,15 @@ Key decisions:
 
 ## Known limitations
 
-- Excel import can import one worksheet or all of them; formula cells
+- Excel/ODS import can import one worksheet or all of them; formula cells
   import as their last calculated values (counted and warned in the
   preview) — formulas are never preserved. The legacy binary .xls
   format is not supported (re-save as .xlsx).
+- Format conversions are semantic, not byte-identical: JSON/XML nesting
+  follows column paths, CSV/TSV carry one table per file, and purely
+  numeric-looking codes (`00123` in an otherwise numeric column) can lose
+  leading zeros outside ODS (which preserves the source text type).
+  See `docs/0.5.0-INTEGRATION-SECURITY-AUDIT.md` for the full matrix.
 - Recipes run on the active worksheet only; joins are not recipe steps
   yet (no stable cross-file second-source reference). Recipe column
   resolution by label can fail loudly when a column was renamed or
@@ -237,6 +263,11 @@ Key decisions:
 - **0.4** — ✅ Data Intelligence: advanced duplicate detection,
   split & merge, group & aggregate, multi-key/right/full joins with
   many-to-many safety, Transformation Recipes, generic preview dialog.
+- **0.5** — ✅ Universal formats: TSV, JSON (flatten/unflatten), XML
+  (attributes/namespaces) and ODS (hand-rolled, LibreOffice-validated)
+  alongside CSV/XLSX, through one Unified Import Wizard and one Unified
+  Export Wizard; localized adapter messages, focus-trapped dialogs and a
+  full cross-format/security audit ([release candidate](docs/0.5.0-RC-VALIDATION.md)).
 - **Later** — Command palette (Ctrl+K, deferred from 0.4.0), optional
   server-free "share link via compressed URL", PWA install/offline polish.
 
