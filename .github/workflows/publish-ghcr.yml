@@ -20,6 +20,14 @@ on:
         description: "Full image name (default keeps the legacy package)"
         required: true
         default: "ghcr.io/cyxno/sheetslicer-web"
+      source_ref:
+        description: "Optional branch/ref to build instead of tag (SHA-pinned publish, e.g. DataFlow A3)"
+        required: false
+        default: ""
+      source_sha:
+        description: "Optional expected commit SHA; the verify step asserts HEAD equals it"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -32,16 +40,21 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out the release tag
+      - name: Check out the requested source
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: ${{ inputs.source_ref || inputs.tag }}
 
-      - name: Verify checkout is the requested tag
+      - name: Verify checkout (tag exact-match, or pinned SHA when source_sha is set)
         run: |
           set -euo pipefail
           echo "HEAD=$(git rev-parse HEAD)"
-          git describe --tags --exact-match HEAD
+          if [ -n "${{ inputs.source_sha }}" ]; then
+            test "$(git rev-parse HEAD)" = "${{ inputs.source_sha }}"
+            echo "Verified HEAD equals requested source_sha"
+          else
+            git describe --tags --exact-match HEAD
+          fi
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin

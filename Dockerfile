@@ -28,7 +28,8 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # docs/rebrand/DISTRIBUTION-MIGRATION-PLAN.md). The source URL follows the
 # current repository name and updates at repository-rename time.
 LABEL org.opencontainers.image.title="DataFlow" \
-      org.opencontainers.image.description="DataFlow — a privacy-first data workspace for CSV, Excel, JSON, XML and ODS, entirely in your browser." \
+      org.opencontainers.image.description="Privacy-first client-side data workspace" \
+      org.opencontainers.image.version="0.5.1" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.source="https://github.com/Cyxno/sheetslicer"
 
