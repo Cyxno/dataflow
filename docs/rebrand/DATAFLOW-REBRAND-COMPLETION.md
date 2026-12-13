@@ -187,6 +187,37 @@ Untouched. Nothing was deployed, restarted, published, renamed, or pushed.
 No containers, images, packages, tags, releases, DNS or proxy settings were
 modified. No credentials appear in any report.
 
+## A2 addendum — push, PR, CI validation (2026-12-13)
+
+Executed per `DISTRIBUTION-MIGRATION-PLAN.md` gate A2 (push + PR + CI only;
+no merge, no GHCR publication, no rename, no production change):
+
+- Branch `feat/dataflow-rebrand-foundation` pushed to `Cyxno/sheetslicer`;
+  **PR #2** https://github.com/Cyxno/sheetslicer/pull/2 (base `main`).
+- **CI green in GitHub Actions** on the PR heads: `build-and-test` (typecheck,
+  **unit 32 files passed**, **e2e 79 passed in 41.0s** — including the new
+  IndexedDB compatibility spec — production build) and `docker` (image build +
+  `/healthz` + DataFlow smoke-grep) all successful. The local Chromium
+  limitation from the sprint is thereby resolved via the CI browser
+  environment; final-head run verified again after the screenshot commits.
+- **Screenshots:** captured in CI (desktop 1440 light + dark, editor with
+  sample data light + dark, mobile 390 + 320), visually verified, and
+  `docs/screenshot.png` re-shot from the verified editor capture
+  (1440×900, light). The temporary capture step was removed from `ci.yml`
+  afterwards; the PR's net diff contains no screenshot workflow.
+- **GHCR discrepancy resolved (read-only, anonymous registry API):**
+  `ghcr.io/cyxno/sheetslicer` **exists and is public** with tag `0.5.0`
+  (manifest digest `sha256:8bc51f2a…c39`, amd64/linux, built 2026-12-13T17:26Z,
+  no OCI labels — pre-rebrand build). `ghcr.io/cyxno/dataflow` does not exist
+  (404/DENIED). `ghcr.io/cyxno/sheetslicer-web` (the publish workflow's
+  current default) refuses anonymous access (401) — it exists behind auth
+  or is reserved; its tags/visibility could not be read because the
+  available token lacks the `read:packages` scope. Production (Unraid)
+  could not be inspected from here (no SSH host configured): confirm with
+  `docker inspect sheetslicer --format '{{.Config.Image}}'` on the homelab.
+  Nothing was created, published, or modified in GHCR.
+- `main` unchanged (PR open, not merged); production still on SheetSlicer 0.5.0.
+
 ---
 
 - **IMPLEMENTATION COMPLETE.**

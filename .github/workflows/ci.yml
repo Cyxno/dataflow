@@ -36,21 +36,6 @@ jobs:
       - name: Production build
         run: pnpm build
 
-      # TEMPORARY (DataFlow rebrand A2): capture UI screenshots in the CI
-      # browser for visual verification; removed again once
-      # docs/screenshot.png has been re-shot from these artifacts.
-      - name: Capture screenshots (temporary, A2)
-        run: |
-          pnpm preview --port 4174 --host 127.0.0.1 &
-          for i in $(seq 1 30); do curl -fs http://127.0.0.1:4174/ >/dev/null && break; sleep 1; done
-          node .github/screenshot.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: dataflow-screenshots
-          path: shots/
-          if-no-files-found: ignore
-
   docker:
     runs-on: ubuntu-latest
     steps:
