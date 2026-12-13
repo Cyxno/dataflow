@@ -49,6 +49,9 @@ jobs:
       - name: Build and push image
         run: |
           set -euo pipefail
-          docker build -t "$IMAGE_NAME:${{ inputs.image_tag }}" .
+          # Attestation manifests are rejected by this registry/package
+          # setup (observed 2026-12-13); a plain single-platform image
+          # is what production runs, so disable provenance/SBOM export.
+          docker build --provenance=false --sbom=false -t "$IMAGE_NAME:${{ inputs.image_tag }}" .
           docker push "$IMAGE_NAME:${{ inputs.image_tag }}"
           docker inspect "$IMAGE_NAME:${{ inputs.image_tag }}" --format 'image_id={{.Id}} size={{.Size}} arch={{.Architecture}}'
