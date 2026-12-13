@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import { getLocale, getLocaleTag, setLocale, t } from './lib/i18n.svelte';
   import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
-  import { Moon, Sun, Table2, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2 } from 'lucide-svelte';
+  import { Moon, Sun, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2 } from 'lucide-svelte';
+  import DataFlowMark from './components/DataFlowMark.svelte';
   import Home from './components/Home.svelte';
   import ImportWizard from './components/ImportWizard.svelte';
   import { classifyImportFiles } from './lib/formats/import-session';
@@ -124,6 +125,7 @@
     theme = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = theme;
     try {
+      // Legacy SheetSlicer storage key, kept verbatim for compatibility (see storage.ts).
       localStorage.setItem('sheetslicer-theme', theme);
     } catch {
       /* storage unavailable */
@@ -554,10 +556,10 @@
   <header class="flex items-center gap-2.5 border-b border-line bg-surface px-4 py-2.5">
     <button class="flex items-center gap-2.5" onclick={backHome} aria-label={t('app.home')}>
       <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accentfg">
-        <Table2 size={18} strokeWidth={1.9} />
+        <DataFlowMark size={20} />
       </span>
       <span class="text-base font-bold tracking-tight text-fg">
-        Sheet<span class="text-accent">Slicer</span>
+        Data<span class="text-accent">Flow</span>
       </span>
     </button>
     <span class="ml-1 hidden text-sm text-faint sm:inline">{t('app.tagline')}</span>
