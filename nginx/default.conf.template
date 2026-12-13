@@ -4,6 +4,16 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # --- MIME types -------------------------------------------------------
+    # Stock nginx mime.types has no .webmanifest entry, so the PWA
+    # manifest would be served as application/octet-stream. The include
+    # keeps every stock type intact (a bare types{} block would replace
+    # them all).
+    types {
+        include /etc/nginx/mime.types;
+        application/manifest+json webmanifest;
+    }
+
     # --- Compression -------------------------------------------------
     gzip on;
     gzip_min_length 1024;

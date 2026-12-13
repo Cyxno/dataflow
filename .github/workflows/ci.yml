@@ -55,3 +55,5 @@ jobs:
           done
           curl -fs http://127.0.0.1:18080/healthz
           curl -fs http://127.0.0.1:18080/ | grep -q "DataFlow"
+          curl -fsI http://127.0.0.1:18080/manifest.webmanifest | grep -qi "Content-Type: application/manifest+json"
+          curl -fsI http://127.0.0.1:18080/favicon.svg | grep -qi "Content-Type: image/svg+xml"
