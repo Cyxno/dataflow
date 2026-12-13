@@ -125,7 +125,7 @@ export class ApiFetchError extends Error {
   constructor(
     kind: ApiErrorKind,
     message: string,
-    extra?: { status?: number; retryAfterMs?: number; excerpt?: string },
+    extra?: { status?: number | undefined; retryAfterMs?: number | undefined; excerpt?: string | undefined },
   ) {
     super(message);
     this.name = 'ApiFetchError';
