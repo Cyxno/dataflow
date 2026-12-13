@@ -13,6 +13,18 @@
   } from '../lib/api/import-payload.js';
   import { validateApiUrl } from '../lib/api/planner.js';
   import {
+    addApiConnection,
+    createApiConnection,
+    loadApiConnections,
+    removeApiConnection,
+    toExecutorConfig,
+    touchApiConnection,
+    upsertApiConnection,
+    validateApiConnection,
+    type ApiConnection,
+    type ApiConnectionInput,
+  } from '../lib/api/connections.js';
+  import {
     ApiFetchError,
     DEFAULT_API_LIMITS,
     type ApiImportConfig,
@@ -38,6 +50,206 @@
   let headerRows = $state<{ name: string; value: string; secret: boolean }[]>([
     { name: '', value: '', secret: false },
   ]);
+  // --- Saved connections (Fase F) -----------------------------------------
+  let connections = $state<ApiConnection[]>([]);
+  let connSearch = $state('');
+  let loadedId = $state<string | null>(null);
+  let saveName = $state('');
+  let saveErrors = $state<string[]>([]);
+  let saveOk = $state(false);
+  let testingId = $state<string | null>(null);
+  let testResults = $state<Record<string, string>>({});
+
+  const filteredConnections = $derived.by(() => {
+    const q = connSearch.trim().toLowerCase();
+    if (q === '') return connections;
+    return connections.filter(
+      (c) => c.name.toLowerCase().includes(q) || c.url.toLowerCase().includes(q),
+    );
+  });
+
+  function refreshConnections(): void {
+    connections = loadApiConnections();
+  }
+  refreshConnections();
+
+  function applyPaginationToForm(spec: ApiConnection['pagination']): void {
+    pagKind = spec?.kind ?? 'none';
+    if (spec?.kind === 'page') {
+      pageParam = spec.pageParam;
+      sizeParam = spec.sizeParam ?? '';
+      pageSizeText = spec.pageSize !== undefined ? String(spec.pageSize) : '';
+      startPageText = spec.startPage !== undefined ? String(spec.startPage) : '';
+    } else if (spec?.kind === 'offset') {
+      offsetParam = spec.offsetParam;
+      limitParam = spec.limitParam;
+      pageSizeText = String(spec.pageSize);
+    } else if (spec?.kind === 'cursor') {
+      cursorParam = spec.cursorParam;
+      cursorPath = spec.cursorPath;
+    } else if (spec?.kind === 'next-link') {
+      bodyNextPath = spec.bodyNextPath ?? '';
+    }
+  }
+
+  function loadIntoForm(conn: ApiConnection): void {
+    clearAuthSecrets();
+    url = conn.url;
+    method = conn.method;
+    queryRows = Object.entries(conn.query).map(([k, v]) => ({ k, v }));
+    if (queryRows.length === 0) queryRows = [{ k: '', v: '' }];
+    headerRows = conn.headers.map((h) => ({
+      name: h.name,
+      value: h.kind === 'literal' ? (h.value ?? '') : '',
+      secret: h.kind === 'secret',
+    }));
+    if (headerRows.length === 0) headerRows = [{ name: '', value: '', secret: false }];
+    authKind = conn.auth.kind;
+    if (conn.auth.kind === 'api-key') apiKeyHeader = conn.auth.header;
+    if (conn.auth.kind === 'basic') basicUser = conn.auth.username;
+    recordsPath = conn.recordsPath ?? '';
+    applyPaginationToForm(conn.pagination);
+    loadedId = conn.id;
+    saveName = conn.name;
+    saveErrors = [];
+    saveOk = false;
+    fetched = null;
+    assembled = null;
+    preview = null;
+    fetchError = null;
+    step = 1;
+  }
+
+  function sessionSecretsFromForm(): { authSecret?: string; headerSecrets: Record<string, string> } {
+    const headerSecrets: Record<string, string> = {};
+    for (const r of headerRows) {
+      if (r.secret && r.name.trim() !== '') headerSecrets[r.name.trim()] = r.value;
+    }
+    const authSecret =
+      authKind === 'bearer'
+        ? authToken
+        : authKind === 'api-key'
+          ? apiKeyValue
+          : authKind === 'basic'
+            ? basicPass
+            : undefined;
+    return { authSecret, headerSecrets };
+  }
+
+  async function testConnection(conn: ApiConnection): Promise<void> {
+    if (testingId !== null) return;
+    testingId = conn.id;
+    const config = toExecutorConfig(conn, sessionSecretsFromForm());
+    config.limits = { ...config.limits, maxPages: 1 };
+    try {
+      const result = await executeApiImport(config);
+      connections = touchApiConnection(connections, conn.id, true);
+      testResults = {
+        ...testResults,
+        [conn.id]: t('api.testOk', { count: formatCount(result.totalRecords, getLocaleTag()) }),
+      };
+    } catch (e) {
+      connections = touchApiConnection(connections, conn.id, false);
+      testResults = { ...testResults, [conn.id]: errorText(e) };
+    } finally {
+      testingId = null;
+    }
+  }
+
+  function duplicateConnection(conn: ApiConnection): void {
+    const copy = createApiConnection({
+      name: conn.name + t('api.copySuffix'),
+      url: conn.url,
+      method: conn.method,
+      query: { ...conn.query },
+      headers: conn.headers.map((h) => ({ ...h })),
+      auth: { ...conn.auth },
+      ...(conn.pagination ? { pagination: conn.pagination } : {}),
+      ...(conn.recordsPath ? { recordsPath: conn.recordsPath } : {}),
+      ...(conn.limits ? { limits: { ...conn.limits } } : {}),
+      ...(conn.expectedOrigin ? { expectedOrigin: conn.expectedOrigin } : {}),
+      ...(conn.rootPath !== undefined ? { rootPath: conn.rootPath } : {}),
+      ...(conn.arrayHandling !== undefined ? { arrayHandling: conn.arrayHandling } : {}),
+      ...(conn.separator !== undefined ? { separator: conn.separator } : {}),
+    });
+    connections = addApiConnection(connections, copy);
+  }
+
+  function deleteConnection(conn: ApiConnection): void {
+    connections = removeApiConnection(connections, conn.id);
+    if (loadedId === conn.id) loadedId = null;
+    const next = { ...testResults };
+    delete next[conn.id];
+    testResults = next;
+  }
+
+  function saveConnection(): void {
+    saveErrors = [];
+    saveOk = false;
+    const fallbackName = (() => {
+      try {
+        return new URL(origin).host;
+      } catch {
+        return t('api.defaultName');
+      }
+    })();
+    const input: ApiConnectionInput = {
+      name: saveName.trim() || fallbackName,
+      url: url.trim(),
+      method,
+      query: Object.fromEntries(queryRows.filter((r) => r.k.trim() !== '').map((r) => [r.k.trim(), r.v])),
+      headers: headerRows
+        .filter((r) => r.name.trim() !== '')
+        .map((r) => ({
+          name: r.name.trim(),
+          kind: (r.secret ? 'secret' : 'literal') as 'literal' | 'secret',
+          ...(r.secret ? {} : { value: r.value }),
+        })),
+      auth:
+        authKind === 'bearer'
+          ? { kind: 'bearer' }
+          : authKind === 'api-key'
+            ? { kind: 'api-key', header: apiKeyHeader.trim() || 'X-API-Key' }
+            : authKind === 'basic'
+              ? { kind: 'basic', username: basicUser }
+              : { kind: 'none' },
+      pagination: buildPagination(),
+      ...(recordsPath.trim() ? { recordsPath: recordsPath.trim() } : {}),
+      ...(origin ? { expectedOrigin: origin } : {}),
+      ...(selectedRoot !== AUTO_ROOT ? { rootPath: selectedRoot } : {}),
+      arrayHandling,
+    };
+    const validated = validateApiConnection(input);
+    if (!validated.ok) {
+      saveErrors = validated.errors;
+      return;
+    }
+    if (loadedId) {
+      const existing = connections.find((c) => c.id === loadedId);
+      const updated: ApiConnection = {
+        ...validated.value,
+        id: loadedId,
+        version: 1,
+        createdAt: existing?.createdAt ?? Date.now(),
+        updatedAt: Date.now(),
+        ...(existing?.lastFetchAt !== undefined ? { lastFetchAt: existing.lastFetchAt } : {}),
+        ...(existing?.lastFetchOk !== undefined ? { lastFetchOk: existing.lastFetchOk } : {}),
+      };
+      connections = upsertApiConnection(connections, updated);
+    } else {
+      const created = createApiConnection(validated.value);
+      connections = addApiConnection(connections, created);
+      loadedId = created.id;
+    }
+    saveOk = true;
+  }
+
+  function fetchStatusText(conn: ApiConnection): string {
+    if (conn.lastFetchAt === undefined) return t('api.neverFetched');
+    const when = new Date(conn.lastFetchAt).toLocaleString(getLocaleTag());
+    return conn.lastFetchOk ? t('api.lastFetchOk', { when }) : t('api.lastFetchFail', { when });
+  }
+
   let method = $state<'GET' | 'POST'>('GET');
   let bodyText = $state('');
   let postConfirmed = $state(false);
@@ -309,6 +521,7 @@
       fetched = result;
       // Secrets are no longer needed once the fetch completed.
       clearAuthSecrets();
+      if (loadedId) connections = touchApiConnection(connections, loadedId, true);
       assembled = assembleApiPayload(result.pages, recordsPath.trim());
       rootCandidates = assembled.multiPage ? [] : apiRootCandidates(result.pages[0]!.body);
       selectedRoot = AUTO_ROOT;
@@ -317,6 +530,7 @@
     } catch (e) {
       fetching = false;
       fetchError = errorText(e);
+      if (loadedId) connections = touchApiConnection(connections, loadedId, false);
     }
   }
 
@@ -416,7 +630,48 @@
 
   {#if step === 1}
     <section class="animate-fade-up mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop sm:p-5" data-testid="api-step-connection">
-      <label class="block">
+      <fieldset class="rounded-lg border border-line p-3">
+        <legend class="px-1 text-sm font-semibold text-fg">{t('api.savedTitle')}</legend>
+        <input
+          type="text"
+          class="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg"
+          placeholder={t('api.searchPh')}
+          bind:value={connSearch}
+          data-testid="api-conn-search"
+          aria-label={t('api.searchPh')}
+        />
+        {#if connections.length === 0}
+          <p class="mt-2 text-sm text-muted">{t('api.noSaved')}</p>
+        {:else if filteredConnections.length === 0}
+          <p class="mt-2 text-sm text-muted">{t('api.searchPh')}</p>
+        {:else}
+          <ul class="mt-2 divide-y divide-line">
+            {#each filteredConnections as conn, i (conn.id)}
+              <li class="py-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="font-medium text-fg">{conn.name}</span>
+                  <span class="font-mono text-xs text-faint">{conn.url}</span>
+                  <span class="text-xs {conn.lastFetchOk ? 'text-success' : 'text-muted'}">{fetchStatusText(conn)}</span>
+                  <span class="ml-auto inline-flex gap-1">
+                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2" onclick={() => loadIntoForm(conn)} data-testid={`api-conn-load-${i}`}>{t('api.load')}</button>
+                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-50" disabled={testingId !== null} onclick={() => void testConnection(conn)} data-testid={`api-conn-test-${i}`}>{t('api.testButton')}</button>
+                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2" onclick={() => duplicateConnection(conn)} data-testid={`api-conn-dup-${i}`}>{t('api.duplicate')}</button>
+                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-danger hover:bg-surface2" onclick={() => deleteConnection(conn)} data-testid={`api-conn-del-${i}`}>{t('api.deleteButton')}</button>
+                  </span>
+                </div>
+                {#if testResults[conn.id]}
+                  <p class="mt-1 text-sm text-muted" role="status">{testResults[conn.id]}</p>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if loadedId}
+          <p class="mt-2 text-sm text-muted" role="status">{t('api.loadedHint')}</p>
+        {/if}
+      </fieldset>
+
+      <label class="mt-4 block">
         <span class="mb-1 block font-medium text-fg">{t('api.methodLabel')}</span>
         <select class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-56" bind:value={method} data-testid="api-method">
           <option value="GET">{t('api.methodGet')}</option>
@@ -759,6 +1014,27 @@
           {t('api.summarySheets', { count: preview.sheets.length })}
         </p>
       {/if}
+
+      <fieldset class="mt-6 rounded-lg border border-line p-3">
+        <legend class="px-1 text-sm font-semibold text-fg">{t('api.saveConnection')}</legend>
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="block flex-1">
+            <span class="mb-1 block text-sm font-medium text-fg">{t('api.connectionName')}</span>
+            <input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={saveName} data-testid="api-conn-name" />
+          </label>
+          <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={saveConnection} data-testid="api-save-connection">
+            {t('api.saveConnection')}
+          </button>
+        </div>
+        {#if saveErrors.length > 0}
+          <div class="mt-2 rounded-lg bg-dangersoft px-3 py-2 text-sm text-danger" role="alert">
+            {#each saveErrors as err (err)}<p>{err}</p>{/each}
+          </div>
+        {:else if saveOk}
+          <p class="mt-2 text-sm text-success" role="status">{t('api.savedOk')}</p>
+        {/if}
+        <p class="mt-2 text-xs text-faint">{t('api.authMemoryNote')}</p>
+      </fieldset>
 
       <div class="mt-6 flex justify-between gap-2">
         <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={() => (step = 2)}>
