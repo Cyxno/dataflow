@@ -42,6 +42,7 @@
     Dataset,
     FilterOp,
     SheetViewState,
+    SheetSourceMetadata,
     SortSpec,
   } from '../lib/types';
   import { uid } from '../lib/types';
@@ -97,6 +98,7 @@
   } from '../lib/export-templates';
   import { buildCsvString } from '../lib/csv';
   import { TsvExportAdapter } from '../lib/formats/tsv-adapter.js';
+  import { JsonExportAdapter } from '../lib/formats/json-adapter.js';
   import {
     buildXlsxWorkbookBlob,
     cancelXlsxExport,
@@ -125,7 +127,7 @@
     /** Per-sheet view state owned by the parent (survives sheet switches). */
     viewState: SheetViewState;
     /** All worksheets in the workbook (for multi-sheet export). */
-    workbookSheets: { id: string; name: string; dataset: Dataset }[];
+    workbookSheets: { id: string; name: string; dataset: Dataset; source?: SheetSourceMetadata }[];
     activeSheetId: string;
     onDatasetChange: (ds: Dataset) => void;
     onDropFiles: (files: File[]) => void;
@@ -1054,8 +1056,10 @@
     return { columns: dataset.columns, rows: dataset.rows };
   }
 
-  /** Builds the worksheet payloads for an XLSX export per the dialog's scope choices. */
-  function sheetsForExport(config: ExportConfig): { name: string; columns: Column[]; rows: string[][] }[] {
+  /** Builds the worksheet payloads for an XLSX/JSON export per the dialog's scope choices. */
+  function sheetsForExport(
+    config: ExportConfig,
+  ): { name: string; columns: Column[]; rows: string[][]; source?: SheetSourceMetadata }[] {
     const selected =
       config.sheetScope === 'workbook'
         ? workbookSheets
@@ -1070,6 +1074,7 @@
           name: config.sheetScope === 'active' ? config.excel.sheetName : sheet.name,
           columns: sel.columns,
           rows: sel.rows,
+          ...(sheet.source ? { source: sheet.source } : {}),
         };
       }
       if (config.mode === 'view') {
@@ -1081,9 +1086,15 @@
           name: sheet.name,
           columns: cols.map((v) => v.col),
           rows: sheet.dataset.rows.map((r) => cols.map((v) => r[v.idx] ?? '')),
+          ...(sheet.source ? { source: sheet.source } : {}),
         };
       }
-      return { name: sheet.name, columns: sheet.dataset.columns, rows: sheet.dataset.rows };
+      return {
+        name: sheet.name,
+        columns: sheet.dataset.columns,
+        rows: sheet.dataset.rows,
+        ...(sheet.source ? { source: sheet.source } : {}),
+      };
     });
   }
 
@@ -1094,6 +1105,7 @@
       const sel = exportSelection(config.mode);
       let exportedRows = sel.rows.length;
       let templateWarningCount = 0;
+      let exportWarnings: string[] = [];
       if (config.format === 'xlsx') {
         let sheets: { name: string; columns: Column[]; rows: string[][] }[];
         const tpl = config.templateId ? exportTemplates.find((t) => t.id === config.templateId) : undefined;
@@ -1114,6 +1126,23 @@
         }
         exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
         const blob = await buildXlsxWorkbookBlob(sheets, config.excel, (p) => (exportProgress = p));
+        downloadBlob(blob, config.fileName);
+      } else if (config.format === 'json') {
+        // Fase 3: JSON export via the shared adapter (scope/view rules
+        // come from sheetsForExport; provenance defaults live there).
+        const sheets = sheetsForExport(config);
+        exportedRows = sheets.reduce((sum, s) => sum + s.rows.length, 0);
+        const blob = await new JsonExportAdapter().build(
+          sheets,
+          {
+            format: 'json',
+            pretty: config.jsonPretty,
+            ...(config.jsonEmptyAs !== 'auto' ? { emptyAs: config.jsonEmptyAs } : {}),
+            multiSheet: config.jsonMultiSheet,
+            flattenSeparator: config.jsonSeparator,
+          },
+          { onWarning: (m) => exportWarnings.push(m) },
+        );
         downloadBlob(blob, config.fileName);
       } else if (config.format === 'tsv') {
         // Fase 2: TSV goes through the shared ExportAdapter contract
@@ -1136,7 +1165,8 @@
         t('editor.toastExported', { name: config.fileName, count: exportedRows }) +
           (templateWarningCount > 0
             ? t('editor.toastTemplateSkipped', { count: templateWarningCount })
-            : ''),
+            : '') +
+          (exportWarnings.length > 0 ? ` ${exportWarnings.join(' ')}` : ''),
       );
     } catch (err) {
       if (err instanceof ExportCancelledError) {

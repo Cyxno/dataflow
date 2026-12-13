@@ -117,17 +117,17 @@ describe('format detector', () => {
 /* ------------------------------------------------------------------ */
 
 describe('adapter registry', () => {
-  it('registers CSV, TSV and XLSX by default', () => {
-    expect(registeredImportFormats().sort()).toEqual(['csv', 'tsv', 'xlsx']);
-    expect(registeredExportFormats().sort()).toEqual(['csv', 'tsv', 'xlsx']);
+  it('registers CSV, TSV, JSON and XLSX by default', () => {
+    expect(registeredImportFormats().sort()).toEqual(['csv', 'json', 'tsv', 'xlsx']);
+    expect(registeredExportFormats().sort()).toEqual(['csv', 'json', 'tsv', 'xlsx']);
     expect(getImportAdapter('csv')).toBeInstanceOf(CsvImportAdapter);
     expect(getImportAdapter('xlsx')).toBeInstanceOf(XlsxImportAdapter);
     expect(getExportAdapter('csv')).toBeInstanceOf(CsvExportAdapter);
     expect(getExportAdapter('xlsx')).toBeInstanceOf(XlsxExportAdapter);
   });
 
-  it('future formats are detectable but not registered yet (json/xml/ods)', () => {
-    for (const f of ['json', 'xml', 'ods'] as const) {
+  it('future formats are detectable but not registered yet (xml/ods)', () => {
+    for (const f of ['xml', 'ods'] as const) {
       expect(hasImportAdapter(f)).toBe(false);
       expect(hasExportAdapter(f)).toBe(false);
       expect(() => getImportAdapter(f)).toThrow(FormatNotRegisteredError);

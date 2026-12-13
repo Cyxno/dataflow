@@ -91,6 +91,8 @@ export interface AdapterHooks {
   signal?: AbortSignal;
   onProgress?: (progress: ImportProgress) => void;
   onExportProgress?: (progress: XlsxProgress) => void;
+  /** Non-fatal export findings (e.g. unflatten conflicts) as plain messages. */
+  onWarning?: (message: string) => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -128,6 +130,12 @@ export interface ImportSheetResult {
   labels: string[];
   /** Uniform-width string grid, aligned 1:1 with `labels`. */
   dataRows: string[][];
+  /**
+   * Per-column source descriptors aligned 1:1 with `labels` (0.5.0
+   * Fase 3): escaped reconstruction path + kind, turned into
+   * `Column.sourcePath`/`sourceKind` when the Dataset is built.
+   */
+  columnSources?: { path: string; kind: 'value' | 'json' }[];
   /** Import provenance (0.5.0 §5.3); absent = safe defaults at export. */
   source?: SheetSourceMetadata;
   /** Spreadsheet diagnostics, mirroring the existing XLSX counters. */
@@ -182,6 +190,9 @@ export interface ExportSheetInput {
   name: string;
   columns: Column[];
   rows: string[][];
+  /** Worksheet provenance (0.5.0 Fase 3): lets exporters default
+   *  null/empty handling from import metadata. Optional/additive. */
+  source?: SheetSourceMetadata;
 }
 
 /** Per-format option variants. JSON/XML/TSV/ODS variants are typed now

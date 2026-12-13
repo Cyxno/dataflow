@@ -32,7 +32,7 @@ export interface SheetSourceMetadata {
   /** JSON/XML flatten separator (default '.'). */
   flattenSeparator?: string;
   /** How nested arrays were represented in cells. */
-  arrayHandling?: 'json-string';
+  arrayHandling?: 'json-string' | 'expand-safe' | 'separate-sheet';
   /** XML: document root element name. */
   rootElement?: string;
   /** XML: element treated as one record/row. */
@@ -47,6 +47,14 @@ export interface SheetSourceMetadata {
   formulaWithoutValue?: number;
   /** Spreadsheet imports: merged-cell ranges flattened into the grid. */
   mergedCells?: number;
+  /** JSON imports (0.5.0 Fase 3): at least one source value was null. */
+  nullsPresent?: boolean;
+  /**
+   * JSON imports: the root was an array of primitives, imported as a
+   * single `value` column. Exporters may reconstruct the primitive
+   * array when this is set and the sheet has exactly that column.
+   */
+  primitiveArray?: boolean;
 }
 
 export interface Column {

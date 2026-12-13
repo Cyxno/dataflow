@@ -102,7 +102,12 @@ export function sanitizeSheetSource(raw: unknown): SheetSourceMetadata | undefin
   str('rootElement');
   str('recordElement');
   str('attributePrefix');
-  if (r.arrayHandling === 'json-string') out.arrayHandling = 'json-string';
+  if (
+    r.arrayHandling === 'json-string' ||
+    r.arrayHandling === 'expand-safe' ||
+    r.arrayHandling === 'separate-sheet'
+  )
+    out.arrayHandling = r.arrayHandling;
   if (Array.isArray(r.namespaces)) {
     const ns = r.namespaces.filter(
       (n): n is { prefix: string; uri: string } =>
@@ -120,6 +125,8 @@ export function sanitizeSheetSource(raw: unknown): SheetSourceMetadata | undefin
   num('formulaCells');
   num('formulaWithoutValue');
   num('mergedCells');
+  if (r.nullsPresent === true) out.nullsPresent = true;
+  if (r.primitiveArray === true) out.primitiveArray = true;
   return out;
 }
 

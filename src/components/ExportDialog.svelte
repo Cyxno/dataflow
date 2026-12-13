@@ -16,13 +16,18 @@
   import type { Column } from '../lib/types';
 
   export interface ExportConfig {
-    format: 'xlsx' | 'csv' | 'tsv';
+    format: 'xlsx' | 'csv' | 'tsv' | 'json';
     mode: 'view' | 'all';
     fileName: string;
     excel: ExcelExportOptions;
     csvDelimiter: string;
     /** Delimited formats only (0.5.0 Fase 2): write the header row. Default true. */
     includeHeader: boolean;
+    /** JSON only (0.5.0 Fase 3). `jsonEmptyAs: 'auto'` defers to provenance. */
+    jsonPretty: boolean;
+    jsonEmptyAs: 'auto' | 'omit' | 'null' | 'empty-string';
+    jsonMultiSheet: 'active' | 'keyed-object';
+    jsonSeparator: string;
     /** Which worksheets to include (XLSX only; CSV always exports the active sheet). */
     sheetScope: 'workbook' | 'active' | 'selected';
     selectedSheetIds: string[];
@@ -76,7 +81,7 @@
     onManageTemplates,
   }: Props = $props();
 
-  let format = $state<'xlsx' | 'csv' | 'tsv'>('xlsx');
+  let format = $state<'xlsx' | 'csv' | 'tsv' | 'json'>('xlsx');
   let mode = $state<'view' | 'all'>('view');
   let sheetScope = $state<'workbook' | 'active' | 'selected'>('active');
   let selectedIds = $state<Set<string>>(new Set());
@@ -84,6 +89,10 @@
   let excel = $state<ExcelExportOptions>({ ...DEFAULT_EXCEL_OPTIONS });
   let csvDelimiter = $state(',');
   let includeHeader = $state(true);
+  let jsonPretty = $state(true);
+  let jsonEmptyAs = $state<'auto' | 'omit' | 'null' | 'empty-string'>('auto');
+  let jsonMultiSheet = $state<'active' | 'keyed-object'>('active');
+  let jsonSeparator = $state('.');
 
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
@@ -135,7 +144,9 @@
     wasOpen = open;
   });
 
-  const ext = $derived(format === 'xlsx' ? '.xlsx' : format === 'tsv' ? '.tsv' : '.csv');
+  const ext = $derived(
+    format === 'xlsx' ? '.xlsx' : format === 'tsv' ? '.tsv' : format === 'json' ? '.json' : '.csv',
+  );
   const rowCount = $derived(mode === 'view' ? viewRows : totalRows);
   const selectedSheets = $derived(
     sheetScope === 'workbook'
@@ -145,7 +156,7 @@
         : sheets.filter((s) => selectedIds.has(s.id)),
   );
   const size = $derived(
-    format !== 'xlsx'
+    format !== 'xlsx' && format !== 'json'
       ? 'normal'
       : templateResolution
         ? exportSizeForSheets(
@@ -195,6 +206,10 @@
       excel: { ...excel },
       csvDelimiter,
       includeHeader,
+      jsonPretty,
+      jsonEmptyAs,
+      jsonMultiSheet,
+      jsonSeparator: jsonSeparator.length === 1 ? jsonSeparator : '.',
       sheetScope,
       selectedSheetIds: [...selectedIds],
       templateId: format === 'xlsx' ? selectedTemplateId : null,
@@ -237,6 +252,11 @@
               <input type="radio" bind:group={format} value="tsv" class="accent-accent" />
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">TSV (.tsv)</span><span class="block text-xs text-muted">{t('export.tsvSub')}</span></span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'json' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+              <input type="radio" bind:group={format} value="json" class="accent-accent" />
+              <FileText size={17} class="text-muted" />
+              <span class="min-w-0"><span class="block font-medium text-fg">JSON (.json)</span><span class="block text-xs text-muted">{t('export.jsonSub')}</span></span>
             </label>
           </div>
         </fieldset>
@@ -367,7 +387,7 @@
               {t('export.scopeNote')}
             </p>
           </fieldset>
-        {:else if format !== 'xlsx' && sheets.length > 1}
+        {:else if (format === 'csv' || format === 'tsv') && sheets.length > 1}
           <p class="text-xs text-muted">{t('export.csvActiveOnly')}</p>
         {/if}
 
@@ -431,6 +451,43 @@
               <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoFilter} class="h-4 w-4 accent-accent" /> {t('export.autoFilter')}</label>
               <label class="flex cursor-pointer items-center gap-2 text-fg"><input type="checkbox" bind:checked={excel.autoWidths} class="h-4 w-4 accent-accent" /> {t('export.fitWidths')}</label>
             </div>
+          </div>
+        {:else if format === 'json'}
+          <div class="space-y-3 rounded-lg bg-surface2 p-3">
+            <label class="flex cursor-pointer items-center gap-2 text-fg">
+              <input type="checkbox" bind:checked={jsonPretty} class="h-4 w-4 accent-accent" data-testid="export-json-pretty" />
+              {t('export.jsonPretty')}
+            </label>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.jsonEmptyAs')}</span>
+                <select bind:value={jsonEmptyAs} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-json-empty">
+                  <option value="auto">{t('export.jsonEmptyAuto')}</option>
+                  <option value="omit">{t('export.jsonEmptyOmit')}</option>
+                  <option value="null">{t('export.jsonEmptyNull')}</option>
+                  <option value="empty-string">{t('export.jsonEmptyString')}</option>
+                </select>
+              </label>
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.nestingSeparator')}</span>
+                <input
+                  bind:value={jsonSeparator}
+                  maxlength="1"
+                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  data-testid="export-json-separator"
+                  aria-label={t('export.nestingSeparator')}
+                />
+              </label>
+            </div>
+            {#if sheets.length > 1}
+              <label class="block">
+                <span class="mb-1 block text-xs font-medium text-muted">{t('export.jsonMultiSheet')}</span>
+                <select bind:value={jsonMultiSheet} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-json-multisheet">
+                  <option value="active">{t('export.jsonMultiActive')}</option>
+                  <option value="keyed-object">{t('export.jsonMultiKeyed')}</option>
+                </select>
+              </label>
+            {/if}
           </div>
         {:else if format === 'tsv'}
           <div class="space-y-2">

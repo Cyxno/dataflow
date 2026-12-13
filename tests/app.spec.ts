@@ -84,6 +84,42 @@ test('TSV upload → preview (tab) → editor → TSV export with/without header
   expect(text2).not.toContain('name\tage');
 });
 
+test('JSON upload → structure preview → editor → JSON export round-trip (0.5.0 Fase 3)', async ({
+  page,
+}) => {
+  const file = path.join(process.cwd(), 'tests/fixtures/json-people.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      data: [
+        { name: 'Alice', address: { city: 'Amsterdam' } },
+        { name: 'Bob', address: { city: 'Rotterdam' } },
+      ],
+    }),
+  );
+  await page.goto('/');
+  await page.getByTestId('file-input').setInputFiles(file);
+  await expect(page.getByTestId('open-editor-json')).toBeVisible();
+  await expect(page.getByText('address.city').first()).toBeVisible();
+  await page.getByTestId('open-editor-json').click();
+  await expect(page.getByTestId('data-table')).toBeVisible();
+  await expect(page.getByText('Amsterdam', { exact: true }).first()).toBeVisible();
+
+  await page.getByTestId('export-open').click();
+  await page.locator('label', { hasText: 'JSON (.json)' }).click();
+  await expect(page.getByTestId('export-json-pretty')).toBeChecked();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTestId('export-confirm').click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/\.json$/);
+  const parsed = JSON.parse(fs.readFileSync(await download.path(), 'utf8')) as unknown;
+  expect(parsed).toEqual([
+    { name: 'Alice', address: { city: 'Amsterdam' } },
+    { name: 'Bob', address: { city: 'Rotterdam' } },
+  ]);
+});
+
 test('search narrows rows and clearing restores them', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);

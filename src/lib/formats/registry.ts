@@ -15,6 +15,7 @@
 import type { FormatId } from '../types.js';
 import { CsvExportAdapter, CsvImportAdapter } from './csv-adapter.js';
 import { FormatNotRegisteredError, type ExportAdapter, type ImportAdapter } from './types.js';
+import { JsonExportAdapter, JsonImportAdapter } from './json-adapter.js';
 import { TsvExportAdapter, TsvImportAdapter } from './tsv-adapter.js';
 import { XlsxExportAdapter, XlsxImportAdapter } from './xlsx-adapter.js';
 
@@ -75,6 +76,8 @@ export function registerDefaultAdapters(): void {
   registerExportAdapter(new CsvExportAdapter());
   registerImportAdapter(new TsvImportAdapter());
   registerExportAdapter(new TsvExportAdapter());
+  registerImportAdapter(new JsonImportAdapter());
+  registerExportAdapter(new JsonExportAdapter());
   registerImportAdapter(new XlsxImportAdapter());
   registerExportAdapter(new XlsxExportAdapter());
 }
