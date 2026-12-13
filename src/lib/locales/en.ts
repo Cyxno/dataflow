@@ -1235,6 +1235,7 @@ export const en = {
   'api.secretPromptTitle': 'Enter credentials',
   'join.created': 'Joined sheet created',
   'join.noSecondSheet': 'Joining needs at least two sheets. Import or add another sheet first.',
+  'join.tooLarge': 'Too large — maximum {max} rows. Refine the keys or filters first.',
 } as const;
 
 export type TranslationKey = keyof typeof en;

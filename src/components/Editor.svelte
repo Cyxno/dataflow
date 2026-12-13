@@ -21,6 +21,7 @@
     AlertTriangle,
     ClipboardCheck,
     RefreshCw,
+    GitMerge,
     LayoutGrid,
     Plus,
     Replace,
@@ -48,6 +49,7 @@
   } from '../lib/types';
   import { uid } from '../lib/types';
   import RefreshDialog from './RefreshDialog.svelte';
+  import JoinDialog from './JoinDialog.svelte';
   import { loadApiConnections } from '../lib/api/connections';
   import { buildDataset } from '../lib/import-build';
   import type { ImportResult } from '../lib/formats/types';
@@ -155,6 +157,13 @@
 
   // --- API refresh (0.6.0 Fase F) -------------------------------------------
   let refreshOpen = $state(false);
+  let joinOpen = $state(false);
+
+  function applyJoin(name: string, ds: Dataset): void {
+    onAddSheet?.(name, ds);
+    joinOpen = false;
+    notify(t('join.created'), 'success');
+  }
   const activeSource = $derived(
     workbookSheets.find((s) => s.id === activeSheetId)?.source,
   );
@@ -1505,6 +1514,15 @@
       </button>
     {/if}
 
+    <button
+      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+      onclick={() => (joinOpen = true)}
+      aria-label={t('join.title')}
+      data-testid="editor-join"
+    >
+      <GitMerge size={15} /> <span class="hidden sm:inline">{t('join.title')}</span>
+    </button>
+
     <div class="relative">
       <button
         class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
@@ -2072,6 +2090,15 @@
       </button>
     {/each}
   </div>
+{/if}
+
+{#if joinOpen}
+  <JoinDialog
+    sheets={workbookSheets}
+    initialLeftId={activeSheetId}
+    onCommit={applyJoin}
+    onClose={() => (joinOpen = false)}
+  />
 {/if}
 
 {#if refreshOpen && refreshConnection}

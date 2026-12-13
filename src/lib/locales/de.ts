@@ -1148,4 +1148,5 @@ export const de: TranslationDict = {
   'api.secretPromptTitle': 'Zugangsdaten eingeben',
   'join.created': 'Verknüpftes Blatt erstellt',
   'join.noSecondSheet': 'Für einen Join werden mindestens zwei Blätter benötigt. Importiere oder füge zuerst ein weiteres Blatt hinzu.',
+  'join.tooLarge': 'Zu groß — maximal {max} Zeilen. Verfeinere zuerst die Schlüssel oder Filter.',
 };

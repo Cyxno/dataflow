@@ -1148,4 +1148,5 @@ export const fr: TranslationDict = {
   'api.secretPromptTitle': 'Saisir les identifiants',
   'join.created': 'Feuille jointe créée',
   'join.noSecondSheet': 'La jointure nécessite au moins deux feuilles. Importez ou ajoutez d’abord une autre feuille.',
+  'join.tooLarge': 'Trop volumineux — maximum {max} lignes. Affinez d’abord les clés ou les filtres.',
 };

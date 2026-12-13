@@ -1212,4 +1212,5 @@ export const nl: TranslationDict = {
   'api.secretPromptTitle': 'Voer credentials in',
   'join.created': 'Join-sheet aangemaakt',
   'join.noSecondSheet': 'Voor een join zijn minstens twee sheets nodig. Importeer of voeg eerst een andere sheet toe.',
+  'join.tooLarge': 'Te groot — maximaal {max} rijen. Verfijn eerst de sleutels of filters.',
 };
