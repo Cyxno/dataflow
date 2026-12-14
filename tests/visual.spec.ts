@@ -25,7 +25,10 @@ async function openEditor(page: import('@playwright/test').Page): Promise<void> 
 }
 
 // Save-status toont een klok (HH:MM) — maskeren houdt baselines stabiel over minuten.
-const timeMask = (page: import('@playwright/test').Page) => [page.getByTestId('save-status')];
+const timeMask = (page: import('@playwright/test').Page) => [
+  page.getByTestId('save-status'),
+  page.getByTestId('save-status-bar'),
+];
 
 test('visual: home light', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
