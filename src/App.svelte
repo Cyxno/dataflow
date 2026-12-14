@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { getLocale, getLocaleTag, setLocale, t } from './lib/i18n.svelte';
   import { LOCALE_NAMES, SUPPORTED_LOCALES, type Locale } from './lib/i18n';
-  import { Moon, Sun, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2 } from 'lucide-svelte';
+  import { Moon, Sun, CheckCircle2, AlertCircle, Info, Keyboard, Check, CircleDashed, Loader2, Search } from 'lucide-svelte';
   import DataFlowMark from './components/DataFlowMark.svelte';
   import Home from './components/Home.svelte';
   import ImportWizard from './components/ImportWizard.svelte';
@@ -571,20 +571,58 @@
 </script>
 
 <div class="flex h-full flex-col">
-  <header class="flex items-center gap-2.5 border-b border-line bg-surface px-4 py-2.5">
-    <button class="flex items-center gap-2.5" onclick={backHome} aria-label={t('app.home')}>
-      <span class="flex h-8 w-8 items-center justify-center rounded-lg bg-accent text-accentfg">
+  <header
+    class="flex items-center gap-2.5 border-b border-line bg-surface px-3 sm:px-4 {view === 'editor'
+      ? 'py-1.5'
+      : 'py-2.5'}"
+  >
+    <button class="flex shrink-0 items-center gap-2.5" onclick={backHome} aria-label={t('app.home')}>
+      <span
+        class="flex items-center justify-center rounded-control bg-accent text-accentfg {view === 'editor'
+          ? 'h-7 w-7'
+          : 'h-8 w-8'}"
+      >
         <DataFlowMark size={20} />
       </span>
-      <span class="text-base font-bold tracking-tight text-fg">
+      <span class="text-base font-bold tracking-tight whitespace-nowrap text-fg {view === 'editor' ? 'hidden xl:inline' : 'hidden min-[480px]:inline'}">
         Data<span class="text-accent">Flow</span>
       </span>
     </button>
-    <span class="ml-1 hidden text-sm text-faint sm:inline">{t('app.tagline')}</span>
-    <div class="ml-auto flex items-center gap-2">
-      <span class="hidden items-center text-xs text-faint md:inline-flex">{t('app.filesStay')}</span>
+    {#if view === 'editor' && workbook}
+      <SheetTabs
+        embedded
+        sheets={workbook.sheets}
+        activeId={workbook.activeSheetId}
+        onSelect={selectSheet}
+        onRename={renameSheet}
+        onDelete={(id) => (pendingDeleteSheetId = id)}
+        onMove={moveSheet}
+        onAddBlank={addBlankSheet}
+        onAddFromCsv={() => pickAppendFile('csv')}
+        onAddFromExcel={() => pickAppendFile('xlsx')}
+        onCombineCsv={() => combineWorkspaceInput?.click()}
+        onAddFromApi={() => startApiWizard(true)}
+      />
+    {:else}
+      <span class="ml-1 hidden text-sm text-faint sm:inline">{t('app.tagline')}</span>
+    {/if}
+    <div class="ml-auto flex shrink-0 items-center gap-2">
+      {#if view !== 'editor'}
+        <span class="hidden items-center text-xs text-faint md:inline-flex">{t('app.filesStay')}</span>
+      {/if}
       <button
-        class="hidden rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg sm:inline-flex"
+        class="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface px-2 py-1.5 text-xs text-faint transition-colors hover:bg-surface2 hover:text-fg"
+        onclick={() => (paletteOpen = true)}
+        aria-label={t('palette.placeholder')}
+        title={t('palette.placeholder')}
+        data-testid="command-palette-open"
+      >
+        <Search size={14} />
+        <span class="hidden lg:inline">{t('palette.placeholder')}</span>
+        <kbd class="hidden rounded border border-line bg-surface2 px-1 font-mono text-[10px] lg:inline">⌘K</kbd>
+      </button>
+      <button
+        class="hidden rounded-control border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg sm:inline-flex"
         onclick={() => (shortcutsOpen = true)}
         aria-label={t('shortcuts.openAria')}
         title={t('shortcuts.openAria')}
@@ -593,38 +631,40 @@
         <Keyboard size={16} />
       </button>
       {#if saveState.status === 'saved'}
-        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="saved">
+        <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="saved">
           <Check size={13} class="text-success" />
-          {saveState.lastSavedAt
-            ? t('save.savedAt', { time: new Date(saveState.lastSavedAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }) })
-            : t('save.saved')}
+          <span class="hidden sm:inline">
+            {saveState.lastSavedAt
+              ? t('save.savedAt', { time: new Date(saveState.lastSavedAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }) })
+              : t('save.saved')}
+          </span>
         </span>
       {:else if saveState.status === 'dirty'}
-        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="dirty">
-          <CircleDashed size={13} /> {t('save.dirty')}
+        <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="dirty">
+          <CircleDashed size={13} /> <span class="hidden sm:inline">{t('save.dirty')}</span>
         </span>
       {:else if saveState.status === 'saving'}
-        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="saving">
-          <Loader2 size={13} class="animate-spin" /> {t('save.saving')}
+        <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="saving">
+          <Loader2 size={13} class="animate-spin" /> <span class="hidden sm:inline">{t('save.saving')}</span>
         </span>
       {:else if saveState.status === 'session'}
-        <span class="hidden items-center gap-1 text-xs text-muted sm:inline-flex" data-testid="save-status" data-status="session">
-          <CircleDashed size={13} /> {t('save.sessionOnly')}
+        <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="session">
+          <CircleDashed size={13} /> <span class="hidden sm:inline">{t('save.sessionOnly')}</span>
         </span>
       {:else}
         <button
-          class="hidden items-center gap-1 rounded-md px-1 text-xs font-medium text-danger hover:bg-dangersoft sm:inline-flex"
+          class="inline-flex items-center gap-1 rounded-md px-1 text-xs font-medium text-danger hover:bg-dangersoft"
           onclick={persistWorkbook}
           data-testid="save-status-error"
           title={t('save.failed')}
         >
-          <AlertCircle size={13} /> {t('save.failed')}
+          <AlertCircle size={13} /> <span class="hidden sm:inline">{t('save.failed')}</span>
         </button>
       {/if}
       <select
         value={getLocale()}
         onchange={(e) => setLocale((e.currentTarget as HTMLSelectElement).value as Locale)}
-        class="max-w-28 rounded-lg border border-line bg-surface px-1.5 py-1.5 text-xs text-muted hover:text-fg sm:max-w-none"
+        class="max-w-28 rounded-control border border-line bg-surface px-1.5 py-1.5 text-xs text-muted hover:text-fg sm:max-w-none"
         aria-label={t('app.language')}
         title={t('app.language')}
         data-testid="language-select"
@@ -634,7 +674,7 @@
         {/each}
       </select>
       <button
-        class="rounded-lg border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
+        class="rounded-control border border-line bg-surface p-2 text-muted hover:bg-surface2 hover:text-fg"
         onclick={toggleTheme}
         aria-label={theme === 'dark' ? t('app.themeLight') : t('app.themeDark')}
         title={theme === 'dark' ? t('app.lightMode') : t('app.darkMode')}
@@ -708,19 +748,6 @@
       </div>
     {:else if view === 'editor' && workbook && currentSheet && currentViewState}
       <div class="flex h-full flex-col">
-        <SheetTabs
-          sheets={workbook.sheets}
-          activeId={workbook.activeSheetId}
-          onSelect={selectSheet}
-          onRename={renameSheet}
-          onDelete={(id) => (pendingDeleteSheetId = id)}
-          onMove={moveSheet}
-          onAddBlank={addBlankSheet}
-          onAddFromCsv={() => pickAppendFile('csv')}
-          onAddFromExcel={() => pickAppendFile('xlsx')}
-          onCombineCsv={() => combineWorkspaceInput?.click()}
-          onAddFromApi={() => startApiWizard(true)}
-        />
         <div class="min-h-0 flex-1">
           {#key currentSheet.id}
             <Editor
@@ -737,6 +764,7 @@
                 if (wb && sheet) workbook = replaceSheetDataset(wb, sheet.id, ds);
               }}
               onClose={backHome}
+              saveStatus={saveState}
               onDidChange={scheduleSave}
               onAddSheet={addGroupedSheet}
               onSourceChange={(source) => {
