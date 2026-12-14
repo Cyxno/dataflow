@@ -110,8 +110,11 @@ describe('distribution configuration guards', () => {
     const copies = nginx.match(/connect-src 'self' \$\{CONNECT_SRC_EXTRA\}/g) ?? [];
     expect(copies).toHaveLength(3);
     expect(read('Dockerfile')).toContain(
-      'ENV CONNECT_SRC_EXTRA="https: http://localhost:* http://127.0.0.1:* http://[::1]:*"',
+      'ENV CONNECT_SRC_EXTRA="https: http://localhost:* http://127.0.0.1:*"',
     );
+    // Chromium rejects IPv6-literal + wildcard-port host-sources (invalid-source
+    // console warning on every load) — the default must not reintroduce one.
+    expect(read('Dockerfile')).not.toContain('[::1]:*');
     // No widening elsewhere: script/object defaults stay strict.
     expect(nginx).toContain("script-src 'self' 'unsafe-inline'");
     expect(nginx).not.toContain("script-src 'self' https:");
