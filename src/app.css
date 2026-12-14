@@ -1,54 +1,77 @@
 @import 'tailwindcss';
 
-/* DataFlow design tokens — "Precision Calm" */
+/* DataFlow design tokens — "Werkbladprecisie" (0.7.0 Fase 1, docs/0.7.0-DESIGN-SYSTEM.md).
+   Runtime theme switch = [data-theme] CSS-variabelen; @theme inline projecteert ze naar
+   Tailwind-utilities. Nooit hex in componenten — alleen deze tokenblokken. */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 :root {
-  --bg: #f6f7f9;
+  --bg: #f4f6f9;
   --surface: #ffffff;
-  --surface-2: #eef1f5;
-  --surface-3: #e3e9f0;
-  --line: #dce2ea;
-  --line-strong: #b9c4d4;
-  --fg: #131a26;
-  --muted: #5b6a7f;
-  --faint: #8a97a9;
-  --accent: #2563eb;
+  --surface-2: #ebeff5;
+  --surface-3: #dde5ee;
+  --line: #d8e0eb;
+  --line-strong: #7c90ab;
+  --fg: #101828;
+  --muted: #4c6076;
+  --faint: #576b84;
+  --accent: #1b4b9b;
+  --accent-hover: #163e82;
+  --accent-active: #123468;
   --accent-fg: #ffffff;
-  --accent-soft: #dbeafe;
-  --success: #15803d;
-  --success-soft: #dcfce7;
-  --warning: #b45309;
-  --warning-soft: #fef3c7;
-  --danger: #b91c1c;
-  --danger-soft: #fee2e2;
-  --shadow: 0 8px 30px rgb(15 23 42 / 0.08), 0 2px 8px rgb(15 23 42 / 0.06);
-  --shadow-sm: 0 1px 3px rgb(15 23 42 / 0.08);
-  --radius: 10px;
-  --radius-sm: 7px;
+  --accent-soft: #dce7f5;
+  --success: #137547;
+  --success-soft: #d9f0e2;
+  --warning: #9a5b00;
+  --warning-soft: #fbedc8;
+  --danger: #b42318;
+  --danger-fg: #ffffff;
+  --danger-soft: #fde3e0;
+  --overlay: rgb(10 16 28 / 0.48);
+  /* Shadows: alleen voor overlays (modal/menu/toast/drawer). Knoppen/chips: geen schaduw. */
+  --shadow-raised: 0 1px 3px rgb(16 24 40 / 0.1);
+  --shadow-overlay: 0 12px 32px rgb(16 24 40 / 0.16), 0 2px 8px rgb(16 24 40 / 0.08);
+  /* Legacy aliassen tijdens migratie (Fase 3); nieuwe code gebruikt raised/overlay. */
+  --shadow: var(--shadow-overlay);
+  --shadow-sm: var(--shadow-raised);
+  /* Grid-functionele schaduwen (selectie/frozen/tab/header) — per theme getuned. */
+  --shadow-cell-selected: inset 0 0 0 2px var(--accent);
+  --shadow-frozen-edge: 3px 0 4px -2px rgb(16 24 40 / 0.18);
+  --shadow-header-rule: 0 1px 0 0 var(--line-strong);
+  --shadow-tab-active: inset 0 2px 0 0 var(--accent);
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-modal: 10px;
   color-scheme: light;
 }
 
 [data-theme='dark'] {
-  --bg: #0b1220;
-  --surface: #111a2b;
-  --surface-2: #16223a;
-  --surface-3: #1e2e4a;
-  --line: #233350;
-  --line-strong: #33496f;
-  --fg: #e7edf6;
-  --muted: #9db0c7;
-  --faint: #647a97;
-  --accent: #3b82f6;
-  --accent-soft: #1e3a5f;
-  --success: #4ade80;
-  --success-soft: #14532d;
-  --warning: #fbbf24;
-  --warning-soft: #453108;
-  --danger: #f87171;
-  --danger-soft: #451a1a;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.45), 0 2px 8px rgb(0 0 0 / 0.35);
-  --shadow-sm: 0 1px 3px rgb(0 0 0 / 0.4);
+  --bg: #0b111e;
+  --surface: #121b2a;
+  --surface-2: #182336;
+  --surface-3: #1f2d45;
+  --line: #24344d;
+  --line-strong: #4e688c;
+  --fg: #e8eef7;
+  --muted: #a5bad2;
+  --faint: #8ca3bf;
+  --accent: #6ea3f2;
+  --accent-hover: #86b4f5;
+  --accent-active: #9cc2f8;
+  /* Donkerblauwe tekst op het lichte accent (wit zou 2,57:1 halen — bewuste keuze, zie DESIGN-SYSTEM §3). */
+  --accent-fg: #0b111e;
+  --accent-soft: #1c3557;
+  --success: #4cc38a;
+  --success-soft: #123b28;
+  --warning: #f5b544;
+  --warning-soft: #3d2e0d;
+  --danger: #f2817a;
+  --danger-fg: #2a1210;
+  --danger-soft: #3e1c18;
+  --overlay: rgb(4 8 16 / 0.55);
+  --shadow-raised: 0 1px 3px rgb(0 0 0 / 0.45);
+  --shadow-overlay: 0 12px 32px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.4);
+  --shadow-frozen-edge: 3px 0 4px -2px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
 
@@ -58,11 +81,13 @@
   --color-surface2: var(--surface-2);
   --color-surface3: var(--surface-3);
   --color-line: var(--line);
-  --color-linestrong: var(--line-strong);
+  --color-line-strong: var(--line-strong);
   --color-fg: var(--fg);
   --color-muted: var(--muted);
   --color-faint: var(--faint);
   --color-accent: var(--accent);
+  --color-accenthover: var(--accent-hover);
+  --color-accentactive: var(--accent-active);
   --color-accentfg: var(--accent-fg);
   --color-accentsoft: var(--accent-soft);
   --color-success: var(--success);
@@ -70,11 +95,24 @@
   --color-warning: var(--warning);
   --color-warningsoft: var(--warning-soft);
   --color-danger: var(--danger);
+  --color-dangerfg: var(--danger-fg);
   --color-dangersoft: var(--danger-soft);
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --color-overlay: var(--overlay);
+  /* Expliciete systeemfontstack (besluit D2): geen webfont, geen externe verzoeken (CSP). */
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --shadow-raised: var(--shadow-raised);
+  --shadow-overlay: var(--shadow-overlay);
+  --shadow-cellselected: var(--shadow-cell-selected);
+  --shadow-frozenedge: var(--shadow-frozen-edge);
+  --shadow-headerrule: var(--shadow-header-rule);
+  --shadow-tabactive: var(--shadow-tab-active);
+  /* Legacy aliassen (migratie Fase 3 wist deze). */
   --shadow-card: var(--shadow);
   --shadow-pop: var(--shadow-sm);
+  --radius-control: var(--radius-control);
+  --radius-panel: var(--radius-panel);
+  --radius-modal: var(--radius-modal);
 }
 
 html,
@@ -109,7 +147,7 @@ body {
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -119,7 +157,7 @@ body {
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: scale(0.98) translateY(4px);
+    transform: scale(0.99) translateY(2px);
   }
   to {
     opacity: 1;
@@ -127,10 +165,10 @@ body {
   }
 }
 .animate-fade-up {
-  animation: fade-up 0.25s ease both;
+  animation: fade-up 0.18s ease-out both;
 }
 .animate-pop-in {
-  animation: pop-in 0.18s ease both;
+  animation: pop-in 0.16s ease-out both;
 }
 
 .cell-input {
@@ -144,8 +182,15 @@ body {
   font: inherit;
 }
 
-/* Visible keyboard focus everywhere (0.6.0 Fase G a11y polish). */
+/* Visible keyboard focus everywhere. */
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-pop-in {
+    animation: none;
+  }
 }

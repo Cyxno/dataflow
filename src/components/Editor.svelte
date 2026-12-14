@@ -1730,7 +1730,7 @@
         <div bind:this={scrollEl} class="min-h-0 flex-1 overflow-auto" data-testid="data-table" onscroll={() => { if (colMenu) closeColMenu(false); }}>
           <div style="width: {totalWidth}px; min-width: 100%;">
             <!-- Header -->
-            <div class="sticky top-0 z-20 flex border-b border-line-strong bg-surface2 shadow-[0_1px_0_0_var(--line)]">
+            <div class="sticky top-0 z-20 flex border-b border-line-strong bg-surface2 shadow-headerrule">
               <div
                 class="sticky left-0 z-30 flex shrink-0 items-center justify-center border-r border-line bg-surface2 text-xs font-medium text-faint"
                 style="width: {ROW_NUM_WIDTH}px; min-width: {ROW_NUM_WIDTH}px;"
@@ -1742,7 +1742,7 @@
                 {@const si = sortIndex(col.id)}
                 <!-- svelte-ignore a11y_no_static_element_interactions -->
                 <div
-                  class="group relative shrink-0 border-r border-line select-none {frozenCells.has(col.id) ? 'sticky z-30 bg-surface2' : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''} {highlightColId === col.id ? 'shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
+                  class="group relative shrink-0 border-r border-line select-none {frozenCells.has(col.id) ? 'sticky z-30 bg-surface2' : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-frozenedge' : ''} {highlightColId === col.id ? 'shadow-cellselected' : ''}"
                   style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                   draggable={renamingId !== col.id}
                   ondragstart={() => (dragColId = col.id)}
@@ -1828,7 +1828,7 @@
                     {@const isEditing = editing?.row === rowIdx && editing?.col === idx}
                     <!-- svelte-ignore a11y_no_static_element_interactions -->
                     <div
-                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {frozenCells.has(col.id) ? 'sticky z-10' : ''} {frozenCells.has(col.id) ? (vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface') : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-[3px_0_4px_-2px_rgba(15,23,42,0.22)]' : ''} {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-[inset_0_0_0_2px_var(--accent)]' : ''}"
+                      class="flex shrink-0 items-center overflow-hidden border-r border-line px-2.5 text-sm {frozenCells.has(col.id) ? 'sticky z-10' : ''} {frozenCells.has(col.id) ? (vi.index % 2 === 1 ? 'bg-surface2' : 'bg-surface') : ''} {frozenCells.get(col.id)?.isLast ? 'shadow-frozenedge' : ''} {inconsistentCells.has(`${rowIdx}:${idx}`) ? 'bg-warningsoft' : ''} {highlight?.row === rowIdx && highlight?.col === idx ? 'bg-accentsoft shadow-cellselected' : ''}"
                       style="width: {dWidth}px; min-width: {dWidth}px;{frozenCells.has(col.id) ? ` left: ${frozenCells.get(col.id)!.left}px;` : ''}"
                       title={raw}
                       ondblclick={() => startEdit(rowIdx, idx)}
