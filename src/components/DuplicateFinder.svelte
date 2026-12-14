@@ -5,8 +5,9 @@
   // before/after table cannot express. Summary counts still come from the
   // shared preview core (diffDatasets removedRows), and apply remains one
   // undo step via the parent handler.
-  import { onMount, untrack } from 'svelte';
-  import { X } from 'lucide-svelte';
+  import { untrack } from 'svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
   import {
     applyDuplicateRemoval,
     findDuplicateGroups,
@@ -28,13 +29,7 @@
   let { dataset, onClose, onApply }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
-  // Focus management (Fase 7): focus into the dialog on open, restore on close.
-  let panelEl = <HTMLDivElement | null>(null);
-  onMount(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    panelEl?.focus({ preventScroll: true });
-    return () => prev?.focus?.({ preventScroll: true });
-  });
+  // Focus management: ModalShell (trap + restore, paneelfocus zoals voorheen).
 
 
   // Initial key = first column; the dialog remounts on every open ({#if} in Editor).
@@ -104,30 +99,8 @@
   const canApply = $derived(report !== null && preview !== null && preview.result.removedIndexes.length > 0);
 </script>
 
-<div
-  class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-  role="presentation"
-  onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-  onkeydown={(e) => e.key === 'Escape' && onClose()}
-  data-testid="dup-dialog"
->
-  <div
-    bind:this={panelEl}
-    tabindex="-1"
-    class="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in outline-none"
-    role="dialog"
-    aria-modal="true"
-    aria-label={t('dup.title')}
-  >
-    <div class="flex items-center justify-between px-5 pt-4 pb-1">
-      <h2 class="text-base font-semibold text-fg">{t('dup.title')}</h2>
-      <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-        <X size={17} />
-      </button>
-    </div>
-    <p class="px-5 text-sm leading-relaxed text-muted">{t('dup.intro')}</p>
-
-    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+<ModalShell open={true} title={t('dup.title')} {onClose} size="lg" initialFocus="panel" testId="dup-dialog">
+  <p class="text-sm leading-relaxed text-muted">{t('dup.intro')}</p>
       <fieldset>
         <legend class="text-sm font-medium text-fg">{t('dup.keyColumns')}</legend>
         <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
@@ -171,7 +144,7 @@
       <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2 text-sm text-fg">
         <label class="inline-flex items-center gap-1.5">
           {t('dup.emptyKeys')}:
-          <select bind:value={emptyKey} class="rounded-lg border border-line bg-surface px-2 py-1 text-sm" data-testid="dup-empty-key">
+          <select bind:value={emptyKey} class="rounded-control border border-line bg-surface px-2 py-1 text-sm" data-testid="dup-empty-key">
             <option value="exclude">{t('dup.emptyExclude')}</option>
             <option value="group">{t('dup.emptyGroup')}</option>
           </select>
@@ -190,7 +163,7 @@
       </div>
 
       {#if report}
-        <div class="mt-4 rounded-lg bg-surface2 p-3 text-sm text-fg" data-testid="dup-summary">
+        <div class="mt-4 rounded-control bg-surface2 p-3 text-sm text-fg" data-testid="dup-summary">
           <span class="font-medium">{t('dup.summaryGroups', { count: fc(report.groups.length) })}</span>
           {#if preview}
             · {t('dup.summaryRemove', { count: fc(preview.diff.removedRows) })}
@@ -206,7 +179,7 @@
           <div class="mt-3 space-y-3">
             {#each shownGroups as group, ordinal (ordinal)}
               {@const survivor = survivorFor(ordinal, group.rowIndexes)}
-              <div class="rounded-lg border border-line p-3" data-testid="dup-group-{ordinal}">
+              <div class="rounded-control border border-line p-3" data-testid="dup-group-{ordinal}">
                 <div class="flex items-baseline justify-between gap-2">
                   <h3 class="text-sm font-medium text-fg">
                     {t('dup.groupTitle', { index: ordinal + 1 })}
@@ -216,7 +189,7 @@
                 </div>
                 <div class="mt-1.5 space-y-1">
                   {#each group.rowIndexes as rowIndex (rowIndex)}
-                    <label class="flex items-center gap-2 rounded-md px-2 py-1 text-sm {rowIndex === survivor ? 'bg-accentsoft/60 text-fg' : 'text-muted hover:bg-surface2'}">
+                    <label class="flex items-center gap-2 rounded-control px-2 py-1 text-sm {rowIndex === survivor ? 'bg-accentsoft/60 text-fg' : 'text-muted hover:bg-surface2'}">
                       <input
                         type="radio"
                         name="dup-survivor-{ordinal}"
@@ -245,23 +218,17 @@
           {/if}
         {/if}
       {/if}
-    </div>
-
-    <div class="flex justify-end gap-2 px-5 py-4">
-      <button
-        class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2"
-        onclick={onClose}
-      >
-        {t('common.cancel')}
-      </button>
-      <button
-        class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        disabled={!canApply}
-        onclick={() => preview && onApply(preview.result.dataset, preview.result.removedIndexes.length)}
-        data-testid="dup-apply"
-      >
-        {t('dup.apply')}
-      </button>
-    </div>
-  </div>
-</div>
+  {#snippet footer()}
+    <Button variant="secondary" onclick={onClose}>
+      {t('common.cancel')}
+    </Button>
+    <Button
+      variant="primary"
+      disabled={!canApply}
+      onclick={() => preview && onApply(preview.result.dataset, preview.result.removedIndexes.length)}
+      data-testid="dup-apply"
+    >
+      {t('dup.apply')}
+    </Button>
+  {/snippet}
+</ModalShell>
