@@ -14,6 +14,11 @@
     /** 'first' = eerste veld/control (nooit de sluitknop); 'panel' = focus op het paneel zelf. */
     initialFocus?: 'first' | 'panel';
     hideClose?: boolean;
+    /** Escape apart afhandelen (bijv. lopende export annuleren i.p.v. sluiten). Default: onClose. */
+    onEscape?: () => void;
+    /** Stop Escape-propagation zodat geneste dialogen (Preview boven Group/Split) alleen de bovenste sluiten. */
+    stopEscape?: boolean;
+    footerClass?: string;
     testId?: string;
     headerExtra?: Snippet;
     footer?: Snippet;
@@ -27,6 +32,9 @@
     size = 'md',
     initialFocus = 'first',
     hideClose = false,
+    onEscape,
+    stopEscape = false,
+    footerClass = 'flex justify-end gap-2 px-5 py-4',
     testId,
     headerExtra,
     footer,
@@ -93,7 +101,11 @@
     onclick={(e) => {
       if (e.target === e.currentTarget) onClose();
     }}
-    onkeydown={(e) => e.key === 'Escape' && onClose()}
+    onkeydown={(e) => {
+      if (e.key !== 'Escape') return;
+      if (stopEscape) e.stopPropagation();
+      (onEscape ?? onClose)();
+    }}
   >
     <div
       bind:this={dialogEl}
@@ -119,7 +131,7 @@
         {@render children?.()}
       </div>
       {#if footer}
-        <div class="flex justify-end gap-2 px-5 py-4">
+        <div class={footerClass}>
           {@render footer()}
         </div>
       {/if}
