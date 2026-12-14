@@ -36,6 +36,7 @@ export const de: TranslationDict = {
   'shortcuts.undo': 'Rückgängig',
   'shortcuts.redo': 'Wiederholen',
   'shortcuts.find': 'Daten suchen',
+  'shortcuts.palette': 'Befehlspalette',
   'shortcuts.export': 'Exportdialog öffnen',
   'shortcuts.close': 'Dialog oder Bereich schließen',
   'shortcuts.help': 'Diese Übersicht',

@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { AlertTriangle, Download, FileSpreadsheet, FileText, X } from 'lucide-svelte';
+  import { AlertTriangle, Download, FileSpreadsheet, FileText } from 'lucide-svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
   import {
     DEFAULT_EXCEL_OPTIONS,
     exportSizeForSheets,
@@ -114,9 +116,7 @@
 
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
-  let fileNameInput = $state<HTMLInputElement | null>(null);
-  let dialogEl = $state<HTMLElement | null>(null);
-  let prevFocus: HTMLElement | null = null;
+  // Focus/trap/restore: ModalShell (Fase 3); bestandsnaamveld via data-autofocus.
 
   const selectedTemplate = $derived(templates.find((t) => t.id === selectedTemplateId) ?? null);
   const templateResolution = $derived(
@@ -162,52 +162,12 @@
       csvMultiMode = 'zip';
       selectedTemplateId = initialTemplateId ?? null;
       if (selectedTemplateId) applyTemplateSelection(selectedTemplateId);
-      prevFocus = document.activeElement as HTMLElement | null;
       // XML defaults follow the active sheet's provenance when present.
       const activeSheet = sheets.find((s) => s.id === activeSheetId);
       xmlRoot = activeSheet?.source?.rootElement ?? '';
       xmlRecord = activeSheet?.source?.recordElement ?? '';
-      fileNameInput?.focus();
     }
-    if (!open && wasOpen) prevFocus?.focus?.();
     wasOpen = open;
-  });
-
-  // Focus trap while the wizard is open (Fase 8): Tab cycles inside.
-  $effect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || !dialogEl) return;
-      const items = [
-        ...dialogEl.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ];
-      if (items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKey, true);
-    return () => document.removeEventListener('keydown', onKey, true);
-  });
-
-  // Escape closes the wizard, or cancels a running export.
-  $effect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (exporting) onCancelExport?.();
-      else onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
   });
 
   const ext = $derived(
@@ -338,23 +298,17 @@
   }
 </script>
 
-{#if open}
-  <div
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-2 sm:p-4"
-    role="presentation"
-    onclick={(e) => { if (e.target === e.currentTarget && !exporting) onClose(); }}
-  >
-    <div bind:this={dialogEl} class="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in" role="dialog" aria-modal="true" aria-label={t('export.exportBtn')}>
-      <div class="flex shrink-0 items-center justify-between px-5 pt-4 pb-1">
-        <h2 class="text-base font-semibold text-fg">{t('export.title')}</h2>
-        {#if !exporting}
-          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-            <X size={17} />
-          </button>
-        {/if}
-      </div>
-
-      <div class="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-3 text-sm">
+<ModalShell
+  {open}
+  title={t('export.title')}
+  onClose={() => {
+    if (!exporting) onClose();
+  }}
+  onEscape={() => (exporting ? onCancelExport?.() : onClose())}
+  hideClose={exporting}
+  footerClass="flex items-center justify-between px-5 py-4"
+>
+  <div class="space-y-5 py-1 text-sm">
         <!-- Destination: rows + worksheet scope (all formats, Fase 7) -->
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('export.destination')}</legend>
@@ -389,7 +343,7 @@
               </label>
             </div>
             {#if sheetScope === 'selected'}
-              <div class="mt-2 max-h-40 space-y-0.5 overflow-y-auto rounded-lg border border-line bg-surface p-2" data-testid="sheet-picker">
+              <div class="mt-2 max-h-40 space-y-0.5 overflow-y-auto rounded-control border border-line bg-surface p-2" data-testid="sheet-picker">
                 {#each sheets as s (s.id)}
                   <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-fg hover:bg-surface2">
                     <input
@@ -429,32 +383,32 @@
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('export.format')}</legend>
           <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xlsx' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2.5 {format === 'xlsx' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="xlsx" class="accent-accent" />
               <FileSpreadsheet size={17} class="text-accent" />
               <span class="min-w-0"><span class="block font-medium text-fg">Excel (.xlsx)</span><span class="block text-xs text-muted">{t('export.xlsxSub')}</span></span>
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'csv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2.5 {format === 'csv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="csv" class="accent-accent" />
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">CSV (.csv)</span><span class="block text-xs text-muted">{t('export.csvSub')}</span></span>
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'tsv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2.5 {format === 'tsv' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="tsv" class="accent-accent" />
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">TSV (.tsv)</span><span class="block text-xs text-muted">{t('export.tsvSub')}</span></span>
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'json' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2.5 {format === 'json' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="json" class="accent-accent" />
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">JSON (.json)</span><span class="block text-xs text-muted">{t('export.jsonSub')}</span></span>
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'xml' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2.5 {format === 'xml' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="xml" class="accent-accent" />
               <FileText size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">XML (.xml)</span><span class="block text-xs text-muted">{t('export.xmlSub')}</span></span>
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 {format === 'ods' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2.5 {format === 'ods' ? 'border-accent bg-accentsoft' : 'border-line hover:bg-surface2'}">
               <input type="radio" bind:group={format} value="ods" class="accent-accent" />
               <FileSpreadsheet size={17} class="text-muted" />
               <span class="min-w-0"><span class="block font-medium text-fg">ODS (.ods)</span><span class="block text-xs text-muted">{t('export.odsSub')}</span></span>
@@ -470,7 +424,7 @@
               <select
                 value={selectedTemplateId ?? ''}
                 onchange={(e) => applyTemplateSelection((e.currentTarget as HTMLSelectElement).value || null)}
-                class="min-w-44 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                class="min-w-44 flex-1 rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                 aria-label={t('export.template')}
                 data-testid="export-template-select"
               >
@@ -480,7 +434,7 @@
                 {/each}
               </select>
               <button
-                class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+                class="rounded-control border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
                 onclick={() => onManageTemplates?.()}
                 data-testid="export-template-manage"
               >
@@ -488,7 +442,7 @@
               </button>
             </div>
             {#if selectedTemplate && templateResolution}
-              <div class="mt-2 rounded-lg bg-surface2 p-3 text-xs" data-testid="template-preview">
+              <div class="mt-2 rounded-control bg-surface2 p-3 text-xs" data-testid="template-preview">
                 <p class="font-medium text-fg">
                   {t('export.templateMeta', {
                     worksheets: t('home.sheets', { count: templateResolution.sheets.length }),
@@ -516,12 +470,12 @@
               <input
                 bind:value={saveTemplateName}
                 placeholder={selectedTemplate ? selectedTemplate.name : t('export.templateNamePh')}
-                class="min-w-40 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                class="min-w-40 flex-1 rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                 aria-label={t('export.templateNameAria')}
                 data-testid="export-template-name"
               />
               <button
-                class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+                class="rounded-control border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
                 onclick={saveAsTemplate}
                 data-testid="export-template-save"
               >
@@ -533,7 +487,7 @@
 
         {#if size !== 'normal'}
           <div
-            class="flex gap-2 rounded-lg border px-3 py-2.5 text-xs {size === 'huge'
+            class="flex gap-2 rounded-control border px-3 py-2.5 text-xs {size === 'huge'
               ? 'border-danger/40 bg-dangersoft text-danger'
               : 'border-warning/40 bg-warningsoft text-warning'}"
             role="status"
@@ -566,11 +520,11 @@
         {/if}
 
         {#if format === 'xlsx'}
-          <div class="space-y-3 rounded-lg bg-surface2 p-3">
+          <div class="space-y-3 rounded-control bg-surface2 p-3">
             {#if !selectedTemplate && (sheets.length <= 1 || sheetScope === 'active')}
               <label class="block">
                 <span class="mb-1 block text-xs font-medium text-muted">{t('export.worksheetName')}</span>
-                <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" />
+                <input bind:value={excel.sheetName} maxlength="31" class="w-full rounded-control border border-line bg-surface px-3 py-2 text-fg" />
               </label>
             {:else}
               <p class="text-xs text-muted">{t('export.keepTabNames')}</p>
@@ -584,7 +538,7 @@
             </div>
           </div>
         {:else if format === 'json'}
-          <div class="space-y-3 rounded-lg bg-surface2 p-3">
+          <div class="space-y-3 rounded-control bg-surface2 p-3">
             <label class="flex cursor-pointer items-center gap-2 text-fg">
               <input type="checkbox" bind:checked={jsonPretty} class="h-4 w-4 accent-accent" data-testid="export-json-pretty" />
               {t('export.jsonPretty')}
@@ -592,7 +546,7 @@
             <div class="grid grid-cols-2 gap-2">
               <label class="block">
                 <span class="mb-1 block text-xs font-medium text-muted">{t('export.jsonEmptyAs')}</span>
-                <select bind:value={jsonEmptyAs} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-json-empty">
+                <select bind:value={jsonEmptyAs} class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-json-empty">
                   <option value="auto">{t('export.jsonEmptyAuto')}</option>
                   <option value="omit">{t('export.jsonEmptyOmit')}</option>
                   <option value="null">{t('export.jsonEmptyNull')}</option>
@@ -604,7 +558,7 @@
                 <input
                   bind:value={jsonSeparator}
                   maxlength="1"
-                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-fg"
                   data-testid="export-json-separator"
                   aria-label={t('export.nestingSeparator')}
                 />
@@ -612,13 +566,13 @@
             </div>
           </div>
         {:else if format === 'xml'}
-          <div class="space-y-3 rounded-lg bg-surface2 p-3">
+          <div class="space-y-3 rounded-control bg-surface2 p-3">
             <div class="grid grid-cols-2 gap-2">
               <label class="block">
                 <span class="mb-1 block text-xs font-medium text-muted">{t('export.xmlRoot')}</span>
                 <input
                   bind:value={xmlRoot}
-                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-fg"
                   data-testid="export-xml-root"
                   aria-label={t('export.xmlRoot')}
                 />
@@ -627,7 +581,7 @@
                 <span class="mb-1 block text-xs font-medium text-muted">{t('export.xmlRecord')}</span>
                 <input
                   bind:value={xmlRecord}
-                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-fg"
                   data-testid="export-xml-record"
                   aria-label={t('export.xmlRecord')}
                 />
@@ -640,7 +594,7 @@
             <div class="grid grid-cols-2 gap-2">
               <label class="block">
                 <span class="mb-1 block text-xs font-medium text-muted">{t('export.xmlEmptyAs')}</span>
-                <select bind:value={xmlEmptyAs} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-xml-empty">
+                <select bind:value={xmlEmptyAs} class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-fg" data-testid="export-xml-empty">
                   <option value="auto">{t('export.xmlEmptyAuto')}</option>
                   <option value="omit">{t('export.xmlEmptyOmit')}</option>
                   <option value="empty">{t('export.xmlEmptyElement')}</option>
@@ -651,7 +605,7 @@
                 <input
                   bind:value={xmlSeparator}
                   maxlength="1"
-                  class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-fg"
+                  class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-fg"
                   data-testid="export-xml-separator"
                   aria-label={t('export.nestingSeparator')}
                 />
@@ -671,14 +625,14 @@
             <label class="block">
               <span class="mb-1 block font-medium text-fg">{t('export.separator')}</span>
               <div class="flex items-center gap-2">
-                <select bind:value={csvDelimiterChoice} class="rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-delimiter">
+                <select bind:value={csvDelimiterChoice} class="rounded-control border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-delimiter">
                   <option value=",">{t('delim.comma')}</option>
                   <option value=";">{t('delim.semicolon')}</option>
                   <option value={'\t'}>{t('delim.tab')}</option>
                   <option value="__custom__">{t('export.customDelimiter')}</option>
                 </select>
                 {#if csvDelimiterChoice === '__custom__'}
-                  <input bind:value={csvCustomChar} maxlength="1" class="w-14 rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-custom" aria-label={t('export.customDelimiter')} />
+                  <input bind:value={csvCustomChar} maxlength="1" class="w-14 rounded-control border border-line bg-surface px-3 py-2 text-fg" data-testid="export-csv-custom" aria-label={t('export.customDelimiter')} />
                 {/if}
               </div>
             </label>
@@ -690,11 +644,11 @@
         {/if}
 
         <!-- Overview (Fase 7): file name, scope, warnings, preview -->
-        <div class="space-y-3 rounded-lg border border-line bg-surface2 p-3" data-testid="export-overview">
+        <div class="space-y-3 rounded-control border border-line bg-surface2 p-3" data-testid="export-overview">
           <label class="block">
             <span class="mb-1 block font-medium text-fg">{t('export.fileName')}</span>
             <div class="flex items-center gap-1">
-              <input bind:this={fileNameInput} bind:value={baseName} class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="export-filename" />
+              <input bind:value={baseName} data-autofocus class="w-full rounded-control border border-line bg-surface px-3 py-2 text-fg" data-testid="export-filename" />
               <span class="text-muted">{ext}</span>
             </div>
           </label>
@@ -715,7 +669,7 @@
           {#if previewSheet && previewColumns.length > 0}
             <div>
               <p class="mb-1 text-xs font-medium text-muted">{t('export.previewTitle')} · {previewSheet.name}</p>
-              <div class="max-h-44 overflow-auto rounded-lg border border-line bg-surface" data-testid="export-preview">
+              <div class="max-h-44 overflow-auto rounded-control border border-line bg-surface" data-testid="export-preview">
                 <table class="min-w-full border-collapse text-xs">
                   <thead>
                     <tr class="bg-surface2">
@@ -740,26 +694,24 @@
         </div>
       </div>
 
-      <div class="flex shrink-0 items-center justify-between px-5 py-4">
-        <span class="text-xs text-muted">{t('export.rowsWill', { count: formatCount(exportRowTotal, getLocaleTag()) })}</span>
-        <div class="flex gap-2">
-          {#if exporting}
-            <button class="rounded-lg border border-danger/50 bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => onCancelExport?.()} data-testid="export-cancel">
-              {t('export.cancelExport')}
-            </button>
-          {:else}
-            <button class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>{t('common.cancel')}</button>
-            <button
-              class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-              onclick={submit}
-              disabled={sheetScope === 'selected' && selectedIds.size === 0}
-              data-testid="export-confirm"
-            >
-              <Download size={16} /> {t('export.exportBtn')}
-            </button>
-          {/if}
-        </div>
-      </div>
+  {#snippet footer()}
+    <span class="text-xs text-muted">{t('export.rowsWill', { count: formatCount(exportRowTotal, getLocaleTag()) })}</span>
+    <div class="flex gap-2">
+      {#if exporting}
+        <Button variant="dangerGhost" onclick={() => onCancelExport?.()} data-testid="export-cancel">
+          {t('export.cancelExport')}
+        </Button>
+      {:else}
+        <Button variant="secondary" onclick={onClose}>{t('common.cancel')}</Button>
+        <Button
+          variant="primary"
+          onclick={submit}
+          disabled={sheetScope === 'selected' && selectedIds.size === 0}
+          data-testid="export-confirm"
+        >
+          <Download size={16} /> {t('export.exportBtn')}
+        </Button>
+      {/if}
     </div>
-  </div>
-{/if}
+  {/snippet}
+</ModalShell>

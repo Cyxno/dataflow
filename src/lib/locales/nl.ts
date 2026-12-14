@@ -784,6 +784,7 @@ export const nl: TranslationDict = {
   'shortcuts.undo': 'Ongedaan maken',
   'shortcuts.redo': 'Opnieuw',
   'shortcuts.find': 'Data doorzoeken',
+  'shortcuts.palette': 'Commandopalet',
   'shortcuts.export': 'Exportdialoog openen',
   'shortcuts.close': 'Dialoog of paneel sluiten',
   'shortcuts.help': 'Dit overzicht',
