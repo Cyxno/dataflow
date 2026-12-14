@@ -31,9 +31,7 @@
   /* Shadows: alleen voor overlays (modal/menu/toast/drawer). Knoppen/chips: geen schaduw. */
   --shadow-raised: 0 1px 3px rgb(16 24 40 / 0.1);
   --shadow-overlay: 0 12px 32px rgb(16 24 40 / 0.16), 0 2px 8px rgb(16 24 40 / 0.08);
-  /* Legacy aliassen tijdens migratie (Fase 3); nieuwe code gebruikt raised/overlay. */
-  --shadow: var(--shadow-overlay);
-  --shadow-sm: var(--shadow-raised);
+  /* (Legacy --shadow/--shadow-sm verwijderd in Fase 5: geen gebruikers meer.) */
   /* Grid-functionele schaduwen (selectie/frozen/tab/header) — per theme getuned. */
   --shadow-cell-selected: inset 0 0 0 2px var(--accent);
   --shadow-frozen-edge: 3px 0 4px -2px rgb(16 24 40 / 0.18);
@@ -107,9 +105,7 @@
   --shadow-frozenedge: var(--shadow-frozen-edge);
   --shadow-headerrule: var(--shadow-header-rule);
   --shadow-tabactive: var(--shadow-tab-active);
-  /* Legacy aliassen (migratie Fase 3 wist deze). */
-  --shadow-card: var(--shadow);
-  --shadow-pop: var(--shadow-sm);
+  /* Legacy shadow-card/pop-aliassen verwijderd in Fase 5 (nul gebruikers in src). */
   --radius-control: var(--radius-control);
   --radius-panel: var(--radius-panel);
   --radius-modal: var(--radius-modal);
@@ -182,26 +178,29 @@ body {
   font: inherit;
 }
 
-/* Visible keyboard focus everywhere. */
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+/* Focus- en touchregels in @layer base (review L5): Tailwind-utilities (utilities-laag)
+   kunnen ze gericht overriden, bijv. outline-none op programmatisch gefocusde
+   headings/panelen. Unlayered regels zouden utilities altijd verslaan. */
+@layer base {
+  /* Visible keyboard focus everywhere. */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 
-/* Programmatisch gefocusde elementen (tabindex="-1": wizard-headings, modalpanelen,
-   palette-opties) zijn nooit Tab-bestemmingen — de focusring hoort daar niet.
-   Zonder deze regel wint de globale :focus-visible het van Tailwind's layered
-   outline-none (unlayered CSS > layered utilities). */
-[tabindex='-1']:focus {
-  outline: none;
-}
+  /* Programmatisch gefocusde elementen (tabindex="-1": wizard-headings, modalpanelen,
+     palette-opties) zijn nooit Tab-bestemmingen — de focusring hoort daar niet. */
+  [tabindex='-1']:focus {
+    outline: none;
+  }
 
-/* Touch targets: op apparaten met grove aanwijzing minstens 40px hoog
-   (knoppen/selects); de desktopdichtheid blijft ongewijzigd. */
-@media (pointer: coarse) {
-  button,
-  select {
-    min-height: 40px;
+  /* Touch targets: op apparaten met grove aanwijzing minstens 40px hoog
+     (knoppen/selects); de desktopdichtheid blijft ongewijzigd. */
+  @media (pointer: coarse) {
+    button,
+    select {
+      min-height: 40px;
+    }
   }
 }
 

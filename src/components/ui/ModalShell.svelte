@@ -78,10 +78,16 @@
       if (items.length === 0) return;
       const first = items[0]!;
       const last = items[items.length - 1]!;
-      if (e.shiftKey && document.activeElement === first) {
+      const active = document.activeElement;
+      // Focus buiten de dialoog (bijv. gefocust element verwijderd bij statewissel):
+      // terug naar binnen trekken i.p.v. weglaten naar de achtergrond (review H2/M3).
+      if (!dialogEl.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && active === first) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && active === last) {
         e.preventDefault();
         first.focus();
       }
@@ -103,7 +109,11 @@
     }}
     onkeydown={(e) => {
       if (e.key !== 'Escape') return;
-      if (stopEscape) e.stopPropagation();
+      // Altijd stoppen (review H1): één ESC sluit exact één laag. Zonder stop
+      // bereikt de event daarna Editor/App-windowhandlers, die — na het sluiten
+      // van déze laag — óók nog de volgende laag zouden sluiten. De stopEscape-prop
+      // blijft bestaan voor compatibiliteit maar is niet meer nodig om te zetten.
+      e.stopPropagation();
       (onEscape ?? onClose)();
     }}
   >

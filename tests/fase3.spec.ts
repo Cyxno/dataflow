@@ -44,7 +44,7 @@ test('fase3: shortcuts dialog traps Tab and closes with Escape', async ({ page }
 test('fase3: cleaning profiles dialog opens from Clean-up menu and Escape closes', async ({ page }) => {
   await openEditor(page);
   await page.getByTestId('clean-toggle').click();
-  await page.getByRole('button', { name: /Cleaning profiles/ }).click();
+  await page.getByRole('menuitem', { name: /Cleaning profiles/ }).click();
   await expect(page.getByRole('dialog', { name: 'Cleaning profiles' }).first()).toBeVisible();
   await expect(page.getByTestId('profiles-open-builder')).toBeVisible();
   await page.keyboard.press('Escape');

@@ -47,6 +47,8 @@
   // verplaatsen de focus mee. Invoervelden (rename) behouden hun eigen toetsen.
   async function onTablistKeydown(e: KeyboardEvent) {
     if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select')) return;
+    // Alleen reageren als de focus op een tab zelf staat (niet op rename/delete/+).
+    if (!(e.target instanceof HTMLElement) || !e.target.closest('[data-testid="sheet-tab"]')) return;
     const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
     if (!keys.includes(e.key)) return;
     const idx = sheets.findIndex((s) => s.id === activeId);

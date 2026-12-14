@@ -241,10 +241,19 @@
   type InspectorTab = 'quality' | 'columns' | 'transform' | 'recipes';
   let inspectorTab = $state<InspectorTab | null>(null);
   let inspectorReturnFocus: HTMLElement | null = null;
+  // Transform/Recipes mounten pas bij eerste bezoek aan hun tab en blijven daarna
+  // gemount (verborgen) — zo blijft de DOM schoon vóór eerste gebruik (review M1).
+  let transformEverOpened = $state(false);
+  let recipesEverOpened = $state(false);
   function openInspector(tab: InspectorTab) {
     if (inspectorTab === null) {
       inspectorReturnFocus = document.activeElement as HTMLElement | null;
     }
+    // Review M1: een transform-preset hoort alleen bij de Transform-tab; bij
+    // overstappen naar een andere tab wisssen, anders herrijst hij later ten onrechte.
+    if (tab !== 'transform') transformPreset = null;
+    if (tab === 'transform') transformEverOpened = true;
+    if (tab === 'recipes') recipesEverOpened = true;
     inspectorTab = tab;
   }
   function toggleInspector(tab: InspectorTab) {
@@ -258,13 +267,19 @@
     inspectorReturnFocus = null;
     if (back?.isConnected) back.focus();
   }
-  // Bij openen: focus naar de sluitknop van de inspector (Fase 4); sluiten herstelt
-  // via closeInspector naar het element dat de inspector opende.
+  // Bij openen (null → tab): focus naar de sluitknop; sluiten herstelt via
+  // closeInspector. Review M2: alleen op de null-overgang focussen — niet bij
+  // elke tabwissel, anders verliest toetsenbordnavigatie haar plaats.
+  let prevInspectorTab: InspectorTab | null = null;
   $effect(() => {
-    if (!inspectorTab) return;
-    void tick().then(() => {
-      if (inspectorTab) document.querySelector<HTMLElement>('[data-testid="inspector-close"]')?.focus();
-    });
+    const cur = inspectorTab;
+    const was = prevInspectorTab;
+    prevInspectorTab = cur;
+    if (cur && was === null) {
+      void tick().then(() => {
+        if (inspectorTab) document.querySelector<HTMLElement>('[data-testid="inspector-close"]')?.focus();
+      });
+    }
   });
   const inspectorTabs = $derived([
     { id: 'quality' as InspectorTab, label: t('quality.title') },
@@ -368,8 +383,10 @@
     }
   }
 
+  let transformSeed = $state(0);
   function openTransformWith(steps: TransformStep[]) {
     transformPreset = steps;
+    transformSeed += 1;
     openInspector('transform');
   }
   let highlight = $state<CellRef | null>(null);
@@ -1464,7 +1481,7 @@
       >
         <ChevronLeft size={17} /> <span class="hidden md:inline">{t('editor.newFile')}</span>
       </button>
-      <div class="min-w-0 shrink-0">
+      <div class="hidden min-w-0 shrink-0 md:block">
         <p class="max-w-36 truncate text-sm leading-tight font-semibold text-fg" title={dataset.name}>{dataset.name}</p>
         <p class="hidden text-xs leading-tight text-faint xl:block">
           {t('editor.rowsOf', { shown: fc(viewRows.length), total: fc(dataset.rows.length), count: dataset.rows.length })}
@@ -1994,6 +2011,7 @@
       >
         {#snippet header()}
           <div class="flex items-center gap-1 border-b border-line px-2 py-2">
+            <h2 class="sr-only">{inspectorTitle}</h2>
             <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {#each inspectorTabs as tab (tab.id)}
                 <button
@@ -2106,29 +2124,40 @@
             </div>
             <p class="border-t border-line px-4 py-2.5 text-xs text-faint">{t('editor.savedNote')}</p>
           </div>
-        {:else if inspectorTab === "transform"}
-          <TransformPanel
-            embedded
-            {dataset}
-            {profiles}
-            initialSteps={transformPreset ?? undefined}
-            onClose={closeInspector}
-            onApplySteps={(steps, title) => requestApplySteps(steps, title, t("editor.applyTransformations"))}
-            onSaveProfile={saveNewProfile}
-            onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
-            onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
-            onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
-          />
-        {:else}
-          <RecipesPanel
-            embedded
-            {dataset}
-            {recipes}
-            onClose={closeInspector}
-            onRecipesChange={(list) => (recipes = list)}
-            onApply={applyRecipeResult}
-          />
         {/if}
+        <!-- Review M1: Transform/Recipes blijven gemount (verborgen) zolang de
+             inspector open is — drafts/pipelines overleven óók Quality/Columns-wissels.
+             Een nieuwe preset remount TransformPanel via transformSeed. -->
+          {#if transformEverOpened}
+          <div class={inspectorTab === "transform" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+            {#key transformSeed}
+              <TransformPanel
+                embedded
+                {dataset}
+                {profiles}
+                initialSteps={transformPreset ?? undefined}
+                onClose={closeInspector}
+                onApplySteps={(steps, title) => requestApplySteps(steps, title, t("editor.applyTransformations"))}
+                onSaveProfile={saveNewProfile}
+                onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
+                onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
+                onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
+              />
+            {/key}
+          </div>
+          {/if}
+          {#if recipesEverOpened}
+          <div class={inspectorTab === "recipes" ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
+            <RecipesPanel
+              embedded
+              {dataset}
+              {recipes}
+              onClose={closeInspector}
+              onRecipesChange={(list) => (recipes = list)}
+              onApply={applyRecipeResult}
+            />
+          </div>
+          {/if}
       </DrawerPanel>
     {/if}
 

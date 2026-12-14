@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { Loader2, RefreshCw, TriangleAlert } from 'lucide-svelte';
   import ModalShell from './ui/ModalShell.svelte';
   import Button from './ui/Button.svelte';
@@ -158,6 +158,13 @@
   }
 
   const secretHeaders = $derived(connection.headers.filter((h) => h.kind === 'secret'));
+
+  // Review H2: focus naar annuleerknop zodra de fetch start (ESC-bereikbaarheid).
+  $effect(() => {
+    if (fetching) {
+      void tick().then(() => document.querySelector<HTMLElement>('[data-testid="refresh-cancel-fetch"]')?.focus());
+    }
+  });
 </script>
 
 <ModalShell

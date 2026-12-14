@@ -97,6 +97,35 @@ test('fase4: inspector stays within a 320px viewport', async ({ page }) => {
   expect(box!.x + box!.width).toBeLessThanOrEqual(321);
 });
 
+test('fase5-review: one Escape closes only the top layer (export over inspector)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openEditor(page);
+  await page.getByTestId('quality-toggle').click();
+  await expect(page.getByTestId('inspector-panel')).toBeVisible();
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('export-filename')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('export-filename')).toBeHidden();
+  // De inspector eronder blijft open (review H1: geen cascade naar Editor-chain).
+  await expect(page.getByTestId('inspector-panel')).toBeVisible();
+});
+
+test('fase5-review: transform draft survives inspector tab switches', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openEditor(page);
+  await page.getByTestId('transform-toggle').click();
+  await expect(page.getByTestId('transform-kind')).toBeVisible();
+  await page.getByTestId('transform-kind').selectOption('upperCase');
+  await page.getByTestId('transform-param-column').selectOption({ label: 'Product' });
+  await expect(page.getByTestId('transform-preview')).toContainText('WIRELESS MOUSE');
+  await page.getByTestId('transform-add-step').click();
+  await expect(page.getByTestId('transform-apply-all')).toContainText('Apply 1 step');
+  await page.getByTestId('inspector-tab-columns').click();
+  await expect(page.getByLabel('Column name').first()).toBeVisible();
+  await page.getByTestId('inspector-tab-transform').click();
+  await expect(page.getByTestId('transform-apply-all')).toContainText('Apply 1 step');
+});
+
 test('fase4: touch targets are at least 40px with a coarse pointer', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await ctx.newPage();

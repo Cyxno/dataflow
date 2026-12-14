@@ -396,7 +396,7 @@ test('clean up removes duplicate rows after confirmation', async ({ page }) => {
   await page.getByTestId('file-input').setInputFiles(fixture);
   await page.getByTestId('open-editor').click();
   await page.getByTestId('clean-toggle').click();
-  await page.getByRole('button', { name: /Remove duplicate rows/ }).click();
+  await page.getByRole('menuitem', { name: /Remove duplicate rows/ }).click();
   await expect(page.getByRole('heading', { name: 'Remove duplicate rows' })).toBeVisible();
   await page.getByRole('button', { name: 'Remove duplicates', exact: true }).click();
   await expect(page.getByText('3 of 3 rows')).toBeVisible();
@@ -925,7 +925,7 @@ test('cleaning profile applies its steps under one confirmation', async ({ page 
   await page.getByRole('button', { name: 'Close transformations panel' }).click();
   // Apply it from the Clean-up menu under one confirmation.
   await page.getByTestId('clean-toggle').click();
-  await page.getByRole('button', { name: /^Tidy/ }).click();
+  await page.getByRole('menuitem', { name: /^Tidy/ }).click();
   await page.getByRole('button', { name: 'Apply profile' }).click();
   await expect(page.getByText('3 of 3 rows')).toBeVisible();
 });

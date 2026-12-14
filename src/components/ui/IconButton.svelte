@@ -21,6 +21,7 @@
     class: className = '',
     children,
     type = 'button',
+    title,
     ...rest
   }: Props = $props();
 
@@ -39,7 +40,7 @@
 <button
   {type}
   aria-label={label}
-  title={rest.title ?? label}
+  title={title ?? label}
   class="inline-flex items-center justify-center rounded-control transition-colors disabled:cursor-not-allowed disabled:opacity-40 {variantClasses[variant]} {sizeClasses[size]} {className}"
   {...rest}
 >

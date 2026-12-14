@@ -633,7 +633,7 @@
       {#if saveState.status === 'saved'}
         <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="saved">
           <Check size={13} class="text-success" />
-          <span class="hidden sm:inline">
+          <span class="{view === 'editor' ? 'hidden xl:inline' : 'hidden sm:inline'}">
             {saveState.lastSavedAt
               ? t('save.savedAt', { time: new Date(saveState.lastSavedAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }) })
               : t('save.saved')}
@@ -641,24 +641,24 @@
         </span>
       {:else if saveState.status === 'dirty'}
         <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="dirty">
-          <CircleDashed size={13} /> <span class="hidden sm:inline">{t('save.dirty')}</span>
+          <CircleDashed size={13} /> <span class="{view === 'editor' ? 'hidden xl:inline' : 'hidden sm:inline'}">{t('save.dirty')}</span>
         </span>
       {:else if saveState.status === 'saving'}
         <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="saving">
-          <Loader2 size={13} class="animate-spin" /> <span class="hidden sm:inline">{t('save.saving')}</span>
+          <Loader2 size={13} class="animate-spin" /> <span class="{view === 'editor' ? 'hidden xl:inline' : 'hidden sm:inline'}">{t('save.saving')}</span>
         </span>
       {:else if saveState.status === 'session'}
         <span class="inline-flex items-center gap-1 text-xs text-muted" data-testid="save-status" data-status="session">
-          <CircleDashed size={13} /> <span class="hidden sm:inline">{t('save.sessionOnly')}</span>
+          <CircleDashed size={13} /> <span class="{view === 'editor' ? 'hidden xl:inline' : 'hidden sm:inline'}">{t('save.sessionOnly')}</span>
         </span>
       {:else}
         <button
-          class="inline-flex items-center gap-1 rounded-md px-1 text-xs font-medium text-danger hover:bg-dangersoft"
+          class="inline-flex items-center gap-1 rounded-control px-1 text-xs font-medium text-danger hover:bg-dangersoft"
           onclick={persistWorkbook}
           data-testid="save-status-error"
           title={t('save.failed')}
         >
-          <AlertCircle size={13} /> <span class="hidden sm:inline">{t('save.failed')}</span>
+          <AlertCircle size={13} /> <span class="{view === 'editor' ? 'hidden xl:inline' : 'hidden sm:inline'}">{t('save.failed')}</span>
         </button>
       {/if}
       <select

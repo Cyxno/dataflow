@@ -33,11 +33,8 @@
     activeIndex = 0;
   });
 
-  // Houd de actieve optie zichtbaar bij toetsenbordnavigatie (Fase 3).
-  $effect(() => {
-    const id = filtered[activeIndex]?.id;
-    if (id) document.getElementById(`cmd-palette-${id}`)?.scrollIntoView({ block: 'nearest' });
-  });
+  // Review L4: geen scrollIntoView-effect — de actielijst is klein (max-h-80) en
+  // het effect vuurde ook bij mouseenter-hover (jitter).
 
   function move(delta: number): void {
     if (filtered.length === 0) return;

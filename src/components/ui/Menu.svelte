@@ -31,6 +31,13 @@
       ? 'right-0'
       : 'left-0'} {className}"
     role="menu"
+    tabindex="-1"
+    onkeydown={(e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    }}
   >
     {@render children?.()}
   </div>

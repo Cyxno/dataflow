@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { AlertTriangle, Download, FileSpreadsheet, FileText } from 'lucide-svelte';
   import ModalShell from './ui/ModalShell.svelte';
   import Button from './ui/Button.svelte';
@@ -117,6 +118,8 @@
   let selectedTemplateId = $state<string | null>(null);
   let saveTemplateName = $state('');
   // Focus/trap/restore: ModalShell (Fase 3); bestandsnaamveld via data-autofocus.
+  // Review H2: zodra de export start, verhuist focus naar de annuleerknop —
+  // anders valt focus op <body> en bereikt ESC de dialoog niet meer.
 
   const selectedTemplate = $derived(templates.find((t) => t.id === selectedTemplateId) ?? null);
   const templateResolution = $derived(
@@ -168,6 +171,12 @@
       xmlRecord = activeSheet?.source?.recordElement ?? '';
     }
     wasOpen = open;
+  });
+
+  $effect(() => {
+    if (exporting) {
+      void tick().then(() => document.querySelector<HTMLElement>('[data-testid="export-cancel"]')?.focus());
+    }
   });
 
   const ext = $derived(
