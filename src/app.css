@@ -188,6 +188,23 @@ body {
   outline-offset: 2px;
 }
 
+/* Programmatisch gefocusde elementen (tabindex="-1": wizard-headings, modalpanelen,
+   palette-opties) zijn nooit Tab-bestemmingen — de focusring hoort daar niet.
+   Zonder deze regel wint de globale :focus-visible het van Tailwind's layered
+   outline-none (unlayered CSS > layered utilities). */
+[tabindex='-1']:focus {
+  outline: none;
+}
+
+/* Touch targets: op apparaten met grove aanwijzing minstens 40px hoog
+   (knoppen/selects); de desktopdichtheid blijft ongewijzigd. */
+@media (pointer: coarse) {
+  button,
+  select {
+    min-height: 40px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-fade-up,
   .animate-pop-in {
