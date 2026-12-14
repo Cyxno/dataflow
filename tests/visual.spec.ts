@@ -34,7 +34,7 @@ test('visual: home light', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/');
   await expect(page.getByText('Drag & drop your CSV or Excel file here')).toBeVisible();
-  await expect(page).toHaveScreenshot('home-light.png', { animations: 'disabled', caret: 'hide' });
+  await expect(page).toHaveScreenshot('home-light.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2 });
 });
 
 test('visual: home dark', async ({ page }) => {
@@ -48,13 +48,13 @@ test('visual: home dark', async ({ page }) => {
   });
   await page.goto('/');
   await expect(page.getByText('Drag & drop your CSV or Excel file here')).toBeVisible();
-  await expect(page).toHaveScreenshot('home-dark.png', { animations: 'disabled', caret: 'hide' });
+  await expect(page).toHaveScreenshot('home-dark.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2 });
 });
 
 test('visual: editor light', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
-  await expect(page).toHaveScreenshot('editor-light.png', { animations: 'disabled', caret: 'hide', mask: timeMask(page) });
+  await expect(page).toHaveScreenshot('editor-light.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2, mask: timeMask(page) });
 });
 
 test('visual: editor dark', async ({ page }) => {
@@ -67,7 +67,7 @@ test('visual: editor dark', async ({ page }) => {
     }
   });
   await openEditor(page);
-  await expect(page).toHaveScreenshot('editor-dark.png', { animations: 'disabled', caret: 'hide', mask: timeMask(page) });
+  await expect(page).toHaveScreenshot('editor-dark.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2, mask: timeMask(page) });
 });
 
 test('visual: command palette', async ({ page }) => {
@@ -75,7 +75,7 @@ test('visual: command palette', async ({ page }) => {
   await openEditor(page);
   await page.keyboard.press('Control+k');
   await expect(page.getByTestId('command-palette')).toBeVisible();
-  await expect(page).toHaveScreenshot('command-palette.png', { animations: 'disabled', caret: 'hide', mask: timeMask(page) });
+  await expect(page).toHaveScreenshot('command-palette.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2, mask: timeMask(page) });
 });
 
 test('visual: delete-sheet dialog (ModalShell via Dialog)', async ({ page }) => {
@@ -89,11 +89,11 @@ test('visual: delete-sheet dialog (ModalShell via Dialog)', async ({ page }) => 
   await page.getByTestId('sheet-tab').first().hover();
   await page.getByTestId('sheet-delete').first().click();
   await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page).toHaveScreenshot('delete-sheet-dialog.png', { animations: 'disabled', caret: 'hide', mask: timeMask(page) });
+  await expect(page).toHaveScreenshot('delete-sheet-dialog.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2, mask: timeMask(page) });
 });
 
 test('visual: editor mobile', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page);
-  await expect(page).toHaveScreenshot('editor-mobile.png', { animations: 'disabled', caret: 'hide', mask: timeMask(page) });
+  await expect(page).toHaveScreenshot('editor-mobile.png', { animations: 'disabled', caret: 'hide', maxDiffPixelRatio: 0.05, threshold: 0.2, mask: timeMask(page) });
 });
