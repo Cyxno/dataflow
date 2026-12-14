@@ -38,7 +38,11 @@ ENV PORT=8080
 # Default allows any HTTPS origin plus explicit loopback-http literals
 # for local development APIs. Self-hosters may restrict this (e.g.
 # CONNECT_SRC_EXTRA="" for strict same-origin only) via compose env.
-ENV CONNECT_SRC_EXTRA="https: http://localhost:* http://127.0.0.1:* http://[::1]:*"
+# NOTE: no http://[::1]:* entry — Chromium rejects the IPv6-literal +
+# wildcard-port host-source as invalid and warns on every page load.
+# IPv6 loopback APIs can be allowed with an explicit port instead,
+# e.g. CONNECT_SRC_EXTRA="https: http://[::1]:8080".
+ENV CONNECT_SRC_EXTRA="https: http://localhost:* http://127.0.0.1:*"
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
