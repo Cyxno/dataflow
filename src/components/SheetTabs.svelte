@@ -1,6 +1,8 @@
 <script lang="ts">
   import { ChevronDown, FileSpreadsheet, FileText, Files, Link2, Plus, SquarePen, Table2, X } from 'lucide-svelte';
   import { t } from '../lib/i18n.svelte';
+  import Menu from './ui/Menu.svelte';
+  import MenuItem from './ui/MenuItem.svelte';
 
   interface SheetTabInfo {
     id: string;
@@ -46,7 +48,7 @@
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="group relative flex shrink-0 items-center gap-1 rounded-t-lg border border-b-0 px-3 py-1.5 text-sm {active
-        ? 'border-line bg-surface2 font-semibold text-fg shadow-[inset_0_2px_0_0_var(--accent)]'
+        ? 'border-line bg-surface2 font-semibold text-fg shadow-tabactive'
         : 'border-transparent text-muted hover:bg-surface2 hover:text-fg'}"
       draggable={renamingId !== sheet.id}
       ondragstart={() => (dragId = sheet.id)}
@@ -126,26 +128,23 @@
     >
       <Plus size={15} /> {t('tabs.addSheet')} <ChevronDown size={13} />
     </button>
-    {#if addOpen}
-      <div class="fixed inset-0 z-30" role="presentation" onclick={() => (addOpen = false)}></div>
-      <div class="absolute top-full left-0 z-40 mt-1 w-56 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
-        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddBlank(); }} data-testid="sheet-add-blank">
-          <SquarePen size={15} class="text-faint" /> {t('tabs.addBlank')}
-        </button>
-        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromCsv(); }} data-testid="sheet-add-csv">
-          <FileText size={15} class="text-faint" /> {t('tabs.addCsv')}
-        </button>
-        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromExcel(); }} data-testid="sheet-add-xlsx">
-          <FileSpreadsheet size={15} class="text-faint" /> {t('tabs.addExcel')}
-        </button>
-        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onAddFromApi(); }} data-testid="sheet-add-api">
-          <Link2 size={16} class="text-faint" /> {t('api.title')}
-        </button>
-        <button class="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { addOpen = false; onCombineCsv(); }} data-testid="sheet-combine-csv">
-          <Files size={15} class="text-faint" /> {t('tabs.combineCsv')}
-        </button>
-      </div>
-    {/if}
+    <Menu open={addOpen} onClose={() => (addOpen = false)}>
+      <MenuItem onclick={() => { addOpen = false; onAddBlank(); }} data-testid="sheet-add-blank">
+        <span class="inline-flex items-center gap-2"><SquarePen size={15} class="text-faint" /> {t('tabs.addBlank')}</span>
+      </MenuItem>
+      <MenuItem onclick={() => { addOpen = false; onAddFromCsv(); }} data-testid="sheet-add-csv">
+        <span class="inline-flex items-center gap-2"><FileText size={15} class="text-faint" /> {t('tabs.addCsv')}</span>
+      </MenuItem>
+      <MenuItem onclick={() => { addOpen = false; onAddFromExcel(); }} data-testid="sheet-add-xlsx">
+        <span class="inline-flex items-center gap-2"><FileSpreadsheet size={15} class="text-faint" /> {t('tabs.addExcel')}</span>
+      </MenuItem>
+      <MenuItem onclick={() => { addOpen = false; onAddFromApi(); }} data-testid="sheet-add-api">
+        <span class="inline-flex items-center gap-2"><Link2 size={16} class="text-faint" /> {t('api.title')}</span>
+      </MenuItem>
+      <MenuItem onclick={() => { addOpen = false; onCombineCsv(); }} data-testid="sheet-combine-csv">
+        <span class="inline-flex items-center gap-2"><Files size={15} class="text-faint" /> {t('tabs.combineCsv')}</span>
+      </MenuItem>
+    </Menu>
   </div>
   <span class="ml-auto hidden shrink-0 pb-1.5 text-[11px] text-faint lg:inline">{t('tabs.hint')}</span>
 </div>

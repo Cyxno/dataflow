@@ -4,6 +4,7 @@
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
   import type { PreviewModel } from '../lib/preview';
+  import Badge from './ui/Badge.svelte';
 
   interface Props {
     /** Presentation-only model from buildPreviewModel; this dialog never mutates data. */
@@ -91,13 +92,13 @@
         {#if model.addedColumns.length > 0 || model.removedColumns.length > 0 || model.changedColumns.length > 0}
           <div class="mt-2 flex flex-wrap gap-1.5" data-testid="preview-column-changes">
             {#each model.addedColumns as label (label)}
-              <span class="rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success">+ {t('preview.addedColumn')}: {label}</span>
+              <Badge tone="success">+ {t('preview.addedColumn')}: {label}</Badge>
             {/each}
             {#each model.removedColumns as label (label)}
-              <span class="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">− {t('preview.removedColumn')}: {label}</span>
+              <Badge tone="danger">− {t('preview.removedColumn')}: {label}</Badge>
             {/each}
             {#each model.changedColumns as label (label)}
-              <span class="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">~ {t('preview.changedColumn')}: {label}</span>
+              <Badge tone="warning">~ {t('preview.changedColumn')}: {label}</Badge>
             {/each}
           </div>
         {/if}

@@ -3,6 +3,7 @@
   import { t } from '../lib/i18n.svelte';
   import { describeTransform } from '../lib/transform';
   import type { CleaningProfile } from '../lib/profiles';
+  import EmptyState from './ui/EmptyState.svelte';
 
   interface Props {
     open: boolean;
@@ -96,9 +97,7 @@
             {/each}
           </div>
         {:else}
-          <p class="rounded-lg border border-dashed border-line px-4 py-6 text-center text-muted">
-            {t('profiles.empty')}
-          </p>
+          <EmptyState title={t('profiles.empty')} />
         {/if}
       </div>
 
