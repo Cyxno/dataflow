@@ -748,7 +748,7 @@
       </div>
     {:else if view === 'editor' && workbook && currentSheet && currentViewState}
       <div class="flex h-full flex-col">
-        <div class="min-h-0 flex-1">
+        <div id="editor-sheet-panel" role="tabpanel" aria-label={currentSheet.name} class="min-h-0 flex-1">
           {#key currentSheet.id}
             <Editor
               dataset={currentSheet.dataset}
