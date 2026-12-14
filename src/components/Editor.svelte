@@ -16,6 +16,9 @@
     Eye,
     EyeOff,
     Filter,
+    AlertCircle,
+    CircleDashed,
+    Loader2,
     Group,
     Hash,
     AlertTriangle,
@@ -54,6 +57,12 @@
   import { buildDataset } from '../lib/import-build';
   import type { ImportResult } from '../lib/formats/types';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
+  import Menu from './ui/Menu.svelte';
+  import MenuItem from './ui/MenuItem.svelte';
+  import DrawerPanel from './ui/DrawerPanel.svelte';
+  import Button from './ui/Button.svelte';
+  import IconButton from './ui/IconButton.svelte';
+  import type { SaveState } from '../lib/save-status';
   import type { TranslationKey } from '../lib/locales/en.js';
   import {
     effectiveFrozenIds,
@@ -151,8 +160,10 @@
     /** Update the active sheet's source provenance (API refresh, Fase F). */
     onSourceChange?: (source: SheetSourceMetadata | undefined) => void;
     notify: (message: string, kind?: 'success' | 'error' | 'info') => void;
+    /** Autosave-status van de App-shell; getoond in de editor-statusbalk (Fase 2). */
+    saveStatus?: SaveState;
   }
-  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, onSourceChange, notify }: Props =
+  let { dataset, viewState, workbookSheets, activeSheetId, onDatasetChange, onDropFiles, frozenColumnIds, onFrozenChange, onClose, onDidChange, onAddSheet, onSourceChange, notify, saveStatus }: Props =
     $props();
 
   // --- API refresh (0.6.0 Fase F) -------------------------------------------
@@ -208,7 +219,7 @@
     onDatasetChange(ds);
   }
 
-  const ROW_HEIGHT = 38;
+  const ROW_HEIGHT = 34;
   const ROW_NUM_WIDTH = 52;
 
   /* ---------------- view state (mirrors the parent-owned SheetViewState) ---------------- */
@@ -225,18 +236,48 @@
     viewState.scrollRowIndex = scrollRowIndex;
   });
   let showFilters = $state(false);
-  let showColumns = $state(false);
   let showFindReplace = $state(false);
-  let showTransform = $state(false);
+  /* Fase 2: één tabbed inspector i.p.v. vier stapelbare asides (Quality/Columns/Transform/Recipes). */
+  type InspectorTab = 'quality' | 'columns' | 'transform' | 'recipes';
+  let inspectorTab = $state<InspectorTab | null>(null);
+  function openInspector(tab: InspectorTab) {
+    inspectorTab = tab;
+  }
+  function toggleInspector(tab: InspectorTab) {
+    inspectorTab = inspectorTab === tab ? null : tab;
+  }
+  function closeInspector() {
+    inspectorTab = null;
+    transformPreset = null;
+  }
+  const inspectorTabs = $derived([
+    { id: 'quality' as InspectorTab, label: t('quality.title') },
+    { id: 'columns' as InspectorTab, label: t('editor.columns') },
+    { id: 'transform' as InspectorTab, label: t('panel.title') },
+    { id: 'recipes' as InspectorTab, label: t('recipe.openButton') },
+  ]);
+  const inspectorTitle = $derived(
+    inspectorTab === 'quality'
+      ? t('quality.title')
+      : inspectorTab === 'columns'
+        ? t('editor.columns')
+        : inspectorTab === 'transform'
+          ? t('panel.title')
+          : t('recipe.title'),
+  );
   let transformPreset = $state<TransformStep[] | null>(null);
   let showDuplicates = $state(false);
   let showSplitMerge = $state(false);
   let showGroup = $state(false);
-  let showRecipes = $state(false);
   let recipes = $state<Recipe[]>(loadRecipes());
 
+  /* Toolbar-knopklassen (Fase 2): één taal voor openers en toggles; pressed = accent-soft + aria-pressed. */
+  const TB =
+    'inline-flex shrink-0 items-center gap-1.5 rounded-control px-2.5 py-1.5 text-sm font-medium transition-colors';
+  const tbToggle = (active: boolean) =>
+    `${TB} ${active ? 'bg-accentsoft text-fg' : 'text-muted hover:bg-surface2 hover:text-fg'}`;
+
   /* ---- data quality (Phase E): chunked recompute, stale-guarded ---- */
-  let qualityOpen = $state(false);
   let qualityReport = $state<QualityReport | null>(null);
   let highlightColId = $state<string | null>(null);
   let qualityToken = 0;
@@ -283,7 +324,7 @@
         return { label: t('quality.actionOpenTransform'), run: () => openTransformWith([{ kind: 'normalizeDates', columnId: f.columnId }]) };
       case 'numbers':
       case 'deviating':
-        return { label: t('quality.actionReviewType'), run: () => (showColumns = true) };
+        return { label: t('quality.actionReviewType'), run: () => openInspector('columns') };
       case 'caseVariants':
         return { label: t('quality.actionLowercase'), run: () => openTransformWith([{ kind: 'lowerCase', columnId: f.columnId }]) };
       default:
@@ -313,7 +354,7 @@
 
   function openTransformWith(steps: TransformStep[]) {
     transformPreset = steps;
-    showTransform = true;
+    openInspector('transform');
   }
   let highlight = $state<CellRef | null>(null);
   let presets = $state<FilterPreset[]>(loadPresets());
@@ -518,13 +559,10 @@
     if (templatesOpen) { templatesOpen = false; return true; }
     if (profilesOpen) { profilesOpen = false; return true; }
     if (exportOpen && !exporting) { exportOpen = false; return true; }
-    if (showTransform) { showTransform = false; transformPreset = null; return true; }
+    if (inspectorTab) { closeInspector(); return true; }
     if (showDuplicates) { showDuplicates = false; return true; }
     if (showSplitMerge) { showSplitMerge = false; return true; }
     if (showGroup) { showGroup = false; return true; }
-    if (showRecipes) { showRecipes = false; return true; }
-    if (qualityOpen) { qualityOpen = false; return true; }
-    if (showColumns) { showColumns = false; return true; }
     if (showFindReplace) { showFindReplace = false; return true; }
     if (showFilters) { showFilters = false; return true; }
     if (cleanOpen) { cleanOpen = false; return true; }
@@ -1012,7 +1050,7 @@
     filters = filters.filter((f) => ids.has(f.columnId));
     sorts = sorts.filter((s) => ids.has(s.columnId));
     if (highlight && !ids.has(highlightedId)) highlight = null;
-    showRecipes = false;
+    closeInspector();
     notify(t('recipe.toastApplied', { name: recipeName }));
   }
 
@@ -1394,216 +1432,232 @@
     </div>
   {/if}
 
-  <!-- Toolbar -->
-  <div class="flex flex-wrap items-center gap-2 border-b border-line bg-surface px-3 py-2 sm:px-4">
-    <button
-      class="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
-      onclick={onClose}
-      title={t('editor.newFileTitle')}
+  <!-- Toolbar (Fase 2): één rij, groepen Bewerken / Transformeren / Inspecteren, Export
+       rechts gepind. Tool-labels alleen ≥2xl zichtbaar (aria-label altijd aanwezig),
+       zodat de rij ook op 1440px niet wrapt. -->
+  <div class="relative border-b border-line bg-surface">
+    <div
+      class="flex flex-wrap items-center gap-1.5 px-3 py-1.5 sm:px-4 lg:flex-nowrap"
+      data-testid="editor-toolbar"
     >
-      <ChevronLeft size={17} /> {t('editor.newFile')}
-    </button>
-    <div class="min-w-0">
-      <p class="max-w-44 truncate text-sm font-semibold text-fg sm:max-w-64" title={dataset.name}>{dataset.name}</p>
-      <p class="text-xs text-faint">
-        {t('editor.rowsOf', { shown: fc(viewRows.length), total: fc(dataset.rows.length), count: dataset.rows.length })}
-      </p>
-    </div>
-
-    <div class="relative min-w-40 flex-1 sm:max-w-xs">
-      <Search size={16} class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
-      <input
-        type="search"
-        bind:this={searchInput}
-        bind:value={search}
-        placeholder={t('editor.searchPh')}
-        class="w-full rounded-lg border border-line bg-surface py-2 pr-3 pl-8 text-sm text-fg placeholder:text-faint"
-        aria-label={t('editor.searchAria')}
-        data-testid="global-search"
-      />
-    </div>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFindReplace ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showFindReplace = !showFindReplace)}
-      title={t('editor.replaceTitle')}
-      data-testid="findreplace-toggle"
-    >
-      <Replace size={15} /> <span class="hidden sm:inline">{t('editor.replace')}</span>
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showTransform ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showTransform = !showTransform)}
-      title={t('editor.transformTitle')}
-      data-testid="transform-toggle"
-    >
-      <SlidersHorizontal size={15} /> <span class="hidden sm:inline">{t('editor.transform')}</span>
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
-      onclick={() => (showDuplicates = true)}
-      title={t('dup.openTitle')}
-      data-testid="dup-open"
-    >
-      <Copy size={15} /> <span class="hidden sm:inline">{t('dup.openButton')}</span>
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showSplitMerge ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showSplitMerge = !showSplitMerge)}
-      title={t('sm.openTitle')}
-      data-testid="sm-open"
-    >
-      <Scissors size={15} /> <span class="hidden sm:inline">{t('sm.openButton')}</span>
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showGroup ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showGroup = !showGroup)}
-      title={t('grp.openTitle')}
-      data-testid="grp-open"
-    >
-      <Group size={15} /> <span class="hidden sm:inline">{t('grp.openButton')}</span>
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium {showRecipes ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showRecipes = !showRecipes)}
-      title={t('recipe.openTitle')}
-      data-testid="recipe-open"
-    >
-      <ChefHat size={15} /> <span class="hidden sm:inline">{t('recipe.openButton')}</span>
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showFilters || filters.length ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showFilters = !showFilters)}
-      data-testid="filters-toggle"
-    >
-      <Filter size={15} /> {t('editor.filters')}
-      {#if filters.length}<span class="rounded-full bg-accent px-1.5 text-xs font-bold text-accentfg">{filters.length}</span>{/if}
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {showColumns ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (showColumns = !showColumns)}
-      data-testid="columns-toggle"
-    >
-      <LayoutGrid size={15} /> {t('editor.columns')}
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-sm font-medium {qualityOpen ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
-      onclick={() => (qualityOpen = !qualityOpen)}
-      aria-label={t('quality.openAria')}
-      title={t('quality.openAria')}
-      data-testid="quality-toggle"
-    >
-      <ClipboardCheck size={15} /> <span class="hidden sm:inline">{t('quality.title')}</span>
-      {#if qualityReport && qualityReport.issueCount > 0}
-        <span class="rounded-full bg-warning px-1.5 text-xs font-bold text-white">{qualityReport.issueCount}</span>
-      {/if}
-    </button>
-
-    {#if activeSource?.apiConnectionId}
       <button
-        class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
-        onclick={openRefresh}
-        aria-label={t('refresh.button')}
-        data-testid="editor-refresh-api"
+        class="{TB} text-muted hover:bg-surface2 hover:text-fg"
+        onclick={onClose}
+        title={t('editor.newFileTitle')}
+        aria-label={t('editor.newFile')}
       >
-        <RefreshCw size={15} /> <span class="hidden sm:inline">{t('refresh.button')}</span>
+        <ChevronLeft size={17} /> <span class="hidden md:inline">{t('editor.newFile')}</span>
       </button>
-    {/if}
+      <div class="min-w-0 shrink-0">
+        <p class="max-w-36 truncate text-sm leading-tight font-semibold text-fg" title={dataset.name}>{dataset.name}</p>
+        <p class="hidden text-xs leading-tight text-faint xl:block">
+          {t('editor.rowsOf', { shown: fc(viewRows.length), total: fc(dataset.rows.length), count: dataset.rows.length })}
+        </p>
+      </div>
 
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
-      onclick={() => (joinOpen = true)}
-      aria-label={t('join.title')}
-      data-testid="editor-join"
-    >
-      <GitMerge size={15} /> <span class="hidden sm:inline">{t('join.title')}</span>
-    </button>
+      <div class="relative min-w-36 flex-1 sm:max-w-xs lg:max-w-md">
+        <Search size={16} class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-faint" />
+        <input
+          type="search"
+          bind:this={searchInput}
+          bind:value={search}
+          placeholder={t('editor.searchPh')}
+          class="w-full rounded-control border border-line bg-surface py-1.5 pr-3 pl-8 text-sm text-fg placeholder:text-faint hover:border-line-strong"
+          aria-label={t('editor.searchAria')}
+          data-testid="global-search"
+        />
+      </div>
 
-    <div class="relative">
+      <span class="mx-1 h-6 w-px shrink-0 bg-line" aria-hidden="true"></span>
+      <!-- Bewerken -->
       <button
-        class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
-        onclick={() => (cleanOpen = !cleanOpen)}
-        data-testid="clean-toggle"
+        class={tbToggle(showFindReplace)}
+        onclick={() => (showFindReplace = !showFindReplace)}
+        aria-pressed={showFindReplace}
+        aria-label={t('editor.replace')}
+        title={t('editor.replaceTitle')}
+        data-testid="findreplace-toggle"
       >
-        <Wand2 size={15} /> {t('editor.cleanUp')} <ChevronDown size={14} />
+        <Replace size={15} /> <span class="hidden 2xl:inline">{t('editor.replace')}</span>
       </button>
-      {#if cleanOpen}
-        <div class="fixed inset-0 z-30" role="presentation" onclick={() => (cleanOpen = false)}></div>
-        <div class="absolute right-0 z-40 mt-1 w-64 rounded-xl border border-line bg-surface py-1.5 shadow-card animate-pop-in" role="menu">
-          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyRows')}>
-            {t('clean.emptyRows')} <span class="text-xs text-faint">{fc(stats.emptyRows)}</span>
-          </button>
-          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('duplicates')}>
-            {t('clean.duplicates')} <span class="text-xs text-faint">{fc(stats.duplicateRows)}</span>
-          </button>
-          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('trim')}>
-            {t('clean.trim')} <span class="text-xs text-faint">{fc(untrimmedCount())}</span>
-          </button>
-          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('names')}>
-            {t('clean.names')}
-          </button>
-          <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestClean('emptyCols')}>
-            {t('clean.emptyCols')} <span class="text-xs text-faint">{stats.emptyColumns.length}</span>
-          </button>
+      <IconButton label={t('editor.undoAria')} title={t('editor.undoTitle')} onclick={undo} disabled={history.length === 0}>
+        <Undo2 size={16} />
+      </IconButton>
+      <IconButton label={t('editor.redoAria')} title={t('editor.redoTitle')} onclick={redo} disabled={redoStack.length === 0} data-testid="redo-button">
+        <Redo2 size={16} />
+      </IconButton>
+
+      <span class="mx-1 h-6 w-px shrink-0 bg-line" aria-hidden="true"></span>
+      <!-- Transformeren -->
+      <button
+        class={tbToggle(inspectorTab === 'transform')}
+        onclick={() => toggleInspector('transform')}
+        aria-pressed={inspectorTab === 'transform'}
+        aria-label={t('editor.transform')}
+        title={t('editor.transformTitle')}
+        data-testid="transform-toggle"
+      >
+        <SlidersHorizontal size={15} /> <span class="hidden 2xl:inline">{t('editor.transform')}</span>
+      </button>
+      <button
+        class="{TB} text-muted hover:bg-surface2 hover:text-fg"
+        onclick={() => (showDuplicates = true)}
+        aria-label={t('dup.openButton')}
+        title={t('dup.openTitle')}
+        data-testid="dup-open"
+      >
+        <Copy size={15} /> <span class="hidden 2xl:inline">{t('dup.openButton')}</span>
+      </button>
+      <button
+        class={tbToggle(showSplitMerge)}
+        onclick={() => (showSplitMerge = !showSplitMerge)}
+        aria-pressed={showSplitMerge}
+        aria-label={t('sm.openButton')}
+        title={t('sm.openTitle')}
+        data-testid="sm-open"
+      >
+        <Scissors size={15} /> <span class="hidden 2xl:inline">{t('sm.openButton')}</span>
+      </button>
+      <button
+        class={tbToggle(showGroup)}
+        onclick={() => (showGroup = !showGroup)}
+        aria-pressed={showGroup}
+        aria-label={t('grp.openButton')}
+        title={t('grp.openTitle')}
+        data-testid="grp-open"
+      >
+        <Group size={15} /> <span class="hidden 2xl:inline">{t('grp.openButton')}</span>
+      </button>
+      <div class="relative shrink-0">
+        <button
+          class="{TB} text-muted hover:bg-surface2 hover:text-fg"
+          onclick={() => (cleanOpen = !cleanOpen)}
+          aria-haspopup="menu"
+          aria-expanded={cleanOpen}
+          aria-label={t('editor.cleanUp')}
+          data-testid="clean-toggle"
+        >
+          <Wand2 size={15} /> <span class="hidden lg:inline">{t('editor.cleanUp')}</span> <ChevronDown size={14} />
+        </button>
+        <Menu open={cleanOpen} onClose={() => (cleanOpen = false)} align="right" widthClass="w-64">
+          <MenuItem onclick={() => requestClean('emptyRows')}>
+            {#snippet trailing()}<span>{fc(stats.emptyRows)}</span>{/snippet}
+            {t('clean.emptyRows')}
+          </MenuItem>
+          <MenuItem onclick={() => requestClean('duplicates')}>
+            {#snippet trailing()}<span>{fc(stats.duplicateRows)}</span>{/snippet}
+            {t('clean.duplicates')}
+          </MenuItem>
+          <MenuItem onclick={() => requestClean('trim')}>
+            {#snippet trailing()}<span>{fc(untrimmedCount())}</span>{/snippet}
+            {t('clean.trim')}
+          </MenuItem>
+          <MenuItem onclick={() => requestClean('names')}>{t('clean.names')}</MenuItem>
+          <MenuItem onclick={() => requestClean('emptyCols')}>
+            {#snippet trailing()}<span>{stats.emptyColumns.length}</span>{/snippet}
+            {t('clean.emptyCols')}
+          </MenuItem>
           {#if profiles.length > 0}
             <div class="my-1 border-t border-line"></div>
-            <p class="px-4 pt-1 pb-0.5 text-[11px] font-semibold tracking-wide text-faint uppercase">{t('editor.profilesHeading')}</p>
+            <p class="px-3 pt-1 pb-0.5 text-xs font-semibold tracking-wide text-faint uppercase">{t('editor.profilesHeading')}</p>
             {#each profiles as p (p.id)}
-              <button class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => requestApplySteps(p.steps, p.name, t('editor.applyProfile'))}>
+              <MenuItem onclick={() => requestApplySteps(p.steps, p.name, t('editor.applyProfile'))}>
+                {#snippet trailing()}<span>{t('editor.profileSteps', { count: p.steps.length })}</span>{/snippet}
                 <span class="truncate">{p.name}</span>
-                <span class="ml-2 shrink-0 text-xs text-faint">{t('editor.profileSteps', { count: p.steps.length })}</span>
-              </button>
+              </MenuItem>
             {/each}
           {/if}
           <div class="my-1 border-t border-line"></div>
-          <button class="flex w-full items-center px-4 py-2 text-left text-sm text-fg hover:bg-surface2" onclick={() => { cleanOpen = false; profilesOpen = true; }}>
+          <MenuItem onclick={() => { cleanOpen = false; profilesOpen = true; }}>
             {t('editor.cleaningProfilesMenu')}
-          </button>
-        </div>
+          </MenuItem>
+        </Menu>
+      </div>
+
+      <span class="mx-1 h-6 w-px shrink-0 bg-line" aria-hidden="true"></span>
+      <!-- Inspecteren -->
+      <button
+        class={tbToggle(showFilters || filters.length > 0)}
+        onclick={() => (showFilters = !showFilters)}
+        aria-pressed={showFilters}
+        aria-label={t('editor.filters')}
+        data-testid="filters-toggle"
+      >
+        <Filter size={15} /> <span class="hidden 2xl:inline">{t('editor.filters')}</span>
+        {#if filters.length}<span class="rounded-full bg-accent px-1.5 text-xs font-bold text-accentfg">{filters.length}</span>{/if}
+      </button>
+      <button
+        class={tbToggle(inspectorTab === 'columns')}
+        onclick={() => toggleInspector('columns')}
+        aria-pressed={inspectorTab === 'columns'}
+        aria-label={t('editor.columns')}
+        data-testid="columns-toggle"
+      >
+        <LayoutGrid size={15} /> <span class="hidden 2xl:inline">{t('editor.columns')}</span>
+      </button>
+      <button
+        class={tbToggle(inspectorTab === 'quality')}
+        onclick={() => toggleInspector('quality')}
+        aria-pressed={inspectorTab === 'quality'}
+        aria-label={t('quality.openAria')}
+        title={t('quality.openAria')}
+        data-testid="quality-toggle"
+      >
+        <ClipboardCheck size={15} /> <span class="hidden 2xl:inline">{t('quality.title')}</span>
+        {#if qualityReport && qualityReport.issueCount > 0}
+          <span class="rounded-full bg-warning px-1.5 text-xs font-bold text-warningsoft">{qualityReport.issueCount}</span>
+        {/if}
+      </button>
+      <button
+        class={tbToggle(inspectorTab === 'recipes')}
+        onclick={() => toggleInspector('recipes')}
+        aria-pressed={inspectorTab === 'recipes'}
+        aria-label={t('recipe.openButton')}
+        title={t('recipe.openTitle')}
+        data-testid="recipe-open"
+      >
+        <ChefHat size={15} /> <span class="hidden 2xl:inline">{t('recipe.openButton')}</span>
+      </button>
+      <button
+        class="{TB} text-muted hover:bg-surface2 hover:text-fg"
+        onclick={() => (joinOpen = true)}
+        aria-label={t('join.title')}
+        data-testid="editor-join"
+      >
+        <GitMerge size={15} /> <span class="hidden 2xl:inline">{t('join.title')}</span>
+      </button>
+      {#if activeSource?.apiConnectionId}
+        <button
+          class="{TB} text-muted hover:bg-surface2 hover:text-fg"
+          onclick={openRefresh}
+          aria-label={t('refresh.button')}
+          data-testid="editor-refresh-api"
+        >
+          <RefreshCw size={15} /> <span class="hidden 2xl:inline">{t('refresh.button')}</span>
+        </button>
       {/if}
+
+      <div class="ml-auto shrink-0">
+        <Button
+          variant="primary"
+          size="sm"
+          onclick={() => (exportOpen = true)}
+          disabled={exporting}
+          aria-label={t('editor.export')}
+          data-testid="export-open"
+        >
+          <Download size={15} /> {t('editor.export')}
+        </Button>
+      </div>
     </div>
 
-    <button
-      class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
-      onclick={undo}
-      disabled={history.length === 0}
-      title={t('editor.undoTitle')}
-      aria-label={t('editor.undoAria')}
-    >
-      <Undo2 size={16} />
-    </button>
-    <button
-      class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface2 disabled:opacity-40"
-      onclick={redo}
-      disabled={redoStack.length === 0}
-      title={t('editor.redoTitle')}
-      aria-label={t('editor.redoAria')}
-      data-testid="redo-button"
-    >
-      <Redo2 size={16} />
-    </button>
-
-    <button
-      class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:opacity-50"
-      onclick={() => (exportOpen = true)}
-      disabled={exporting}
-      data-testid="export-open"
-    >
-      <Download size={15} /> {t('editor.export')}
-    </button>
-  </div>
-
+    {#if showFilters || showFindReplace}
+      <div
+        class="absolute inset-x-0 top-full z-40 flex max-h-[60vh] flex-col overflow-y-auto border-b border-line bg-surface shadow-raised animate-fade-up"
+      >
   <!-- Filters panel -->
   {#if showFilters}
-    <div class="border-b border-line bg-surface2 px-3 py-3 sm:px-4 animate-fade-up">
+        <div class="bg-surface2 px-3 py-3 sm:px-4">
       {#if filters.length === 0}
         <p class="text-sm text-muted">{t('editor.noFilters')}</p>
       {:else}
@@ -1709,6 +1763,10 @@
       onReplaceAll={replaceAllCells}
     />
   {/if}
+
+      </div>
+    {/if}
+  </div>
 
   <!-- Table area -->
   <div class="relative flex min-h-0 flex-1">
@@ -1863,6 +1921,25 @@
 
       <!-- Overview / status bar -->
       <div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line bg-surface px-3 py-2 text-xs text-muted sm:px-4">
+        {#if saveStatus}
+          <span class="inline-flex items-center gap-1" data-testid="save-status-bar" data-status={saveStatus.status} role="status">
+            {#if saveStatus.status === 'saved'}
+              <Check size={13} class="text-success" />
+              {saveStatus.lastSavedAt
+                ? t('save.savedAt', { time: new Date(saveStatus.lastSavedAt).toLocaleTimeString(getLocaleTag(), { hour: '2-digit', minute: '2-digit' }) })
+                : t('save.saved')}
+            {:else if saveStatus.status === 'dirty'}
+              <CircleDashed size={13} /> {t('save.dirty')}
+            {:else if saveStatus.status === 'saving'}
+              <Loader2 size={13} class="animate-spin" /> {t('save.saving')}
+            {:else if saveStatus.status === 'session'}
+              <CircleDashed size={13} /> {t('save.sessionOnly')}
+            {:else}
+              <AlertCircle size={13} class="text-danger" /> {t('save.failed')}
+            {/if}
+          </span>
+          <span class="h-4 w-px bg-line" aria-hidden="true"></span>
+        {/if}
         <span><strong class="font-semibold text-fg">{fc(viewRows.length)}</strong> {t('editor.shownCount')}</span>
         <span>{t('home.rows', { count: fc(stats.totalRows) })} · {t('home.columns', { count: fc(stats.totalColumns) })}</span>
         <span>{t('editor.emptyCells', { count: stats.emptyCells })}</span>
@@ -1872,7 +1949,7 @@
         {#if qualityReport && qualityReport.issueCount > 0}
           <button
             class="inline-flex items-center gap-1 font-medium text-warning hover:underline"
-            onclick={() => (qualityOpen = true)}
+            onclick={() => openInspector('quality')}
             data-testid="quality-chip"
           >
             <AlertTriangle size={12} /> {t('quality.issues', { count: qualityReport.issueCount })}
@@ -1890,19 +1967,34 @@
       </div>
     </div>
 
-    {#if qualityOpen}
-      <aside
-        class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card"
-        aria-label={t('quality.title')}
-        data-testid="quality-panel"
+    {#if inspectorTab}
+      <DrawerPanel
+        title={inspectorTitle}
+        ariaLabel={inspectorTitle}
+        onClose={closeInspector}
+        widthClass="w-96"
+        testId="inspector-panel"
+        bodyClass="flex min-h-0 flex-1 flex-col"
       >
-        <div class="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 class="text-sm font-semibold text-fg">{t('quality.title')}</h2>
-          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (qualityOpen = false)} aria-label={t('common.close')}>
-            <X size={16} />
-          </button>
-        </div>
-        <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        {#snippet header()}
+          <div class="flex items-center gap-1 border-b border-line px-2 py-2">
+            <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+              {#each inspectorTabs as tab (tab.id)}
+                <button
+                  class="shrink-0 rounded-control px-1.5 py-1.5 text-[11px] font-medium whitespace-nowrap transition-colors {inspectorTab === tab.id ? "bg-accentsoft text-fg" : "text-muted hover:bg-surface2 hover:text-fg"}"
+                  onclick={() => openInspector(tab.id)}
+                  aria-pressed={inspectorTab === tab.id}
+                  data-testid="inspector-tab-{tab.id}"
+                >
+                  {tab.label}
+                </button>
+              {/each}
+            </div>
+            <IconButton label={inspectorTab === "transform" ? t("panel.closeAria") : t("common.close")} onclick={closeInspector}><X size={16} /></IconButton>
+          </div>
+        {/snippet}
+        {#if inspectorTab === "quality"}
+          <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3" data-testid="quality-panel">
           {#if !qualityReport}
             <p class="text-sm text-muted">{t('common.loading')}</p>
           {:else if qualityGroups.length === 0}
@@ -1947,69 +2039,10 @@
             <h3 class="mt-4 text-xs font-semibold tracking-wide text-faint uppercase">{t('quality.likelyNote')}</h3>
             {@render findingRows(false)}
           {/if}
-        </div>
-      </aside>
-    {/if}
-
-    {#if showTransform}
-      <TransformPanel
-        {dataset}
-        {profiles}
-        initialSteps={transformPreset ?? undefined}
-        onClose={() => { showTransform = false; transformPreset = null; }}
-        onApplySteps={(steps, title) => requestApplySteps(steps, title, t('editor.applyTransformations'))}
-        onSaveProfile={saveNewProfile}
-        onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
-        onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
-        onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
-      />
-    {/if}
-
-    {#if showDuplicates}
-      <DuplicateFinder
-        {dataset}
-        onClose={() => (showDuplicates = false)}
-        onApply={applyDuplicateRemoval}
-      />
-    {/if}
-
-    {#if showSplitMerge}
-      <SplitMergeDialog
-        {dataset}
-        onClose={() => (showSplitMerge = false)}
-        onApply={applySplitMerge}
-      />
-    {/if}
-
-    {#if showGroup}
-      <GroupAggregateDialog
-        {dataset}
-        onClose={() => (showGroup = false)}
-        onApplyNewSheet={applyGroupNewSheet}
-        onApplyReplace={applyGroupReplace}
-      />
-    {/if}
-
-    {#if showRecipes}
-      <RecipesPanel
-        {dataset}
-        {recipes}
-        onClose={() => (showRecipes = false)}
-        onRecipesChange={(list) => (recipes = list)}
-        onApply={applyRecipeResult}
-      />
-    {/if}
-
-    <!-- Columns panel -->
-    {#if showColumns}
-      <aside class="absolute top-0 right-0 z-40 flex h-full w-80 max-w-[92vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('editor.columns')}>
-        <div class="flex items-center justify-between border-b border-line px-4 py-3">
-          <h2 class="text-sm font-semibold text-fg">{t('editor.columns')}</h2>
-          <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={() => (showColumns = false)} aria-label={t('editor.closeColumnsAria')}>
-            <X size={16} />
-          </button>
-        </div>
-        <div class="min-h-0 flex-1 overflow-y-auto p-2">
+          </div>
+        {:else if inspectorTab === "columns"}
+          <div class="flex min-h-0 flex-1 flex-col">
+            <div class="min-h-0 flex-1 overflow-y-auto p-2">
           {#each dataset.columns as col, ci (col.id)}
             {@const Icon = typeIcon(col.type)}
             <div class="rounded-lg border border-transparent p-2 {emptyColumnIds.has(col.id) ? 'bg-warningsoft/60' : 'hover:border-line hover:bg-surface2'}">
@@ -2054,10 +2087,61 @@
               {/if}
             </div>
           {/each}
-        </div>
-        <p class="border-t border-line px-4 py-2.5 text-xs text-faint">{t('editor.savedNote')}</p>
-      </aside>
+            </div>
+            <p class="border-t border-line px-4 py-2.5 text-xs text-faint">{t('editor.savedNote')}</p>
+          </div>
+        {:else if inspectorTab === "transform"}
+          <TransformPanel
+            embedded
+            {dataset}
+            {profiles}
+            initialSteps={transformPreset ?? undefined}
+            onClose={closeInspector}
+            onApplySteps={(steps, title) => requestApplySteps(steps, title, t("editor.applyTransformations"))}
+            onSaveProfile={saveNewProfile}
+            onDeleteProfile={(id) => (profiles = removeProfile(profiles, id))}
+            onRenameProfile={(id, name) => (profiles = renameProfile(profiles, id, name))}
+            onDuplicateProfile={(id) => (profiles = duplicateProfile(profiles, id))}
+          />
+        {:else}
+          <RecipesPanel
+            embedded
+            {dataset}
+            {recipes}
+            onClose={closeInspector}
+            onRecipesChange={(list) => (recipes = list)}
+            onApply={applyRecipeResult}
+          />
+        {/if}
+      </DrawerPanel>
     {/if}
+
+    {#if showDuplicates}
+      <DuplicateFinder
+        {dataset}
+        onClose={() => (showDuplicates = false)}
+        onApply={applyDuplicateRemoval}
+      />
+    {/if}
+
+    {#if showSplitMerge}
+      <SplitMergeDialog
+        {dataset}
+        onClose={() => (showSplitMerge = false)}
+        onApply={applySplitMerge}
+      />
+    {/if}
+
+    {#if showGroup}
+      <GroupAggregateDialog
+        {dataset}
+        onClose={() => (showGroup = false)}
+        onApplyNewSheet={applyGroupNewSheet}
+        onApplyReplace={applyGroupReplace}
+      />
+    {/if}
+
+    <!-- Columns panel -->
   </div>
 </div>
 
@@ -2144,7 +2228,7 @@
   onDelete={(id) => (profiles = removeProfile(profiles, id))}
   onRename={(id, name) => (profiles = renameProfile(profiles, id, name))}
   onDuplicate={(id) => (profiles = duplicateProfile(profiles, id))}
-  onOpenBuilder={() => { profilesOpen = false; showTransform = true; }}
+  onOpenBuilder={() => { profilesOpen = false; openInspector('transform'); }}
 />
 
 <ExportWizard

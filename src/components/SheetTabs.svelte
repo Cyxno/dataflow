@@ -21,8 +21,10 @@
     onAddFromExcel: () => void;
     onCombineCsv: () => void;
     onAddFromApi: () => void;
+    /** Fase 2: gerenderd in de compacte App-header (editor-view) i.p.v. als eigen rij. */
+    embedded?: boolean;
   }
-  let { sheets, activeId, onSelect, onRename, onDelete, onMove, onAddBlank, onAddFromCsv, onAddFromExcel, onCombineCsv, onAddFromApi }: Props = $props();
+  let { sheets, activeId, onSelect, onRename, onDelete, onMove, onAddBlank, onAddFromCsv, onAddFromExcel, onCombineCsv, onAddFromApi, embedded = false }: Props = $props();
 
   let renamingId = $state<string | null>(null);
   let renameValue = $state('');
@@ -42,7 +44,7 @@
 
 </script>
 
-<div class="flex shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5" role="tablist" aria-label={t('tabs.worksheetLabel')}>
+<div class="{embedded ? 'flex min-w-0 flex-1 items-end gap-1 overflow-x-auto px-1' : 'flex shrink-0 items-end gap-1 overflow-x-auto border-b border-line bg-surface px-2 pt-1.5'}" role="tablist" aria-label={t('tabs.worksheetLabel')}>
   {#each sheets as sheet, i (sheet.id)}
     {@const active = sheet.id === activeId}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -146,6 +148,8 @@
       </MenuItem>
     </Menu>
   </div>
-  <span class="ml-auto hidden shrink-0 pb-1.5 text-[11px] text-faint lg:inline">{t('tabs.hint')}</span>
+  {#if !embedded}
+    <span class="ml-auto hidden shrink-0 pb-1.5 text-[11px] text-faint lg:inline">{t('tabs.hint')}</span>
+  {/if}
 </div>
 
