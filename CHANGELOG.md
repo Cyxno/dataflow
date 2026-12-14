@@ -3,6 +3,43 @@
 All notable changes to DataFlow (formerly SheetSlicer) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.7.0] — 2026-12-14
+
+Complete UI/UX overhaul ("Werkbladprecisie"): a recognisable, desktop-grade
+data workspace built on a token-based design system. Presentation only —
+no functional, storage, or security changes; existing workbooks, profiles,
+recipes, saved API connections and preferences carry over verbatim.
+
+### Changed
+- **New visual identity:** own deep-blue accent (measured WCAG contrast in
+  both themes), hairline-based surfaces instead of shadowed cards, a
+  token-driven radius/shadow scale, and an explicit system font stack.
+  Dark and light are separately tuned themes, not inversions.
+- **Workspace:** compact app header with sheet tabs inline and a visible
+  ⌘K button; editor toolbar on one row at desktop (grouped Bewerken /
+  Transformeren / Inspecteren, Export pinned right); Quality, Columns,
+  Transformations and Recipes consolidated into one tabbed inspector;
+  Filters and Find/Replace are overlay strips that no longer push the
+  grid down; denser 34px grid rows.
+- **Every dialog and wizard** now uses the shared design-system
+  primitives (Button, Menu, ModalShell with focus trap/restore, inputs,
+  alerts, empty states) with consistent focus and Escape behaviour —
+  one Escape press closes exactly one layer.
+- **Responsive:** no horizontal overflow from 320px to 1920px, wrapped
+  toolbar below 1024px, ≥40px touch targets on touch devices, sheet tabs
+  with full keyboard navigation (arrows/Home/End, roving tabindex).
+
+### Added
+- Design-system primitives in `src/components/ui/` and visual-regression
+  screenshot tests for home, editor, palette, dialogs and mobile.
+- Storage-compatibility tests pinning all eight legacy `sheetslicer-*`
+  localStorage keys plus the IndexedDB identifiers.
+
+### Compatibility
+- IndexedDB database `sheetslicer` / object store `projects` and all
+  eight `sheetslicer-*` localStorage keys are unchanged — no migration,
+  no data loss. CSP and security headers unchanged. No new dependencies.
+
 ## [0.6.0] — 2026-12-13
 
 API Data Sources: fetch data directly from REST APIs in the browser,
