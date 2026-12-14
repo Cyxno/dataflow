@@ -1664,9 +1664,9 @@
         <div class="flex flex-wrap items-center gap-2">
           {#each filters as f, i (i)}
             {@const col = columnById(f.columnId)}
-            <div class="flex flex-wrap items-center gap-1.5 rounded-lg border border-line bg-surface px-2 py-1.5 shadow-pop">
+            <div class="flex flex-wrap items-center gap-1.5 rounded-control border border-line bg-surface px-2 py-1.5">
               <select
-                class="max-w-36 rounded-md border border-line bg-surface px-1.5 py-1 text-sm text-fg"
+                class="max-w-36 rounded-control border border-line bg-surface px-1.5 py-1 text-sm text-fg"
                 value={f.columnId}
                 onchange={(e) => {
                   const id = (e.currentTarget as HTMLSelectElement).value;
@@ -1680,7 +1680,7 @@
                 {/each}
               </select>
               <select
-                class="rounded-md border border-line bg-surface px-1.5 py-1 text-sm text-fg"
+                class="rounded-control border border-line bg-surface px-1.5 py-1 text-sm text-fg"
                 value={f.op}
                 onchange={(e) => updateFilter(i, { op: (e.currentTarget as HTMLSelectElement).value as FilterOp })}
                 aria-label={t('editor.filterConditionAria')}
@@ -1691,7 +1691,7 @@
               </select>
               {#if f.op !== 'empty' && f.op !== 'notEmpty'}
                 <input
-                  class="w-36 rounded-md border border-line bg-surface px-2 py-1 text-sm text-fg"
+                  class="w-36 rounded-control border border-line bg-surface px-2 py-1 text-sm text-fg"
                   type={col?.type === 'date' ? 'date' : col?.type === 'number' || col?.type === 'currency' ? 'number' : 'text'}
                   step="any"
                   bind:value={f.value}
@@ -1699,7 +1699,7 @@
                   aria-label={t('editor.filterValueAria')}
                 />
               {/if}
-              <button class="rounded-md p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label={t('editor.removeFilterAria')}>
+              <button class="rounded-control p-1 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => (filters = filters.filter((_, fi) => fi !== i))} aria-label={t('editor.removeFilterAria')}>
                 <X size={14} />
               </button>
             </div>
@@ -1707,13 +1707,13 @@
         </div>
       {/if}
       <div class="mt-2.5 flex flex-wrap gap-2">
-        <button class="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90" onclick={addFilter}>
+        <Button variant="primary" size="sm" onclick={addFilter}>
           <Plus size={14} /> {t('editor.addFilter')}
-        </button>
+        </Button>
         {#if filters.length > 0}
-          <button class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm text-fg hover:bg-surface2" onclick={() => (filters = [])}>
+          <Button variant="secondary" size="sm" onclick={() => (filters = [])}>
             <Eraser size={14} /> {t('editor.clearFilters')}
-          </button>
+          </Button>
         {/if}
       </div>
 
@@ -1723,25 +1723,25 @@
         <input
           bind:value={presetName}
           placeholder={t('editor.presetNamePh')}
-          class="w-56 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
+          class="w-56 rounded-control border border-line bg-surface px-2.5 py-1.5 text-sm text-fg"
           aria-label={t('editor.presetNameAria')}
           data-testid="preset-name"
         />
-        <button class="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={saveCurrentPreset} data-testid="preset-save">
+        <Button variant="secondary" size="sm" onclick={saveCurrentPreset} data-testid="preset-save">
           {t('editor.savePreset')}
-        </button>
+        </Button>
         {#if presets.length > 0}
-          <select bind:value={selectedPresetId} class="max-w-48 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label={t('editor.savedPresetAria')} data-testid="preset-select">
+          <select bind:value={selectedPresetId} class="max-w-48 rounded-control border border-line bg-surface px-2 py-1.5 text-sm text-fg" aria-label={t('editor.savedPresetAria')} data-testid="preset-select">
             <option value="">{t('editor.choosePreset')}</option>
             {#each presets as p (p.id)}
               <option value={p.id}>{p.name}</option>
             {/each}
           </select>
-          <button class="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40" disabled={!selectedPresetId} onclick={() => applyPreset(selectedPresetId)} data-testid="preset-apply">
+          <Button variant="primary" size="sm" disabled={!selectedPresetId} onclick={() => applyPreset(selectedPresetId)} data-testid="preset-apply">
             {t('common.apply')}
-          </button>
+          </Button>
           <button
-            class="rounded-lg border border-line bg-surface p-1.5 text-faint hover:bg-dangersoft hover:text-danger disabled:opacity-40"
+            class="rounded-control border border-line bg-surface p-1.5 text-faint hover:bg-dangersoft hover:text-danger disabled:opacity-40"
             disabled={!selectedPresetId}
             onclick={() => { presets = removePreset(presets, selectedPresetId); selectedPresetId = ''; notify(t('editor.toastPresetDeleted'), 'info'); }}
             aria-label={t('editor.deletePresetAria')}
@@ -1780,7 +1780,7 @@
         <div class="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
           <p class="text-base font-medium text-fg">{t('editor.noMatchTitle')}</p>
           <p class="max-w-sm text-sm text-muted">{t('editor.noMatchText')}</p>
-          <button class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-accentfg hover:opacity-90" onclick={clearView}>
+          <button class="rounded-control bg-accent px-4 py-2 text-sm font-medium text-accentfg hover:opacity-90" onclick={clearView}>
             {t('editor.clearSearchFilters')}
           </button>
         </div>
@@ -2045,10 +2045,10 @@
             <div class="min-h-0 flex-1 overflow-y-auto p-2">
           {#each dataset.columns as col, ci (col.id)}
             {@const Icon = typeIcon(col.type)}
-            <div class="rounded-lg border border-transparent p-2 {emptyColumnIds.has(col.id) ? 'bg-warningsoft/60' : 'hover:border-line hover:bg-surface2'}">
+            <div class="rounded-control border border-transparent p-2 {emptyColumnIds.has(col.id) ? 'bg-warningsoft/60' : 'hover:border-line hover:bg-surface2'}">
               <div class="flex items-center gap-1.5">
                 <button
-                  class="rounded-md p-1.5 {col.visible ? 'text-accent' : 'text-faint hover:bg-surface3'}"
+                  class="rounded-control p-1.5 {col.visible ? 'text-accent' : 'text-faint hover:bg-surface3'}"
                   onclick={() => setColumns(dataset.columns.map((c) => (c.id === col.id ? { ...c, visible: !c.visible } : c)))}
                   title={col.visible ? t('editor.hideColumnTitle') : t('editor.showColumnTitle')}
                   aria-label={col.visible ? t('editor.hideAria', { label: col.label }) : t('editor.showAria', { label: col.label })}
@@ -2057,7 +2057,7 @@
                 </button>
                 <Icon size={14} class="shrink-0 text-faint" />
                 <input
-                  class="min-w-0 flex-1 rounded-md border border-line bg-surface px-2 py-1 text-sm font-medium text-fg"
+                  class="min-w-0 flex-1 rounded-control border border-line bg-surface px-2 py-1 text-sm font-medium text-fg"
                   value={col.label}
                   onchange={(e) => renameColumn(col.id, (e.currentTarget as HTMLInputElement).value)}
                   aria-label={t('editor.columnNameAria')}
@@ -2065,7 +2065,7 @@
               </div>
               <div class="mt-1.5 flex items-center gap-1.5 pl-8">
                 <select
-                  class="rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg"
+                  class="rounded-control border border-line bg-surface px-1.5 py-1 text-xs text-fg"
                   value={col.type}
                   onchange={(e) => changeColumnType(col.id, (e.currentTarget as HTMLSelectElement).value as DataType)}
                   aria-label={t('editor.columnTypeAria')}
@@ -2150,7 +2150,7 @@
   <div class="fixed inset-0 z-40" role="presentation" onclick={() => closeColMenu(false)}></div>
   <div
     bind:this={colMenuEl}
-    class="fixed z-50 w-56 rounded-xl border border-line bg-surface p-1.5 shadow-card animate-pop-in"
+    class="fixed z-50 w-56 rounded-modal border border-line bg-surface p-1.5 shadow-overlay animate-pop-in"
     style="left: {colMenu.x}px; top: {colMenu.y}px"
     role="menu"
     aria-label={menuCol ? t('contextmenu.buttonAria', { label: menuCol.label }) : undefined}
@@ -2166,7 +2166,7 @@
         data-menu-item
         tabindex={i === colMenuActive ? 0 : -1}
         disabled={item.disabled}
-        class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm {item.indent ? 'pl-7' : ''} {item.danger ? 'text-danger hover:bg-dangersoft' : 'text-fg hover:bg-surface2'} disabled:cursor-not-allowed disabled:opacity-40"
+        class="flex w-full items-center gap-2 rounded-control px-2.5 py-1.5 text-left text-sm {item.indent ? 'pl-7' : ''} {item.danger ? 'text-danger hover:bg-dangersoft' : 'text-fg hover:bg-surface2'} disabled:cursor-not-allowed disabled:opacity-40"
         onclick={() => activateMenuItem(item)}
         onmouseenter={() => (colMenuActive = i)}
       >

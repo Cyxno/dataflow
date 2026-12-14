@@ -33,6 +33,12 @@
     activeIndex = 0;
   });
 
+  // Houd de actieve optie zichtbaar bij toetsenbordnavigatie (Fase 3).
+  $effect(() => {
+    const id = filtered[activeIndex]?.id;
+    if (id) document.getElementById(`cmd-palette-${id}`)?.scrollIntoView({ block: 'nearest' });
+  });
+
   function move(delta: number): void {
     if (filtered.length === 0) return;
     activeIndex = (activeIndex + delta + filtered.length) % filtered.length;
@@ -59,9 +65,9 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
-<div class="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-[10vh]" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+<div class="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[10vh]" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
   <div
-    class="animate-pop-in w-full max-w-lg rounded-xl border border-line bg-surface shadow-card"
+    class="animate-pop-in w-full max-w-lg rounded-modal border border-line bg-surface shadow-overlay"
     role="dialog"
     tabindex="-1"
     aria-modal="true"
@@ -89,10 +95,11 @@
         <li>
           <button
             type="button"
+            tabindex="-1"
             id={`cmd-palette-${action.id}`}
             role="option"
             aria-selected={i === activeIndex}
-            class="flex w-full items-center rounded-lg px-3 py-2 text-left text-sm {i === activeIndex ? 'bg-accentsoft text-fg' : 'text-muted'}"
+            class="flex w-full items-center rounded-control px-3 py-2 text-left text-sm {i === activeIndex ? 'bg-accentsoft text-fg' : 'text-muted hover:bg-surface2'}"
             onmouseenter={() => (activeIndex = i)}
             onclick={() => onSelect(action.id)}
             data-testid={`palette-item-${action.id}`}

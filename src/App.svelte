@@ -844,7 +844,7 @@
 
 {#if toast}
   <div
-    class="fixed bottom-4 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-xl border px-4 py-3 text-sm shadow-card animate-pop-in {toast.kind ===
+    class="fixed bottom-4 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-2 rounded-modal border px-4 py-3 text-sm shadow-overlay animate-pop-in {toast.kind ===
     'error'
       ? 'border-danger/40 bg-dangersoft text-danger'
       : toast.kind === 'info'

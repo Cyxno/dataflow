@@ -122,7 +122,7 @@
 
   <div class="relative shrink-0 pb-1">
     <button
-      class="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
+      class="inline-flex items-center gap-1 rounded-control px-2.5 py-1.5 text-sm font-medium text-muted hover:bg-surface2 hover:text-fg"
       onclick={() => (addOpen = !addOpen)}
       data-testid="sheet-add"
       aria-haspopup="menu"

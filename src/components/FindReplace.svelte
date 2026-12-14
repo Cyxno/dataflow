@@ -4,6 +4,8 @@
   import type { Column } from '../lib/types';
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
+  import Button from './ui/Button.svelte';
+  import IconButton from './ui/IconButton.svelte';
 
   interface Props {
     rows: string[][];
@@ -74,7 +76,7 @@
     <input
       bind:value={find}
       placeholder={t('find.findPh')}
-      class="w-44 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
+      class="w-44 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
       aria-label={t('find.findAria')}
       data-testid="find-input"
       onkeydown={(e) => e.key === 'Enter' && go(e.shiftKey ? -1 : 1)}
@@ -82,11 +84,11 @@
     <input
       bind:value={replace}
       placeholder={t('find.replacePh')}
-      class="w-44 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
+      class="w-44 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
       aria-label={t('find.replaceAria')}
       data-testid="replace-input"
     />
-    <select bind:value={scope} class="rounded-lg border border-line bg-surface px-2 py-2 text-sm text-fg" aria-label={t('find.scopeAria')}>
+    <select bind:value={scope} class="rounded-control border border-line bg-surface px-2 py-2 text-sm text-fg" aria-label={t('find.scopeAria')}>
       <option value="all">{t('find.allColumns')}</option>
       {#each columns as c (c.id)}
         <option value={c.id}>{c.label}</option>
@@ -107,21 +109,21 @@
     </span>
 
     <span class="ml-auto flex items-center gap-1.5">
-      <button class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface3 disabled:opacity-40" disabled={matches.length === 0} onclick={() => go(-1)} title={t('find.prev')} aria-label={t('find.prev')}>
+      <IconButton variant="bordered" label={t('find.prev')} title={t('find.prev')} disabled={matches.length === 0} onclick={() => go(-1)}>
         <ChevronUp size={15} />
-      </button>
-      <button class="rounded-lg border border-line bg-surface p-2 text-fg hover:bg-surface3 disabled:opacity-40" disabled={matches.length === 0} onclick={() => go(1)} title={t('find.next')} aria-label={t('find.next')} data-testid="find-next">
+      </IconButton>
+      <IconButton variant="bordered" label={t('find.next')} title={t('find.next')} disabled={matches.length === 0} onclick={() => go(1)} data-testid="find-next">
         <ChevronDown size={15} />
-      </button>
-      <button class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface3 disabled:opacity-40" disabled={matches.length === 0} onclick={replaceOne} data-testid="replace-one">
+      </IconButton>
+      <Button variant="secondary" size="sm" disabled={matches.length === 0} onclick={replaceOne} data-testid="replace-one">
         {t('find.replaceOne')}
-      </button>
-      <button class="rounded-lg bg-accent px-3 py-2 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40" disabled={matches.length === 0} onclick={replaceAll} data-testid="replace-all">
+      </Button>
+      <Button variant="primary" size="sm" disabled={matches.length === 0} onclick={replaceAll} data-testid="replace-all">
         {t('find.replaceAll')}
-      </button>
-      <button class="rounded-lg p-2 text-muted hover:bg-surface3 hover:text-fg" onclick={onClose} aria-label={t('find.closeAria')}>
+      </Button>
+      <IconButton label={t('find.closeAria')} onclick={onClose}>
         <X size={16} />
-      </button>
+      </IconButton>
     </span>
   </div>
 </div>

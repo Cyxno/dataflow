@@ -160,7 +160,7 @@
       <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
         <SlidersHorizontal size={16} class="text-accent" /> {t('panel.title')}
       </h2>
-      <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('panel.closeAria')}>
+      <button class="rounded-control p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('panel.closeAria')}>
         <X size={16} />
       </button>
     </div>
@@ -172,7 +172,7 @@
       <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('panel.addStepHeading')}</h3>
       <select
         bind:value={draftKind}
-        class="mt-2 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+        class="mt-2 w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
         aria-label={t('panel.transformationAria')}
         data-testid="transform-kind"
       >
@@ -194,7 +194,7 @@
               <select
                 value={String(draftParams[p.key] ?? '')}
                 onchange={(e) => paramInput(p).set((e.currentTarget as HTMLSelectElement).value)}
-                class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                 data-testid="transform-param-column"
               >
                 {#each dataset.columns as c (c.id)}
@@ -229,7 +229,7 @@
               <select
                 value={String(draftParams[p.key] ?? '')}
                 onchange={(e) => paramInput(p).set((e.currentTarget as HTMLSelectElement).value)}
-                class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
               >
                 {#each p.options ?? [] as o (o.value)}
                   <option value={o.value}>{o.label}</option>
@@ -254,7 +254,7 @@
                 value={String(draftParams[p.key] ?? '')}
                 placeholder={p.placeholder ?? ''}
                 oninput={(e) => paramInput(p).set((e.currentTarget as HTMLInputElement).value)}
-                class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                 data-testid="transform-param-input"
               />
             </label>
@@ -262,7 +262,7 @@
         {/each}
       </div>
 
-      <div class="mt-3 rounded-lg bg-surface2 p-3 text-xs" data-testid="transform-preview">
+      <div class="mt-3 rounded-control bg-surface2 p-3 text-xs" data-testid="transform-preview">
         {#if draftPreview?.error}
           <p class="text-danger">{draftPreview.error}</p>
         {:else if draftPreview}
@@ -279,7 +279,7 @@
       </div>
 
       <button
-        class="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-2 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40"
+        class="mt-3 inline-flex items-center gap-1.5 rounded-control bg-accent px-3.5 py-2 text-sm font-medium text-accentfg hover:opacity-90 disabled:opacity-40"
         disabled={!draftStep || !!draftPreview?.error}
         onclick={addStep}
         data-testid="transform-add-step"
@@ -296,7 +296,7 @@
       {:else}
         <ol class="mt-2 space-y-1.5">
           {#each pipeline as step, i (i)}
-            <li class="flex items-center gap-1.5 rounded-lg border border-line bg-surface2 px-2.5 py-2">
+            <li class="flex items-center gap-1.5 rounded-control border border-line bg-surface2 px-2.5 py-2">
               <span class="flex-1 text-sm text-fg">{i + 1}. {describeTransform(step, dataset, getLocale())}</span>
               <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={i === 0} onclick={() => moveStep(i, -1)} aria-label={t('panel.moveUpAria')}><ArrowUp size={13} /></button>
               <button class="rounded p-1 text-muted hover:bg-surface3 hover:text-fg disabled:opacity-30" disabled={i === pipeline.length - 1} onclick={() => moveStep(i, 1)} aria-label={t('panel.moveDownAria')}><ArrowDown size={13} /></button>
@@ -307,13 +307,13 @@
       {/if}
 
       {#if combinedErrors.length > 0}
-        <div class="mt-2 rounded-lg border border-danger/40 bg-dangersoft px-3 py-2 text-xs text-danger" data-testid="transform-errors">
+        <div class="mt-2 rounded-control border border-danger/40 bg-dangersoft px-3 py-2 text-xs text-danger" data-testid="transform-errors">
           {#each combinedErrors as r, i (i)}
             <p>{t('panel.stepSkipped', { n: pipeline.indexOf(r.step) + 1, error: r.error ?? '' })}</p>
           {/each}
         </div>
       {:else if pipeline.length > 0}
-        <div class="mt-2 rounded-lg bg-surface2 p-3 text-xs" data-testid="transform-combined-preview">
+        <div class="mt-2 rounded-control bg-surface2 p-3 text-xs" data-testid="transform-combined-preview">
           <p class="font-medium text-fg">
             {t('panel.combinedPreview', { changes: t('panel.changes', { count: combined.results.reduce((s, r) => s + r.affected, 0) }), steps: formatCount(pipeline.length, getLocaleTag()) })}
           </p>
@@ -331,12 +331,12 @@
         <input
           bind:value={profileName}
           placeholder={t('panel.profileNamePh')}
-          class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+          class="min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
           aria-label={t('panel.profileNamePh')}
           data-testid="transform-profile-name"
         />
         <button
-          class="inline-flex shrink-0 items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm font-medium text-fg hover:bg-surface2 disabled:opacity-40"
+          class="inline-flex shrink-0 items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-2 text-sm font-medium text-fg hover:bg-surface2 disabled:opacity-40"
           disabled={pipeline.length === 0}
           onclick={() => {
             onSaveProfile(profileName, pipeline);
@@ -350,11 +350,11 @@
       {#if profiles.length > 0}
         <div class="mt-2 space-y-1.5">
           {#each profiles as p (p.id)}
-            <div class="rounded-lg border border-line bg-surface2 px-2.5 py-2">
+            <div class="rounded-control border border-line bg-surface2 px-2.5 py-2">
               <div class="flex items-center gap-1.5">
                 {#if editingProfileId === p.id}
                   <input
-                    class="min-w-0 flex-1 rounded-md border border-accent bg-surface px-2 py-1 text-sm font-medium text-fg outline-none"
+                    class="min-w-0 flex-1 rounded-control border border-accent bg-surface px-2 py-1 text-sm font-medium text-fg outline-none"
                     use:focusAndSelect
                     bind:value={editProfileName}
                     onblur={() => {
@@ -392,11 +392,11 @@
   </div>
 
   <div class="flex shrink-0 items-center justify-between border-t border-line px-4 py-3">
-    <button class="rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>
+    <button class="rounded-control border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={onClose}>
       {t('common.close')}
     </button>
     <button
-      class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg hover:opacity-90 disabled:opacity-40"
+      class="inline-flex items-center gap-1.5 rounded-control bg-accent px-4 py-2 text-sm font-semibold text-accentfg hover:opacity-90 disabled:opacity-40"
       disabled={pipeline.length === 0 || combinedErrors.length === pipeline.length}
       onclick={() => onApplySteps(pipeline, 'Transformations')}
       data-testid="transform-apply-all"
