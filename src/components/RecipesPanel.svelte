@@ -56,8 +56,10 @@
     onClose: () => void;
     onRecipesChange: (list: Recipe[]) => void;
     onApply: (next: Dataset, recipeName: string) => void;
+    /** Fase 2: gerenderd binnen de tabbed inspector — geen eigen aside/header; de inspector levert landmark + sluitknop. */
+    embedded?: boolean;
   }
-  let { dataset, recipes, onClose, onRecipesChange, onApply }: Props = $props();
+  let { dataset, recipes, onClose, onRecipesChange, onApply, embedded = false }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
   const firstColId = untrack(() => dataset.columns[0]?.id ?? '');
@@ -445,21 +447,30 @@
   }
 </script>
 
-<aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('recipe.title')} data-testid="recipe-panel">
-  <div class="flex items-center justify-between border-b border-line px-4 py-3">
-    <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
-      <ChefHat size={16} class="text-accent" /> {t('recipe.title')}
-    </h2>
-    <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-      <X size={16} />
-    </button>
-  </div>
+<svelte:element
+  this={embedded ? 'div' : 'aside'}
+  class={embedded
+    ? 'flex min-h-0 flex-1 flex-col'
+    : 'absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-overlay'}
+  aria-label={embedded ? undefined : t('recipe.title')}
+  data-testid="recipe-panel"
+>
+  {#if !embedded}
+    <div class="flex items-center justify-between border-b border-line px-4 py-3">
+      <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
+        <ChefHat size={16} class="text-accent" /> {t('recipe.title')}
+      </h2>
+      <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
+        <X size={16} />
+      </button>
+    </div>
+  {/if}
 
   <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
     <p class="text-xs leading-relaxed text-muted">{t('recipe.intro')}</p>
 
     {#if message}
-      <p class="rounded-lg p-2.5 text-xs {message.kind === 'error' ? 'bg-danger-soft text-danger' : 'bg-accentsoft text-fg'}" data-testid="recipe-message">{message.text}</p>
+      <p class="rounded-lg p-2.5 text-xs {message.kind === 'error' ? 'bg-dangersoft text-danger' : 'bg-accentsoft text-fg'}" data-testid="recipe-message">{message.text}</p>
     {/if}
 
     {#if recipes.length === 0}
@@ -753,7 +764,7 @@
       </section>
     {/if}
   </div>
-</aside>
+</svelte:element>
 
 {#if deleteTarget}
   <Dialog

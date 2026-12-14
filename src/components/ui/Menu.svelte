@@ -5,11 +5,12 @@
     open: boolean;
     onClose: () => void;
     align?: 'left' | 'right';
+    widthClass?: string;
     class?: string;
     children?: Snippet;
   }
 
-  let { open, onClose, align = 'left', class: className = '', children }: Props = $props();
+  let { open, onClose, align = 'left', widthClass = 'w-56', class: className = '', children }: Props = $props();
 </script>
 
 <!--
@@ -25,7 +26,7 @@
     onkeydown={(e) => e.key === 'Escape' && onClose()}
   ></div>
   <div
-    class="absolute top-full z-40 mt-1 w-56 rounded-modal border border-line bg-surface p-1.5 shadow-overlay animate-pop-in {align ===
+    class="absolute top-full z-40 mt-1 rounded-modal border border-line bg-surface p-1.5 shadow-overlay animate-pop-in {widthClass} {align ===
     'right'
       ? 'right-0'
       : 'left-0'} {className}"

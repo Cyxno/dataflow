@@ -5,25 +5,30 @@
   import IconButton from './IconButton.svelte';
 
   interface Props {
-    title: string;
+    title?: string;
     onClose?: () => void;
     /** Paneelbreedte; Fase 2-inspector gebruikt `w-80`, recipes/transform vandaag `w-96`. */
     widthClass?: string;
     ariaLabel?: string;
     testId?: string;
     class?: string;
+    bodyClass?: string;
     headerExtra?: Snippet;
+    /** Vervangt de volledige headerrij (bijv. tabstrip van de inspector). */
+    header?: Snippet;
     children?: Snippet;
   }
 
   let {
-    title,
+    title = '',
     onClose,
     widthClass = 'w-80',
     ariaLabel,
     testId,
     class: className = '',
+    bodyClass = 'min-h-0 flex-1 overflow-y-auto',
     headerExtra,
+    header,
     children,
   }: Props = $props();
 </script>
@@ -37,18 +42,22 @@
   aria-label={ariaLabel ?? title}
   data-testid={testId}
 >
-  <div class="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
-    <div class="flex min-w-0 items-center gap-2">
-      {@render headerExtra?.()}
-      <h2 class="truncate text-sm font-semibold text-fg">{title}</h2>
+  {#if header}
+    {@render header()}
+  {:else}
+    <div class="flex items-center justify-between gap-2 border-b border-line px-4 py-3">
+      <div class="flex min-w-0 items-center gap-2">
+        {@render headerExtra?.()}
+        <h2 class="truncate text-sm font-semibold text-fg">{title}</h2>
+      </div>
+      {#if onClose}
+        <IconButton label={t('common.close')} onclick={onClose}>
+          <X size={16} />
+        </IconButton>
+      {/if}
     </div>
-    {#if onClose}
-      <IconButton label={t('common.close')} onclick={onClose}>
-        <X size={16} />
-      </IconButton>
-    {/if}
-  </div>
-  <div class="min-h-0 flex-1 overflow-y-auto">
+  {/if}
+  <div class={bodyClass}>
     {@render children?.()}
   </div>
 </aside>

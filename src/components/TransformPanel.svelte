@@ -24,8 +24,10 @@
     onDeleteProfile: (id: string) => void;
     onRenameProfile: (id: string, name: string) => void;
     onDuplicateProfile: (id: string) => void;
+    /** Fase 2: gerenderd binnen de tabbed inspector — geen eigen aside/header; de inspector levert landmark + sluitknop. */
+    embedded?: boolean;
   }
-  let { dataset, profiles, initialSteps = [], onClose, onApplySteps, onSaveProfile, onDeleteProfile, onRenameProfile, onDuplicateProfile }: Props = $props();
+  let { dataset, profiles, initialSteps = [], onClose, onApplySteps, onSaveProfile, onDeleteProfile, onRenameProfile, onDuplicateProfile, embedded = false }: Props = $props();
 
   const GROUPS = ['Text', 'Columns', 'Numbers', 'Dates', 'Cleaning'] as const;
 
@@ -146,15 +148,23 @@
   }
 </script>
 
-<aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('panel.title')}>
-  <div class="flex items-center justify-between border-b border-line px-4 py-3">
-    <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
-      <SlidersHorizontal size={16} class="text-accent" /> {t('panel.title')}
-    </h2>
-    <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('panel.closeAria')}>
-      <X size={16} />
-    </button>
-  </div>
+<svelte:element
+  this={embedded ? 'div' : 'aside'}
+  class={embedded
+    ? 'flex min-h-0 flex-1 flex-col'
+    : 'absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-overlay'}
+  aria-label={embedded ? undefined : t('panel.title')}
+>
+  {#if !embedded}
+    <div class="flex items-center justify-between border-b border-line px-4 py-3">
+      <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
+        <SlidersHorizontal size={16} class="text-accent" /> {t('panel.title')}
+      </h2>
+      <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('panel.closeAria')}>
+        <X size={16} />
+      </button>
+    </div>
+  {/if}
 
   <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
     <!-- Builder -->
@@ -394,4 +404,4 @@
       <Play size={14} /> {t('panel.applySteps', { count: pipeline.length })}
     </button>
   </div>
-</aside>
+</svelte:element>
