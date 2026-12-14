@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Button from './ui/Button.svelte';
   import { untrack } from 'svelte';
   import {
     ArrowLeft,
@@ -899,12 +900,12 @@
   </div>
 
   <!-- File list + detection -->
-  <div class="mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop">
+  <div class="mt-6 rounded-panel border border-line bg-surface p-4">
     <h2 class="mb-2 text-sm font-semibold text-fg">{t('wizard.files')}</h2>
     <ul class="space-y-2">
       {#each entries as entry, idx (entry.name + idx)}
         <li
-          class="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 {idx === activeIdx ? 'border-accent bg-accentsoft' : 'border-line'}"
+          class="flex flex-wrap items-center gap-2 rounded-control border px-3 py-2 {idx === activeIdx ? 'border-accent bg-accentsoft' : 'border-line'}"
         >
           <button
             class="min-w-0 flex-1 truncate text-left text-sm font-medium text-fg"
@@ -918,7 +919,7 @@
             <select
               value={entry.format ?? ''}
               onchange={(e) => setFormat(entry, (e.currentTarget.value || null) as FormatId | null)}
-              class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg"
+              class="rounded-control border border-line bg-surface px-2 py-1.5 text-sm text-fg"
               data-testid="import-format-select"
               aria-label={t('wizard.chooseFormat')}
             >
@@ -929,7 +930,7 @@
             </select>
           </label>
           <button
-            class="rounded-md p-2 text-muted hover:bg-surface2 hover:text-fg"
+            class="rounded-control p-2 text-muted hover:bg-surface2 hover:text-fg"
             onclick={() => removeEntry(idx)}
             aria-label={t('wizard.removeFile')}
             data-testid="import-remove-file"
@@ -954,13 +955,13 @@
     {@const entry = active}
 
     {#if entry.format === null}
-      <div class="mt-4 rounded-xl border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="alert">
+      <div class="mt-4 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="alert">
         <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('wizard.unsupportedFile')}</p>
       </div>
     {/if}
 
     {#if entry.parseError}
-      <div class="mt-4 rounded-xl border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
+      <div class="mt-4 rounded-panel border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
         <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('preview.unreadable')}</p>
         <p class="mt-1">{entry.parseError}</p>
       </div>
@@ -971,21 +972,21 @@
       {@const cfg = entry.delimited}
       {@const preview = delimPreview}
       {#if preview.parsed.errors.length > 0}
-        <div class="mt-4 rounded-xl border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
+        <div class="mt-4 rounded-panel border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
           <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('preview.unreadable')}</p>
           {#each preview.parsed.errors as e (e)}<p class="mt-1">{e}</p>{/each}
         </div>
       {/if}
       {#if preview.parsed.warnings.length > 0}
-        <div class="mt-4 rounded-xl border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+        <div class="mt-4 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
           {#each preview.parsed.warnings as w (w)}<p class="flex gap-2"><Info size={15} class="mt-0.5 shrink-0" />{w}</p>{/each}
         </div>
       {/if}
 
-      <div class="mt-6 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
+      <div class="mt-6 flex flex-wrap items-end gap-4 rounded-panel border border-line bg-surface p-4">
         <label class="text-sm">
           <span class="mb-1 block font-medium text-fg">{t('preview.separator')}</span>
-          <select bind:value={cfg.delimiterChoice} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="delimiter-select">
+          <select bind:value={cfg.delimiterChoice} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="delimiter-select">
             <option value=",">{t('delim.comma')}</option>
             <option value=";">{t('delim.semicolon')}</option>
             <option value={'\t'}>{t('delim.tab')}</option>
@@ -996,7 +997,7 @@
         {#if cfg.delimiterChoice === '__custom__'}
           <label class="text-sm">
             <span class="mb-1 block font-medium text-fg">{t('preview.separator')}</span>
-            <input bind:value={cfg.customChar} maxlength="1" class="w-14 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="custom-delimiter-input" aria-label={t('preview.separator')} />
+            <input bind:value={cfg.customChar} maxlength="1" class="w-14 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="custom-delimiter-input" aria-label={t('preview.separator')} />
           </label>
         {/if}
         <label class="flex cursor-pointer items-center gap-2 pb-2 text-sm text-fg">
@@ -1008,14 +1009,14 @@
         <p class="mt-2 text-sm text-warning" role="status">{t('importprof.invalidDelimiter')}</p>
       {/if}
 
-      <div class="mt-4 rounded-xl border border-line bg-surface p-4 shadow-pop" data-testid="import-profile-box">
+      <div class="mt-4 rounded-panel border border-line bg-surface p-4" data-testid="import-profile-box">
         <div class="flex flex-wrap items-end gap-3">
           <label class="text-sm">
             <span class="mb-1 block font-medium text-fg">{t('importprof.title')}</span>
             <select
               value={cfg.profileId}
               onchange={(e) => selectProfile(entry, (e.currentTarget as HTMLSelectElement).value)}
-              class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
+              class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
               data-testid="import-profile-select"
             >
               <option value="">{t('importprof.auto')}</option>
@@ -1030,12 +1031,12 @@
               <input bind:value={cfg.profileNameDraft} onblur={() => {
                 const p = activeProfile(entry);
                 if (p) profiles = renameImportProfile(profiles, p.id, cfg.profileNameDraft);
-              }} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-profile-name" />
+              }} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-profile-name" />
             </label>
-            <button class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={() => duplicateActiveProfile(entry)} data-testid="import-profile-duplicate">
+            <button class="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={() => duplicateActiveProfile(entry)} data-testid="import-profile-duplicate">
               <Copy size={14} /> {t('importprof.duplicate')}
             </button>
-            <button class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => (cfg.confirmDeleteProfile = true)} data-testid="import-profile-delete">
+            <button class="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface px-3 py-2 text-sm font-medium text-danger hover:bg-dangersoft" onclick={() => (cfg.confirmDeleteProfile = true)} data-testid="import-profile-delete">
               <Trash2 size={14} /> {t('importprof.delete')}
             </button>
             {#if profileModified(entry)}
@@ -1044,9 +1045,9 @@
           {:else}
             <label class="text-sm">
               <span class="mb-1 block text-xs font-medium text-muted">{t('importprof.namePh')}</span>
-              <input bind:value={cfg.profileNameDraft} placeholder={t('importprof.namePh')} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-profile-name" />
+              <input bind:value={cfg.profileNameDraft} placeholder={t('importprof.namePh')} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-profile-name" />
             </label>
-            <button class="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={() => saveCurrentAsProfile(entry)} data-testid="import-profile-save">
+            <button class="inline-flex items-center gap-1.5 rounded-control bg-accent px-3 py-2 text-sm font-semibold text-accentfg hover:opacity-90" onclick={() => saveCurrentAsProfile(entry)} data-testid="import-profile-save">
               <Save size={14} /> {t('importprof.saveAs')}
             </button>
           {/if}
@@ -1054,7 +1055,7 @@
         <div class="mt-3 flex flex-wrap items-end gap-3">
           <label class="text-sm">
             <span class="mb-1 block text-xs font-medium text-muted">{t('importprof.decimal')}</span>
-            <select bind:value={cfg.decimalSep} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-decimal-select">
+            <select bind:value={cfg.decimalSep} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-decimal-select">
               <option value="auto">{t('importprof.dateAuto')}</option>
               <option value=",">,</option>
               <option value=".">.</option>
@@ -1062,7 +1063,7 @@
           </label>
           <label class="text-sm">
             <span class="mb-1 block text-xs font-medium text-muted">{t('importprof.thousands')}</span>
-            <select bind:value={cfg.thousandsSep} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-thousands-select">
+            <select bind:value={cfg.thousandsSep} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-thousands-select">
               <option value="auto">{t('importprof.dateAuto')}</option>
               <option value=".">.</option>
               <option value=",">,</option>
@@ -1072,11 +1073,11 @@
           </label>
           <label class="text-sm">
             <span class="mb-1 block text-xs font-medium text-muted">{t('importprof.dateFormat')}</span>
-            <input bind:value={cfg.dateFormat} placeholder={t('importprof.dateAuto')} class="w-36 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-date-format-input" />
+            <input bind:value={cfg.dateFormat} placeholder={t('importprof.dateAuto')} class="w-36 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-date-format-input" />
           </label>
           <label class="text-sm">
             <span class="mb-1 block text-xs font-medium text-muted">{t('importprof.encoding')}</span>
-            <select bind:value={cfg.encoding} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-encoding-select">
+            <select bind:value={cfg.encoding} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="import-encoding-select">
               {#each SUPPORTED_ENCODINGS as enc (enc)}
                 <option value={enc}>{enc}</option>
               {/each}
@@ -1106,7 +1107,7 @@
         <p class="text-sm text-muted">{activeProfile(entry) ? t('importprof.deleteMsg', { name: activeProfile(entry)!.name }) : ''}</p>
       </Dialog>
 
-      <div class="mt-4 overflow-auto rounded-xl border border-line bg-surface shadow-pop">
+      <div class="mt-4 overflow-auto rounded-panel border border-line bg-surface">
         <table class="min-w-full border-collapse text-sm">
           <thead>
             <tr class="bg-surface2">
@@ -1146,10 +1147,10 @@
       </p>
       {#if probeSheets.length > 1}
         <div class="mt-4 flex flex-wrap gap-2" role="radiogroup" aria-label={t('xlsx.importMode')}>
-          <button class="rounded-lg border px-4 py-2 text-sm font-medium {cfg.mode === 'all' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}" onclick={() => (cfg.mode = 'all')} role="radio" aria-checked={cfg.mode === 'all'} data-testid="import-mode-all">
+          <button class="rounded-control border px-4 py-2 text-sm font-medium {cfg.mode === 'all' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}" onclick={() => (cfg.mode = 'all')} role="radio" aria-checked={cfg.mode === 'all'} data-testid="import-mode-all">
             {t('xlsx.importAll')}
           </button>
-          <button class="rounded-lg border px-4 py-2 text-sm font-medium {cfg.mode === 'single' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}" onclick={() => (cfg.mode = 'single')} role="radio" aria-checked={cfg.mode === 'single'} data-testid="import-mode-single">
+          <button class="rounded-control border px-4 py-2 text-sm font-medium {cfg.mode === 'single' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}" onclick={() => (cfg.mode = 'single')} role="radio" aria-checked={cfg.mode === 'single'} data-testid="import-mode-single">
             {t('xlsx.importSingle')}
           </button>
         </div>
@@ -1157,15 +1158,15 @@
 
       {#if cfg.mode === 'single'}
         {#if cfg.singleError}
-          <div class="mt-4 rounded-xl border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
+          <div class="mt-4 rounded-panel border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
             <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('xlsx.worksheetUnreadable')}</p>
             <p class="mt-1">{cfg.singleError}</p>
           </div>
         {/if}
-        <div class="mt-4 flex flex-wrap items-end gap-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
+        <div class="mt-4 flex flex-wrap items-end gap-4 rounded-panel border border-line bg-surface p-4">
           <label class="text-sm">
             <span class="mb-1 block font-medium text-fg">{t('xlsx.worksheetLabel')}</span>
-            <select bind:value={cfg.target} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="sheet-select">
+            <select bind:value={cfg.target} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="sheet-select">
               {#each probeSheets as s (s.target)}
                 <option value={s.target}>{s.name}</option>
               {/each}
@@ -1182,7 +1183,7 @@
           </label>
         </div>
         {#if cfg.singleResult?.sheets[0] && ((cfg.singleResult.sheets[0].stats?.formulaCells ?? 0) > 0 || (cfg.singleResult.sheets[0].stats?.errorCells ?? 0) > 0)}
-          <div class="mt-4 space-y-1 rounded-xl border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+          <div class="mt-4 space-y-1 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
             {#if (cfg.singleResult.sheets[0].stats?.formulaCells ?? 0) > 0}
               <p class="flex gap-2">
                 <Info size={15} class="mt-0.5 shrink-0" />
@@ -1204,7 +1205,7 @@
         {/if}
         {#if cfg.singleResult?.sheets[0]}
           {@const sheet = cfg.singleResult.sheets[0]}
-          <div class="mt-4 overflow-auto rounded-xl border border-line bg-surface shadow-pop">
+          <div class="mt-4 overflow-auto rounded-panel border border-line bg-surface">
             <table class="min-w-full border-collapse text-sm">
               <thead>
                 <tr class="bg-surface2">
@@ -1230,10 +1231,10 @@
           </div>
         {/if}
       {:else}
-        <div class="mt-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
+        <div class="mt-4 rounded-panel border border-line bg-surface p-4">
           <p class="text-sm leading-relaxed text-muted">{t('xlsx.allIntro')}</p>
           {#if cfg.allStatus === 'idle'}
-            <button class="mt-3 inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={() => readAllXlsx(entry)} data-testid="xlsx-read-all">
+            <button class="mt-3 inline-flex items-center gap-2 rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-accentfg hover:opacity-90" onclick={() => readAllXlsx(entry)} data-testid="xlsx-read-all">
               {t('xlsx.readAll', { count: formatCount(probeSheets.length, getLocaleTag()) })}
             </button>
           {:else if cfg.allStatus === 'loading'}
@@ -1247,7 +1248,7 @@
               </p>
             </div>
           {:else if cfg.allStatus === 'error'}
-            <div class="mt-4 rounded-lg border border-danger/40 bg-dangersoft px-3 py-2.5 text-sm text-danger" role="alert">
+            <div class="mt-4 rounded-control border border-danger/40 bg-dangersoft px-3 py-2.5 text-sm text-danger" role="alert">
               <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={15} class="mt-0.5 shrink-0" /> {t('xlsx.workbookUnreadable')}</p>
               <p class="mt-1">{cfg.allError}</p>
             </div>
@@ -1255,24 +1256,24 @@
           {#if cfg.allStatus === 'done' && cfg.allResult}
             <div class="mt-4 space-y-3">
               {#if xlsxAllLarge}
-                <div class="flex gap-2 rounded-lg border border-warning/40 bg-warningsoft px-3 py-2.5 text-sm text-warning" role="status" data-testid="xlsx-large-warning">
+                <div class="flex gap-2 rounded-control border border-warning/40 bg-warningsoft px-3 py-2.5 text-sm text-warning" role="status" data-testid="xlsx-large-warning">
                   <AlertTriangle size={15} class="mt-0.5 shrink-0" />
                   <p>{t('xlsx.largeWarning', { cells: formatCount(cfg.allResult.totalCells, getLocaleTag()) })}</p>
                 </div>
               {/if}
               {#if xlsxAllFormulaCells > 0}
-                <div class="flex gap-2 rounded-lg border border-warning/40 bg-warningsoft px-3 py-2.5 text-sm text-warning" role="status">
+                <div class="flex gap-2 rounded-control border border-warning/40 bg-warningsoft px-3 py-2.5 text-sm text-warning" role="status">
                   <Info size={15} class="mt-0.5 shrink-0" />
                   <p>{t('xlsx.formulasFound', { count: formatCount(xlsxAllFormulaCells, getLocaleTag()) })}</p>
                 </div>
               {/if}
               {#each cfg.allResult.failedSheets as e (e.name)}
-                <div class="flex gap-2 rounded-lg border border-danger/40 bg-dangersoft px-3 py-2.5 text-sm text-danger" role="alert">
+                <div class="flex gap-2 rounded-control border border-danger/40 bg-dangersoft px-3 py-2.5 text-sm text-danger" role="alert">
                   <AlertTriangle size={15} class="mt-0.5 shrink-0" />
                   <p>{t('xlsx.sheetSkipped', { name: e.name, message: e.message })}</p>
                 </div>
               {/each}
-              <ul class="divide-y divide-line rounded-lg border border-line" data-testid="xlsx-sheet-list">
+              <ul class="divide-y divide-line rounded-control border border-line" data-testid="xlsx-sheet-list">
                 {#each cfg.allResult.sheets as sh (sh.name)}
                   <li class="flex items-center justify-between px-3 py-2 text-sm">
                     <span class="font-medium text-fg">{sh.name}</span>
@@ -1297,21 +1298,21 @@
     {#if entry.format === 'json' && entry.json}
       {@const cfg = entry.json}
       {#if cfg.error}
-        <div class="mt-4 rounded-xl border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
+        <div class="mt-4 rounded-panel border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
           <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('preview.unreadable')}</p>
           <p class="mt-1">{cfg.error}</p>
         </div>
       {/if}
-      <div class="mt-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
+      <div class="mt-4 rounded-panel border border-line bg-surface p-4">
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('jsonpreview.structure')}</legend>
           <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('jsonpreview.structure')}>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm {cfg.rootChoice === undefined ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm {cfg.rootChoice === undefined ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
               <input type="radio" name="json-root-{activeIdx}" checked={cfg.rootChoice === undefined} onchange={() => (cfg.rootChoice = undefined)} class="accent-accent" data-testid="json-root-auto" />
               <span>{t('jsonpreview.auto')}</span>
             </label>
             {#each cfg.candidates as cand (cand)}
-              <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-mono {cfg.rootChoice === cand ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
+              <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm font-mono {cfg.rootChoice === cand ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
                 <input type="radio" name="json-root-{activeIdx}" checked={cfg.rootChoice === cand} onchange={() => (cfg.rootChoice = cand)} class="accent-accent" data-testid="json-root-candidate" />
                 <span>{cand === '' ? t('jsonpreview.root') : cand}</span>
               </label>
@@ -1321,15 +1322,15 @@
         <div class="mt-4 flex flex-wrap items-end gap-4">
           <label class="text-sm text-fg">
             <span class="mb-1 block font-medium">{t('jsonpreview.separator')}</span>
-            <input bind:value={cfg.separatorText} maxlength="1" class="w-14 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="json-separator-input" aria-label={t('jsonpreview.separator')} />
+            <input bind:value={cfg.separatorText} maxlength="1" class="w-14 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="json-separator-input" aria-label={t('jsonpreview.separator')} />
           </label>
           <label class="text-sm text-fg">
             <span class="mb-1 block font-medium">{t('jsonpreview.maxDepth')}</span>
-            <input bind:value={cfg.maxDepth} type="number" min="0" max="64" class="w-20 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="json-depth-input" aria-label={t('jsonpreview.maxDepth')} />
+            <input bind:value={cfg.maxDepth} type="number" min="0" max="64" class="w-20 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="json-depth-input" aria-label={t('jsonpreview.maxDepth')} />
           </label>
           <label class="text-sm text-fg">
             <span class="mb-1 block font-medium">{t('jsonpreview.arrayHandling')}</span>
-            <select bind:value={cfg.arrayHandling} class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="json-array-select">
+            <select bind:value={cfg.arrayHandling} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="json-array-select">
               <option value="json-string">{t('jsonpreview.arrayJsonString')}</option>
               <option value="expand-safe">{t('jsonpreview.arrayExpand')}</option>
               <option value="separate-sheet">{t('jsonpreview.arraySeparate')}</option>
@@ -1341,12 +1342,12 @@
         </div>
       </div>
       {#if cfg.result && cfg.result.warnings.length > 0}
-        <div class="mt-4 space-y-1 rounded-xl border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+        <div class="mt-4 space-y-1 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
           {#each cfg.result.warnings as w (w)}<p class="flex gap-2"><Info size={15} class="mt-0.5 shrink-0" />{w}</p>{/each}
         </div>
       {/if}
       {#each cfg.result?.sheets ?? [] as sheet (sheet.name + sheet.labels.length)}
-        <div class="mt-4 overflow-auto rounded-xl border border-line bg-surface shadow-pop">
+        <div class="mt-4 overflow-auto rounded-panel border border-line bg-surface">
           <table class="min-w-full border-collapse text-sm">
             <thead><tr class="bg-surface2"><th class="border-b border-line px-3 py-2 text-right text-xs font-medium text-faint">#</th>{#each sheet.labels as label, i (i)}<th class="border-b border-line px-3 py-2 text-left font-semibold whitespace-nowrap text-fg">{label}</th>{/each}</tr></thead>
             <tbody>
@@ -1364,21 +1365,21 @@
     {#if entry.format === 'xml' && entry.xml}
       {@const cfg = entry.xml}
       {#if cfg.error}
-        <div class="mt-4 rounded-xl border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
+        <div class="mt-4 rounded-panel border border-danger/40 bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">
           <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {t('preview.unreadable')}</p>
           <p class="mt-1">{cfg.error}</p>
         </div>
       {/if}
-      <div class="mt-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
+      <div class="mt-4 rounded-panel border border-line bg-surface p-4">
         <fieldset>
           <legend class="mb-2 font-medium text-fg">{t('xmlpreview.recordElement')}</legend>
           <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('xmlpreview.recordElement')}>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm {cfg.recordChoice === undefined ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm {cfg.recordChoice === undefined ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
               <input type="radio" name="xml-record-{activeIdx}" checked={cfg.recordChoice === undefined} onchange={() => (cfg.recordChoice = undefined)} class="accent-accent" data-testid="xml-record-auto" />
               <span>{t('jsonpreview.auto')}</span>
             </label>
             {#each cfg.candidates as cand (cand)}
-              <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm font-mono {cfg.recordChoice === cand ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
+              <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm font-mono {cfg.recordChoice === cand ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted hover:text-fg'}">
                 <input type="radio" name="xml-record-{activeIdx}" checked={cfg.recordChoice === cand} onchange={() => (cfg.recordChoice = cand)} class="accent-accent" data-testid="xml-record-candidate" />
                 <span>{cand === '' ? t('jsonpreview.root') : cand}<span class="text-xs text-faint">×{formatCount(cfg.counts[cand] ?? 0, getLocaleTag())}</span></span>
               </label>
@@ -1388,15 +1389,15 @@
         <div class="mt-4 flex flex-wrap items-end gap-4">
           <label class="text-sm text-fg">
             <span class="mb-1 block font-medium">{t('xmlpreview.attributePrefix')}</span>
-            <input bind:value={cfg.attributePrefix} maxlength="8" class="w-20 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="xml-prefix-input" aria-label={t('xmlpreview.attributePrefix')} />
+            <input bind:value={cfg.attributePrefix} maxlength="8" class="w-20 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="xml-prefix-input" aria-label={t('xmlpreview.attributePrefix')} />
           </label>
           <label class="text-sm text-fg">
             <span class="mb-1 block font-medium">{t('jsonpreview.separator')}</span>
-            <input bind:value={cfg.separatorText} maxlength="1" class="w-14 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="xml-separator-input" aria-label={t('jsonpreview.separator')} />
+            <input bind:value={cfg.separatorText} maxlength="1" class="w-14 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="xml-separator-input" aria-label={t('jsonpreview.separator')} />
           </label>
           <label class="text-sm text-fg">
             <span class="mb-1 block font-medium">{t('jsonpreview.maxDepth')}</span>
-            <input bind:value={cfg.maxDepth} type="number" min="0" max="64" class="w-20 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="xml-depth-input" aria-label={t('jsonpreview.maxDepth')} />
+            <input bind:value={cfg.maxDepth} type="number" min="0" max="64" class="w-20 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="xml-depth-input" aria-label={t('jsonpreview.maxDepth')} />
           </label>
           {#if cfg.loading}
             <span class="flex items-center gap-2 pb-2 text-sm text-muted" role="status"><Loader2 size={15} class="animate-spin" /> {t('jsonpreview.reading')}</span>
@@ -1404,13 +1405,13 @@
         </div>
       </div>
       {#if cfg.result && cfg.result.warnings.length > 0}
-        <div class="mt-4 space-y-1 rounded-xl border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+        <div class="mt-4 space-y-1 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
           {#each cfg.result.warnings as w (w)}<p class="flex gap-2"><Info size={15} class="mt-0.5 shrink-0" />{w}</p>{/each}
         </div>
       {/if}
       {#if cfg.result?.sheets[0]}
         {@const sheet = cfg.result.sheets[0]}
-        <div class="mt-4 overflow-auto rounded-xl border border-line bg-surface shadow-pop">
+        <div class="mt-4 overflow-auto rounded-panel border border-line bg-surface">
           <table class="min-w-full border-collapse text-sm">
             <thead><tr class="bg-surface2"><th class="border-b border-line px-3 py-2 text-right text-xs font-medium text-faint">#</th>{#each sheet.labels as label, i (i)}<th class="border-b border-line px-3 py-2 text-left font-semibold whitespace-nowrap text-fg">{label}</th>{/each}</tr></thead>
             <tbody>
@@ -1426,10 +1427,10 @@
     <!-- ODS panel -->
     {#if entry.format === 'ods' && entry.ods}
       {@const cfg = entry.ods}
-      <div class="mt-4 rounded-xl border border-line bg-surface p-4 shadow-pop">
+      <div class="mt-4 rounded-panel border border-line bg-surface p-4">
         <p class="text-sm leading-relaxed text-muted">{t('xlsx.allIntro')}</p>
         {#if cfg.names.length > 0}
-          <div class="mt-3 max-h-56 space-y-0.5 overflow-y-auto rounded-lg border border-line p-2" data-testid="ods-sheet-picker">
+          <div class="mt-3 max-h-56 space-y-0.5 overflow-y-auto rounded-control border border-line p-2" data-testid="ods-sheet-picker">
             {#each cfg.names as name (name)}
               <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-fg hover:bg-surface2">
                 <input type="checkbox" checked={cfg.selected.has(name)} onchange={(e) => toggleOdsSheet(entry, name, (e.currentTarget as HTMLInputElement).checked)} class="h-4 w-4 accent-accent" />
@@ -1439,7 +1440,7 @@
           </div>
         {/if}
         {#if cfg.status === 'idle' || cfg.status === 'loading'}
-          <button class="mt-3 inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40" onclick={() => readOds(entry)} disabled={cfg.names.length === 0 || cfg.selected.size === 0 || cfg.status === 'loading'} data-testid="ods-read-selected">
+          <button class="mt-3 inline-flex items-center gap-2 rounded-control bg-accent px-4 py-2.5 text-sm font-semibold text-accentfg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40" onclick={() => readOds(entry)} disabled={cfg.names.length === 0 || cfg.selected.size === 0 || cfg.status === 'loading'} data-testid="ods-read-selected">
             {t('xlsx.readAll', { count: formatCount(cfg.selected.size, getLocaleTag()) })}
           </button>
         {/if}
@@ -1454,7 +1455,7 @@
             </p>
           </div>
         {:else if cfg.status === 'error'}
-          <div class="mt-4 rounded-lg border border-danger/40 bg-dangersoft px-3 py-2.5 text-sm text-danger" role="alert">
+          <div class="mt-4 rounded-control border border-danger/40 bg-dangersoft px-3 py-2.5 text-sm text-danger" role="alert">
             <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={15} class="mt-0.5 shrink-0" /> {t('xlsx.workbookUnreadable')}</p>
             <p class="mt-1">{cfg.error}</p>
           </div>
@@ -1464,7 +1465,7 @@
             {#each cfg.result.warnings as w (w)}
               <p class="flex gap-2 text-sm text-warning" role="status"><Info size={15} class="mt-0.5 shrink-0" />{w}</p>
             {/each}
-            <ul class="divide-y divide-line rounded-lg border border-line" data-testid="ods-sheet-list">
+            <ul class="divide-y divide-line rounded-control border border-line" data-testid="ods-sheet-list">
               {#each cfg.result.sheets as sh (sh.name)}
                 <li class="flex items-center justify-between px-3 py-2 text-sm">
                   <span class="font-medium text-fg">{sh.name}</span>
@@ -1487,20 +1488,11 @@
 
   <!-- Footer -->
   <div class="mt-6 flex items-center justify-between">
-    <button
-      class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2"
-      onclick={onCancel}
-      disabled={importing}
-    >
+    <Button variant="secondary" onclick={onCancel} disabled={importing}>
       {t('common.back')}
-    </button>
-    <button
-      class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-      disabled={!canConfirm}
-      onclick={() => void confirmImport()}
-      data-testid={confirmTestId}
-    >
+    </Button>
+    <Button variant="primary" disabled={!canConfirm} onclick={() => void confirmImport()} data-testid={confirmTestId}>
       {#if importing}<Loader2 size={16} class="animate-spin" />{t('wizard.importing')}{:else}{t('preview.openInEditor')} <ArrowRight size={16} />{/if}
-    </button>
+    </Button>
   </div>
 </div>

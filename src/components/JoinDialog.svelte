@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
+  import { untrack } from 'svelte';
   import { GitMerge, Plus, X } from 'lucide-svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
   import { t } from '../lib/i18n.svelte';
   import {
     buildJoinV2,
@@ -30,11 +32,7 @@
   }
   let { sheets, initialLeftId, onCommit, onClose }: Props = $props();
 
-  let panelEl = $state<HTMLDivElement | null>(null);
-  let headingEl = $state<HTMLHeadingElement | null>(null);
-  $effect(() => {
-    void tick().then(() => headingEl?.focus());
-  });
+  // Focus/trap/ESC: ModalShell (Fase 3). Eerste control krijgt focus bij openen.
 
   // Mounted fresh per open with static props; untrack() marks the
   // intentional initial-value captures (house pattern, cf. Editor).
@@ -98,61 +96,21 @@
     }
   }
 
-  function handleKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
-      onClose();
-      return;
-    }
-    if (e.key === 'Tab' && panelEl) {
-      const focusable = panelEl.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || !panelEl.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
-<div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4" role="presentation">
-  <div
-    bind:this={panelEl}
-    class="animate-pop-in w-full max-w-2xl rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5"
-    role="dialog"
-    aria-modal="true"
-    aria-label={t('join.title')}
-    data-testid="join-dialog"
-  >
-    <div class="flex items-start justify-between gap-3">
-      <h2 bind:this={headingEl} tabindex="-1" class="text-lg font-bold text-fg outline-none">{t('join.title')}</h2>
-      <button type="button" class="rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-        <X size={17} />
-      </button>
-    </div>
+<ModalShell open={true} title={t('join.title')} {onClose} size="lg" testId="join-dialog">
 
     {#if tooFewSheets}
-      <p class="mt-4 text-sm text-muted" role="status">{t('join.noSecondSheet')}</p>
+      <p class="text-sm text-muted" role="status">{t('join.noSecondSheet')}</p>
       <div class="mt-5 flex justify-end">
-        <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onClose}>
-          {t('api.back')}
-        </button>
+        <Button variant="secondary" onclick={onClose}>{t('api.back')}</Button>
       </div>
     {:else}
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <label class="block">
           <span class="mb-1 block text-sm font-medium text-fg">{t('join.leftSheet')}</span>
           <select
-            class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg"
+            class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg"
             bind:value={leftId}
             onchange={resetPairs}
             data-testid="join-left"
@@ -163,7 +121,7 @@
         <label class="block">
           <span class="mb-1 block text-sm font-medium text-fg">{t('join.rightSheet')}</span>
           <select
-            class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg"
+            class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg"
             bind:value={rightId}
             onchange={resetPairs}
             data-testid="join-right"
@@ -177,7 +135,7 @@
         <legend class="mb-2 text-sm font-semibold text-fg">{t('join.mode')}</legend>
         <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('join.mode')}>
           {#each [['inner', 'join.modeInner'], ['left', 'join.modeLeft'], ['right', 'join.modeRight'], ['full', 'join.modeFull']] as [value, key] (value)}
-            <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm {mode === value ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+            <label class="inline-flex cursor-pointer items-center gap-2 rounded-control border px-3 py-1.5 text-sm {mode === value ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
               <input type="radio" class="sr-only" bind:group={mode} {value} /> {t(key as 'join.modeInner')}
             </label>
           {/each}
@@ -188,14 +146,14 @@
         <legend class="mb-2 text-sm font-semibold text-fg">{t('join.keyPairs')}</legend>
         {#each pairs as pair, i (i)}
           <div class="mb-2 flex items-center gap-2">
-            <select class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" bind:value={pair.leftIndex} data-testid={`join-key-left-${i}`} aria-label={t('join.leftSheet')}>
+            <select class="flex-1 rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg" bind:value={pair.leftIndex} data-testid={`join-key-left-${i}`} aria-label={t('join.leftSheet')}>
               {#each leftSource?.labels ?? [] as label, li (li)}<option value={li}>{label}</option>{/each}
             </select>
             <span class="text-faint" aria-hidden="true">=</span>
-            <select class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" bind:value={pair.rightIndex} data-testid={`join-key-right-${i}`} aria-label={t('join.rightSheet')}>
+            <select class="flex-1 rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg" bind:value={pair.rightIndex} data-testid={`join-key-right-${i}`} aria-label={t('join.rightSheet')}>
               {#each rightSource?.labels ?? [] as label, ri (ri)}<option value={ri}>{label}</option>{/each}
             </select>
-            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (pairs = pairs.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
+            <button type="button" class="rounded-control px-2 text-muted hover:text-fg" onclick={() => (pairs = pairs.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
               <X size={15} />
             </button>
           </div>
@@ -213,7 +171,7 @@
 
       <label class="mt-4 block">
         <span class="mb-1 block text-sm font-medium text-fg">{t('join.outputName')}</span>
-        <input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={outputName} data-testid="join-output-name" placeholder={`${leftSheet?.name ?? ''} + ${rightSheet?.name ?? ''}`} />
+        <input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={outputName} data-testid="join-output-name" placeholder={`${leftSheet?.name ?? ''} + ${rightSheet?.name ?? ''}`} />
       </label>
 
       {#if preCount.error}
@@ -226,19 +184,10 @@
       {/if}
 
       <div class="mt-6 flex justify-end gap-2">
-        <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onClose}>
-          {t('api.back')}
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop disabled:opacity-50"
-          disabled={!plan || preCount.error !== null}
-          onclick={apply}
-          data-testid="join-apply"
-        >
+        <Button variant="secondary" onclick={onClose}>{t('api.back')}</Button>
+        <Button variant="primary" disabled={!plan || preCount.error !== null} onclick={apply} data-testid="join-apply">
           <GitMerge size={15} /> {t('join.apply')}
-        </button>
+        </Button>
       </div>
     {/if}
-  </div>
-</div>
+</ModalShell>

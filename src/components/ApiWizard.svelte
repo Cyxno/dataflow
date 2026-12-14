@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Button from './ui/Button.svelte';
   import { onDestroy, tick } from 'svelte';
   import { ArrowLeft, ArrowRight, Link2, Loader2, Plus, TriangleAlert, X } from 'lucide-svelte';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
@@ -663,12 +664,12 @@
   </ol>
 
   {#if step === 1}
-    <section class="animate-fade-up mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop sm:p-5" data-testid="api-step-connection">
-      <fieldset class="rounded-lg border border-line p-3">
+    <section class="animate-fade-up mt-6 rounded-panel border border-line bg-surface p-4 sm:p-5" data-testid="api-step-connection">
+      <fieldset class="rounded-control border border-line p-3">
         <legend class="px-1 text-sm font-semibold text-fg">{t('api.savedTitle')}</legend>
         <input
           type="text"
-          class="w-full rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg"
+          class="w-full rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg"
           placeholder={t('api.searchPh')}
           bind:value={connSearch}
           data-testid="api-conn-search"
@@ -687,10 +688,10 @@
                   <span class="font-mono text-xs text-faint">{conn.url}</span>
                   <span class="text-xs {conn.lastFetchOk ? 'text-success' : 'text-muted'}">{fetchStatusText(conn)}</span>
                   <span class="ml-auto inline-flex gap-1">
-                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2" onclick={() => loadIntoForm(conn)} data-testid={`api-conn-load-${i}`}>{t('api.load')}</button>
-                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-50" disabled={testingId !== null} onclick={() => void testConnection(conn)} data-testid={`api-conn-test-${i}`}>{t('api.testButton')}</button>
-                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2" onclick={() => duplicateConnection(conn)} data-testid={`api-conn-dup-${i}`}>{t('api.duplicate')}</button>
-                    <button type="button" class="rounded-md border border-line px-2 py-1 text-xs font-medium text-danger hover:bg-surface2" onclick={() => deleteConnection(conn)} data-testid={`api-conn-del-${i}`}>{t('api.deleteButton')}</button>
+                    <button type="button" class="rounded-control border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2" onclick={() => loadIntoForm(conn)} data-testid={`api-conn-load-${i}`}>{t('api.load')}</button>
+                    <button type="button" class="rounded-control border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-50" disabled={testingId !== null} onclick={() => void testConnection(conn)} data-testid={`api-conn-test-${i}`}>{t('api.testButton')}</button>
+                    <button type="button" class="rounded-control border border-line px-2 py-1 text-xs font-medium text-fg hover:bg-surface2" onclick={() => duplicateConnection(conn)} data-testid={`api-conn-dup-${i}`}>{t('api.duplicate')}</button>
+                    <button type="button" class="rounded-control border border-line px-2 py-1 text-xs font-medium text-danger hover:bg-surface2" onclick={() => deleteConnection(conn)} data-testid={`api-conn-del-${i}`}>{t('api.deleteButton')}</button>
                   </span>
                 </div>
                 {#if testResults[conn.id]}
@@ -707,7 +708,7 @@
 
       <label class="mt-4 block">
         <span class="mb-1 block font-medium text-fg">{t('api.methodLabel')}</span>
-        <select class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-56" bind:value={method} data-testid="api-method">
+        <select class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-56" bind:value={method} data-testid="api-method">
           <option value="GET">{t('api.methodGet')}</option>
           <option value="POST">{t('api.methodPost')}</option>
         </select>
@@ -719,7 +720,7 @@
           inputmode="url"
           autocomplete="off"
           spellcheck="false"
-          class="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+          class="w-full rounded-control border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
           bind:value={url}
           data-testid="api-url"
         />
@@ -728,12 +729,12 @@
         <p class="mt-2 text-sm text-danger" role="alert">{urlErrorText(validated.kind)}</p>
       {/if}
       {#if validated.ok && validated.value.isLoopback}
-        <p class="mt-3 rounded-lg bg-warningsoft px-3 py-2 text-sm text-warning" role="status">
+        <p class="mt-3 rounded-control bg-warningsoft px-3 py-2 text-sm text-warning" role="status">
           {t('api.loopbackWarning')}
         </p>
       {/if}
 
-      <fieldset class="mt-5 rounded-lg border border-line p-3">
+      <fieldset class="mt-5 rounded-control border border-line p-3">
         <legend class="px-1 text-sm font-semibold text-fg">{t('api.originTitle')}</legend>
         <p class="text-sm leading-relaxed text-muted">
           {t('api.originBody', { origin: origin || '—' })}
@@ -754,9 +755,9 @@
         <p class="mt-3 text-sm text-muted" role="status">{t('api.privacyNote')}</p>
       </fieldset>
 
-      <fieldset class="mt-5 rounded-lg border border-line p-3">
+      <fieldset class="mt-5 rounded-control border border-line p-3">
         <legend class="px-1 text-sm font-semibold text-fg">{t('api.authLabel')}</legend>
-        <select class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-72" bind:value={authKind} data-testid="api-auth-kind">
+        <select class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg sm:w-72" bind:value={authKind} data-testid="api-auth-kind">
           <option value="none">{t('api.authNone')}</option>
           <option value="bearer">{t('api.authBearer')}</option>
           <option value="api-key">{t('api.authApiKey')}</option>
@@ -766,28 +767,28 @@
         {#if authKind === 'bearer'}
           <label class="mt-3 block">
             <span class="mb-1 block text-sm font-medium text-fg">{t('api.tokenLabel')}</span>
-            <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={authToken} data-testid="api-auth-token" />
+            <input type="password" autocomplete="off" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={authToken} data-testid="api-auth-token" />
           </label>
         {:else if authKind === 'api-key'}
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <label class="block">
               <span class="mb-1 block text-sm font-medium text-fg">{t('api.apiKeyHeaderLabel')}</span>
-              <input type="text" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyHeader} data-testid="api-auth-key-header" />
+              <input type="text" autocomplete="off" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyHeader} data-testid="api-auth-key-header" />
             </label>
             <label class="block">
               <span class="mb-1 block text-sm font-medium text-fg">{t('api.apiKeyValueLabel')}</span>
-              <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyValue} data-testid="api-auth-key-value" />
+              <input type="password" autocomplete="off" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyValue} data-testid="api-auth-key-value" />
             </label>
           </div>
         {:else if authKind === 'basic'}
           <div class="mt-3 grid gap-3 sm:grid-cols-2">
             <label class="block">
               <span class="mb-1 block text-sm font-medium text-fg">{t('api.usernameLabel')}</span>
-              <input type="text" autocomplete="username" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicUser} data-testid="api-auth-username" />
+              <input type="text" autocomplete="username" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicUser} data-testid="api-auth-username" />
             </label>
             <label class="block">
               <span class="mb-1 block text-sm font-medium text-fg">{t('api.passwordLabel')}</span>
-              <input type="password" autocomplete="current-password" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicPass} data-testid="api-auth-password" />
+              <input type="password" autocomplete="current-password" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicPass} data-testid="api-auth-password" />
             </label>
           </div>
         {/if}
@@ -798,9 +799,9 @@
         <legend class="mb-2 text-sm font-semibold text-fg">{t('api.queryLabel')}</legend>
         {#each queryRows as row, i (i)}
           <div class="mb-2 flex gap-2">
-            <input type="text" class="w-36 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.queryKeyPh')} bind:value={row.k} aria-label={t('api.queryKeyPh')} />
-            <input type="text" class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.queryValuePh')} bind:value={row.v} aria-label={t('api.queryValuePh')} />
-            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (queryRows = queryRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
+            <input type="text" class="w-36 rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.queryKeyPh')} bind:value={row.k} aria-label={t('api.queryKeyPh')} />
+            <input type="text" class="flex-1 rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.queryValuePh')} bind:value={row.v} aria-label={t('api.queryValuePh')} />
+            <button type="button" class="rounded-control px-2 text-muted hover:text-fg" onclick={() => (queryRows = queryRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
               <X size={15} />
             </button>
           </div>
@@ -815,12 +816,12 @@
         <p class="mb-2 text-sm text-muted">{t('api.headersNote')}</p>
         {#each headerRows as row, i (i)}
           <div class="mb-2 flex gap-2">
-            <input type="text" class="w-44 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerNamePh')} bind:value={row.name} aria-label={t('api.headerNamePh')} />
-            <input type={row.secret ? 'password' : 'text'} autocomplete="off" class="flex-1 rounded-lg border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerValuePh')} bind:value={row.value} aria-label={t('api.headerValuePh')} />
+            <input type="text" class="w-44 rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerNamePh')} bind:value={row.name} aria-label={t('api.headerNamePh')} />
+            <input type={row.secret ? 'password' : 'text'} autocomplete="off" class="flex-1 rounded-control border border-line bg-bg px-3 py-1.5 text-sm text-fg" placeholder={t('api.headerValuePh')} bind:value={row.value} aria-label={t('api.headerValuePh')} />
             <label class="inline-flex shrink-0 items-center gap-1 text-xs text-muted">
               <input type="checkbox" bind:checked={row.secret} /> {t('api.secretToggle')}
             </label>
-            <button type="button" class="rounded-lg px-2 text-muted hover:text-fg" onclick={() => (headerRows = headerRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
+            <button type="button" class="rounded-control px-2 text-muted hover:text-fg" onclick={() => (headerRows = headerRows.filter((_, j) => j !== i))} aria-label={t('api.removeRow')}>
               <X size={15} />
             </button>
           </div>
@@ -833,7 +834,7 @@
       <div class="mt-5 grid gap-4 sm:grid-cols-2">
         <label class="block">
           <span class="mb-1 block font-medium text-fg">{t('api.paginationLabel')}</span>
-          <select class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pagKind} data-testid="api-pagination-kind">
+          <select class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pagKind} data-testid="api-pagination-kind">
             <option value="none">{t('api.pagNone')}</option>
             <option value="page">{t('api.pagPage')}</option>
             <option value="offset">{t('api.pagOffset')}</option>
@@ -843,43 +844,43 @@
         </label>
         <label class="block">
           <span class="mb-1 block font-medium text-fg">{t('api.recordsPath')}</span>
-          <input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg" placeholder="data" bind:value={recordsPath} data-testid="api-records-path" />
+          <input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 font-mono text-sm text-fg" placeholder="data" bind:value={recordsPath} data-testid="api-records-path" />
           <span class="mt-1 block text-xs text-faint">{t('api.recordsPathHint')}</span>
         </label>
       </div>
 
       {#if pagKind === 'page'}
         <div class="mt-4 grid gap-4 sm:grid-cols-4">
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageParam} /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.sizeParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={sizeParam} /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageSize')}</span><input type="text" inputmode="numeric" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageSizeText} data-testid="api-page-size" /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.startPage')}</span><input type="text" inputmode="numeric" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={startPageText} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageParam')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageParam} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.sizeParam')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={sizeParam} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageSize')}</span><input type="text" inputmode="numeric" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageSizeText} data-testid="api-page-size" /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.startPage')}</span><input type="text" inputmode="numeric" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={startPageText} /></label>
         </div>
       {:else if pagKind === 'offset'}
         <div class="mt-4 grid gap-4 sm:grid-cols-3">
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.offsetParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={offsetParam} /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.limitParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={limitParam} /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageSize')}</span><input type="text" inputmode="numeric" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageSizeText} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.offsetParam')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={offsetParam} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.limitParam')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={limitParam} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.pageSize')}</span><input type="text" inputmode="numeric" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={pageSizeText} /></label>
         </div>
       {:else if pagKind === 'cursor'}
         <div class="mt-4 grid gap-4 sm:grid-cols-2">
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.cursorParam')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={cursorParam} /></label>
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.cursorPath')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg" bind:value={cursorPath} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.cursorParam')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={cursorParam} /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.cursorPath')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 font-mono text-sm text-fg" bind:value={cursorPath} /></label>
         </div>
       {:else if pagKind === 'next-link'}
         <div class="mt-4">
-          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.nextPath')}</span><input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg" bind:value={bodyNextPath} placeholder="links.next" /></label>
+          <label class="block"><span class="mb-1 block text-sm font-medium text-fg">{t('api.nextPath')}</span><input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 font-mono text-sm text-fg" bind:value={bodyNextPath} placeholder="links.next" /></label>
         </div>
       {/if}
 
       {#if method === 'POST'}
-        <div class="mt-5 rounded-lg bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+        <div class="mt-5 rounded-control bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
           {t('api.postWarning', { origin: origin || '—' })}
         </div>
         <label class="mt-4 block">
           <span class="mb-1 block font-medium text-fg">{t('api.bodyLabel')}</span>
           <textarea
-            class="w-full rounded-lg border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
+            class="w-full rounded-control border border-line bg-bg px-3 py-2 font-mono text-sm text-fg"
             rows="6"
             spellcheck="false"
             placeholder={t('api.bodyPh')}
@@ -897,22 +898,14 @@
       {/if}
 
       <div class="mt-6 flex justify-end gap-2">
-        <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onCancel}>
-          {t('api.back')}
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop disabled:opacity-50"
-          disabled={!validated.ok || !originConfirmed || origin !== confirmedOrigin || (method === 'POST' && (!postConfirmed || !bodyParse.ok))}
-          onclick={() => void doFetch()}
-          data-testid="api-fetch"
-        >
+        <Button variant="secondary" onclick={onCancel}>{t('api.back')}</Button>
+        <Button variant="primary" disabled={!validated.ok || !originConfirmed || origin !== confirmedOrigin || (method === 'POST' && (!postConfirmed || !bodyParse.ok))} onclick={() => void doFetch()} data-testid="api-fetch">
           <Link2 size={16} /> {t('api.fetchButton')}
-        </button>
+        </Button>
       </div>
     </section>
   {:else if step === 2}
-    <section class="animate-fade-up mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop sm:p-5" data-testid="api-step-preview">
+    <section class="animate-fade-up mt-6 rounded-panel border border-line bg-surface p-4 sm:p-5" data-testid="api-step-preview">
       {#if fetching}
         <div class="flex items-center gap-3" role="status">
           <Loader2 size={20} class="animate-spin text-accent" />
@@ -922,12 +915,12 @@
         <div class="mt-3 h-2 overflow-hidden rounded-full bg-surface2" role="progressbar" aria-valuetext={String(progress.done)} aria-label={t('api.fetching')}>
           <div class="h-full bg-accent transition-all" style="width: {progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0}%"></div>
         </div>
-        <button type="button" class="mt-4 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={cancelFetch} data-testid="api-cancel-fetch">
+        <button type="button" class="mt-4 rounded-control border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={cancelFetch} data-testid="api-cancel-fetch">
           {t('api.cancelFetch')}
         </button>
       {:else if fetchError}
-        <div class="rounded-lg bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{fetchError}</div>
-        <button type="button" class="mt-4 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={() => { fetchError = null; step = 1; }}>
+        <div class="rounded-control bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{fetchError}</div>
+        <button type="button" class="mt-4 rounded-control border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={() => { fetchError = null; step = 1; }}>
           {t('api.backToConnection')}
         </button>
       {:else if fetched && assembled}
@@ -936,7 +929,7 @@
         </p>
         <p class="mt-1 font-mono text-xs text-faint">{method} {url}</p>
         {#if fetched.warned}
-          <p class="mt-2 rounded-lg bg-warningsoft px-3 py-2 text-sm text-warning" role="status">
+          <p class="mt-2 rounded-control bg-warningsoft px-3 py-2 text-sm text-warning" role="status">
             {t('api.warnRecords', { count: formatCount(fetched.totalRecords, getLocaleTag()) })}
           </p>
         {/if}
@@ -945,11 +938,11 @@
           <fieldset class="mt-5" disabled={previewLoading}>
             <legend class="mb-2 text-sm font-semibold text-fg">{t('jsonpreview.structure')}</legend>
             <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('jsonpreview.structure')}>
-              <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm {selectedRoot === AUTO_ROOT ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+              <label class="inline-flex cursor-pointer items-center gap-2 rounded-control border px-3 py-1.5 text-sm {selectedRoot === AUTO_ROOT ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
                 <input type="radio" class="sr-only" bind:group={selectedRoot} value={AUTO_ROOT} /> {t('jsonpreview.auto')}
               </label>
               {#each rootCandidates as candidate (candidate)}
-                <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 font-mono text-sm {selectedRoot === candidate ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+                <label class="inline-flex cursor-pointer items-center gap-2 rounded-control border px-3 py-1.5 font-mono text-sm {selectedRoot === candidate ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
                   <input type="radio" class="sr-only" bind:group={selectedRoot} value={candidate} />
                   {candidate === '' ? t('jsonpreview.root') : candidate}
                 </label>
@@ -962,7 +955,7 @@
           <legend class="mb-2 text-sm font-semibold text-fg">{t('jsonpreview.arrayHandling')}</legend>
           <div class="flex flex-wrap gap-2" role="radiogroup" aria-label={t('jsonpreview.arrayHandling')}>
             {#each [['json-string', 'jsonpreview.arrayJsonString'], ['expand-safe', 'jsonpreview.arrayExpand'], ['separate-sheet', 'jsonpreview.arraySeparate']] as [value, key] (value)}
-              <label class="inline-flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-1.5 text-sm {arrayHandling === value ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+              <label class="inline-flex cursor-pointer items-center gap-2 rounded-control border px-3 py-1.5 text-sm {arrayHandling === value ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
                 <input type="radio" class="sr-only" bind:group={arrayHandling} {value} /> {t(key as 'jsonpreview.arrayJsonString')}
               </label>
             {/each}
@@ -974,18 +967,18 @@
             <Loader2 size={16} class="animate-spin" /> {t('jsonpreview.reading')}
           </p>
         {:else if previewError}
-          <div class="mt-5 rounded-lg bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{previewError}</div>
+          <div class="mt-5 rounded-control bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{previewError}</div>
         {:else if preview}
           <p class="mt-3 text-sm text-muted" role="status">{t('api.envelopeNote')}</p>
           {#each preview.warnings as warning (warning)}
-            <p class="mt-3 rounded-lg bg-warningsoft px-3 py-2 text-sm text-warning" role="status">{warning}</p>
+            <p class="mt-3 rounded-control bg-warningsoft px-3 py-2 text-sm text-warning" role="status">{warning}</p>
           {/each}
           {#each preview.sheets as sheet (sheet.name)}
             <div class="mt-5">
               <h2 class="font-semibold text-fg">{sheet.name}</h2>
               <p class="text-sm text-muted">{t('home.rows', { count: formatCount(sheet.dataRows.length, getLocaleTag()) })} · {t('home.columns', { count: formatCount(sheet.labels.length, getLocaleTag()) })}</p>
               {#if sheet.dataRows.length > 0}
-                <div class="mt-2 overflow-x-auto rounded-lg border border-line">
+                <div class="mt-2 overflow-x-auto rounded-control border border-line">
                   <table class="w-full text-left text-sm">
                     <thead><tr class="bg-surface2">{#each sheet.labels as label (label)}<th class="px-3 py-1.5 font-medium text-fg">{label}</th>{/each}</tr></thead>
                     <tbody>
@@ -1004,31 +997,23 @@
         {/if}
 
         <div class="mt-6 flex justify-between gap-2">
-          <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={() => (step = 1)}>
-            {t('api.backToConnection')}
-          </button>
-          <button
-            type="button"
-            class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop disabled:opacity-50"
-            disabled={!preview || previewLoading || previewError !== null}
-            onclick={() => (step = 3)}
-            data-testid="api-continue"
-          >
+          <Button variant="secondary" onclick={() => (step = 1)}>{t('api.backToConnection')}</Button>
+          <Button variant="primary" disabled={!preview || previewLoading || previewError !== null} onclick={() => (step = 3)} data-testid="api-continue">
             {t('api.next')} <ArrowRight size={16} />
-          </button>
+          </Button>
         </div>
       {/if}
     </section>
   {:else}
-    <section class="animate-fade-up mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop sm:p-5" data-testid="api-step-destination">
+    <section class="animate-fade-up mt-6 rounded-panel border border-line bg-surface p-4 sm:p-5" data-testid="api-step-destination">
       <fieldset>
         <legend class="mb-2 text-sm font-semibold text-fg">{t('api.destinationTitle')}</legend>
         <div class="flex flex-col gap-2" role="radiogroup" aria-label={t('api.destinationTitle')}>
-          <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm {destMode === 'new' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+          <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm {destMode === 'new' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
             <input type="radio" class="sr-only" bind:group={destMode} value="new" /> {t('api.destNew')}
           </label>
           {#if append}
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm {destMode === 'append' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm {destMode === 'append' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
               <input type="radio" class="sr-only" bind:group={destMode} value="append" /> {t('api.destAppend')}
             </label>
           {/if}
@@ -1038,7 +1023,7 @@
       {#if destMode === 'new'}
         <label class="mt-5 block">
           <span class="mb-1 block font-medium text-fg">{t('api.workbookName')}</span>
-          <input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={workbookName} placeholder={t('api.defaultName')} data-testid="api-workbook-name" />
+          <input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={workbookName} placeholder={t('api.defaultName')} data-testid="api-workbook-name" />
         </label>
       {/if}
 
@@ -1049,19 +1034,19 @@
         </p>
       {/if}
 
-      <fieldset class="mt-6 rounded-lg border border-line p-3">
+      <fieldset class="mt-6 rounded-control border border-line p-3">
         <legend class="px-1 text-sm font-semibold text-fg">{t('api.saveConnection')}</legend>
         <div class="flex flex-wrap items-end gap-2">
           <label class="block flex-1">
             <span class="mb-1 block text-sm font-medium text-fg">{t('api.connectionName')}</span>
-            <input type="text" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={saveName} data-testid="api-conn-name" />
+            <input type="text" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={saveName} data-testid="api-conn-name" />
           </label>
-          <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={saveConnection} data-testid="api-save-connection">
+          <button type="button" class="rounded-control border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2" onclick={saveConnection} data-testid="api-save-connection">
             {t('api.saveConnection')}
           </button>
         </div>
         {#if saveErrors.length > 0}
-          <div class="mt-2 rounded-lg bg-dangersoft px-3 py-2 text-sm text-danger" role="alert">
+          <div class="mt-2 rounded-control bg-dangersoft px-3 py-2 text-sm text-danger" role="alert">
             {#each saveErrors as err (err)}<p>{err}</p>{/each}
           </div>
         {:else if saveOk}
@@ -1071,18 +1056,10 @@
       </fieldset>
 
       <div class="mt-6 flex justify-between gap-2">
-        <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={() => (step = 2)}>
-          {t('api.back')}
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop disabled:opacity-50"
-          disabled={!preview}
-          onclick={confirmImport}
-          data-testid="api-import-confirm"
-        >
+        <Button variant="secondary" onclick={() => (step = 2)}>{t('api.back')}</Button>
+        <Button variant="primary" disabled={!preview} onclick={confirmImport} data-testid="api-import-confirm">
           <Link2 size={16} /> {t('api.importButton')}
-        </button>
+        </Button>
       </div>
     </section>
   {/if}

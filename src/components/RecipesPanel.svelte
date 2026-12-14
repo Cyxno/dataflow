@@ -56,8 +56,10 @@
     onClose: () => void;
     onRecipesChange: (list: Recipe[]) => void;
     onApply: (next: Dataset, recipeName: string) => void;
+    /** Fase 2: gerenderd binnen de tabbed inspector — geen eigen aside/header; de inspector levert landmark + sluitknop. */
+    embedded?: boolean;
   }
-  let { dataset, recipes, onClose, onRecipesChange, onApply }: Props = $props();
+  let { dataset, recipes, onClose, onRecipesChange, onApply, embedded = false }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
   const firstColId = untrack(() => dataset.columns[0]?.id ?? '');
@@ -445,21 +447,30 @@
   }
 </script>
 
-<aside class="absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-card" aria-label={t('recipe.title')} data-testid="recipe-panel">
-  <div class="flex items-center justify-between border-b border-line px-4 py-3">
-    <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
-      <ChefHat size={16} class="text-accent" /> {t('recipe.title')}
-    </h2>
-    <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-      <X size={16} />
-    </button>
-  </div>
+<svelte:element
+  this={embedded ? 'div' : 'aside'}
+  class={embedded
+    ? 'flex min-h-0 flex-1 flex-col'
+    : 'absolute top-0 right-0 z-40 flex h-full w-96 max-w-[94vw] flex-col border-l border-line bg-surface shadow-overlay'}
+  aria-label={embedded ? undefined : t('recipe.title')}
+  data-testid="recipe-panel"
+>
+  {#if !embedded}
+    <div class="flex items-center justify-between border-b border-line px-4 py-3">
+      <h2 class="flex items-center gap-2 text-sm font-semibold text-fg">
+        <ChefHat size={16} class="text-accent" /> {t('recipe.title')}
+      </h2>
+      <button class="rounded-control p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
+        <X size={16} />
+      </button>
+    </div>
+  {/if}
 
   <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
     <p class="text-xs leading-relaxed text-muted">{t('recipe.intro')}</p>
 
     {#if message}
-      <p class="rounded-lg p-2.5 text-xs {message.kind === 'error' ? 'bg-danger-soft text-danger' : 'bg-accentsoft text-fg'}" data-testid="recipe-message">{message.text}</p>
+      <p class="rounded-control p-2.5 text-xs {message.kind === 'error' ? 'bg-dangersoft text-danger' : 'bg-accentsoft text-fg'}" data-testid="recipe-message">{message.text}</p>
     {/if}
 
     {#if recipes.length === 0}
@@ -469,7 +480,7 @@
         {#each recipes as rec (rec.id)}
           <button
             type="button"
-            class="flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left text-sm {rec.id === selectedId ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
+            class="flex w-full items-center justify-between rounded-control border px-3 py-2 text-left text-sm {rec.id === selectedId ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-fg hover:bg-surface2'}"
             onclick={() => { selectedId = rec.id; builderOpen = false; editingStepId = null; }}
             data-testid="recipe-item-{rec.id}"
           >
@@ -481,35 +492,35 @@
     {/if}
 
     <div class="grid gap-2">
-      <input bind:value={newName} placeholder={t('recipe.newName')} aria-label={t('recipe.newName')} class="rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-new-name" />
-      <input bind:value={newDescription} placeholder={t('recipe.descriptionPh')} aria-label={t('recipe.description')} class="rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-new-desc" />
-      <button type="button" class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90" onclick={createFromForm} data-testid="recipe-create">
+      <input bind:value={newName} placeholder={t('recipe.newName')} aria-label={t('recipe.newName')} class="rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-new-name" />
+      <input bind:value={newDescription} placeholder={t('recipe.descriptionPh')} aria-label={t('recipe.description')} class="rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-new-desc" />
+      <button type="button" class="inline-flex items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-2 text-sm font-medium text-accentfg hover:opacity-90" onclick={createFromForm} data-testid="recipe-create">
         <Plus size={14} /> {t('recipe.newRecipe')}
       </button>
     </div>
 
     <div class="flex flex-wrap gap-1.5">
-      <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-40" disabled={!selected} onclick={exportOne} data-testid="recipe-export">
+      <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-40" disabled={!selected} onclick={exportOne} data-testid="recipe-export">
         <Download size={13} /> {t('recipe.export')}
       </button>
-      <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-40" disabled={recipes.length === 0} onclick={exportAll} data-testid="recipe-export-all">
+      <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2 disabled:opacity-40" disabled={recipes.length === 0} onclick={exportAll} data-testid="recipe-export-all">
         <Download size={13} /> {t('recipe.exportAll')}
       </button>
-      <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => importInput?.click()} data-testid="recipe-import-btn">
+      <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => importInput?.click()} data-testid="recipe-import-btn">
         <Upload size={13} /> {t('recipe.importBtn')}
       </button>
       <input bind:this={importInput} type="file" accept=".json,application/json" class="hidden" onchange={(e) => void importFiles((e.currentTarget as HTMLInputElement).files)} data-testid="recipe-import-input" />
     </div>
 
     {#if selected}
-      <section class="space-y-2 rounded-xl border border-line p-3">
-        <input value={selected.name} onchange={(e) => onRecipesChange(renameRecipe(recipes, selected.id, (e.currentTarget as HTMLInputElement).value))} aria-label={t('recipe.newName')} class="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm font-medium text-fg" data-testid="recipe-name" />
-        <input value={selected.description} onchange={(e) => onRecipesChange(setRecipeDescription(recipes, selected.id, (e.currentTarget as HTMLInputElement).value))} placeholder={t('recipe.descriptionPh')} aria-label={t('recipe.description')} class="w-full rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm text-fg" data-testid="recipe-description" />
+      <section class="space-y-2 rounded-panel border border-line p-3">
+        <input value={selected.name} onchange={(e) => onRecipesChange(renameRecipe(recipes, selected.id, (e.currentTarget as HTMLInputElement).value))} aria-label={t('recipe.newName')} class="w-full rounded-control border border-line bg-surface px-2.5 py-1.5 text-sm font-medium text-fg" data-testid="recipe-name" />
+        <input value={selected.description} onchange={(e) => onRecipesChange(setRecipeDescription(recipes, selected.id, (e.currentTarget as HTMLInputElement).value))} placeholder={t('recipe.descriptionPh')} aria-label={t('recipe.description')} class="w-full rounded-control border border-line bg-surface px-2.5 py-1.5 text-sm text-fg" data-testid="recipe-description" />
         <div class="flex gap-1.5">
-          <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => onRecipesChange(duplicateRecipe(recipes, selected.id))} data-testid="recipe-duplicate">
+          <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => onRecipesChange(duplicateRecipe(recipes, selected.id))} data-testid="recipe-duplicate">
             <Copy size={13} /> {t('recipe.duplicate')}
           </button>
-          <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-danger hover:bg-surface2" onclick={() => (deleteTarget = selected)} data-testid="recipe-delete">
+          <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-danger hover:bg-surface2" onclick={() => (deleteTarget = selected)} data-testid="recipe-delete">
             <Trash2 size={13} /> {t('recipe.delete')}
           </button>
         </div>
@@ -520,27 +531,27 @@
         {:else}
           <ol class="space-y-1.5">
             {#each selected.steps as step, i (step.id)}
-              <li class="flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1.5 text-sm" data-testid="recipe-step-{step.id}">
+              <li class="flex items-center gap-1.5 rounded-control border border-line px-2.5 py-1.5 text-sm" data-testid="recipe-step-{step.id}">
                 <span class="w-5 shrink-0 text-xs text-faint">{i + 1}.</span>
                 <span class="min-w-0 flex-1 truncate text-fg" title={describeRecipeStep(step, dataset, getLocale())}>{describeRecipeStep(step, dataset, getLocale())}</span>
-                <button type="button" class="rounded-md p-1 text-muted hover:bg-surface2 disabled:opacity-40" disabled={i === 0} onclick={() => moveStep(step.id, -1)} aria-label={t('recipe.moveUp')} data-testid="recipe-step-up-{step.id}"><ArrowUp size={13} /></button>
-                <button type="button" class="rounded-md p-1 text-muted hover:bg-surface2 disabled:opacity-40" disabled={i === selected.steps.length - 1} onclick={() => moveStep(step.id, 1)} aria-label={t('recipe.moveDown')} data-testid="recipe-step-down-{step.id}"><ArrowDown size={13} /></button>
-                <button type="button" class="rounded-md p-1 text-muted hover:bg-surface2" onclick={() => loadStepIntoBuilder(step)} aria-label={t('recipe.editStep')} data-testid="recipe-step-edit-{step.id}"><Pencil size={13} /></button>
-                <button type="button" class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-danger" onclick={() => removeStep(step.id)} aria-label={t('recipe.removeStep')} data-testid="recipe-step-remove-{step.id}"><Trash2 size={13} /></button>
+                <button type="button" class="rounded-control p-1 text-muted hover:bg-surface2 disabled:opacity-40" disabled={i === 0} onclick={() => moveStep(step.id, -1)} aria-label={t('recipe.moveUp')} data-testid="recipe-step-up-{step.id}"><ArrowUp size={13} /></button>
+                <button type="button" class="rounded-control p-1 text-muted hover:bg-surface2 disabled:opacity-40" disabled={i === selected.steps.length - 1} onclick={() => moveStep(step.id, 1)} aria-label={t('recipe.moveDown')} data-testid="recipe-step-down-{step.id}"><ArrowDown size={13} /></button>
+                <button type="button" class="rounded-control p-1 text-muted hover:bg-surface2" onclick={() => loadStepIntoBuilder(step)} aria-label={t('recipe.editStep')} data-testid="recipe-step-edit-{step.id}"><Pencil size={13} /></button>
+                <button type="button" class="rounded-control p-1 text-muted hover:bg-surface2 hover:text-danger" onclick={() => removeStep(step.id)} aria-label={t('recipe.removeStep')} data-testid="recipe-step-remove-{step.id}"><Trash2 size={13} /></button>
               </li>
             {/each}
           </ol>
         {/if}
 
         {#if !builderOpen}
-          <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => { builderOpen = true; editingStepId = null; resetDraft(builderKind); }} data-testid="recipe-add-step">
+          <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => { builderOpen = true; editingStepId = null; resetDraft(builderKind); }} data-testid="recipe-add-step">
             <Plus size={14} /> {t('recipe.addStep')}
           </button>
         {:else}
-          <div class="space-y-2 rounded-lg bg-surface2 p-3" data-testid="recipe-builder">
+          <div class="space-y-2 rounded-control bg-surface2 p-3" data-testid="recipe-builder">
             <label class="block text-xs font-medium text-fg">
               {t('recipe.kind')}
-              <select value={builderKind} onchange={(e) => setKind((e.currentTarget as HTMLSelectElement).value)} class="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-builder-kind">
+              <select value={builderKind} onchange={(e) => setKind((e.currentTarget as HTMLSelectElement).value)} class="mt-1 w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-builder-kind">
                 <optgroup label={t('recipe.opFilterRows')}>
                   <option value="filterRows">{t('recipe.opFilterRows')}</option>
                   <option value="sortRows">{t('recipe.opSortRows')}</option>
@@ -564,7 +575,7 @@
                 {@const label = t(def.labelKey)}
                 {#if def.type === 'column'}
                   <label class="block text-xs font-medium text-fg">{label}
-                    <select value={String(draftParams[def.key] ?? firstColId)} onchange={(e) => { draftParams = { ...draftParams, [def.key]: (e.currentTarget as HTMLSelectElement).value }; }} class="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}">
+                    <select value={String(draftParams[def.key] ?? firstColId)} onchange={(e) => { draftParams = { ...draftParams, [def.key]: (e.currentTarget as HTMLSelectElement).value }; }} class="mt-1 w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}">
                       {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                     </select>
                   </label>
@@ -582,11 +593,11 @@
                   </div>
                 {:else if def.type === 'number'}
                   <label class="block text-xs font-medium text-fg">{label}
-                    <input type="number" value={draftParams[def.key] as number} oninput={(e) => { draftParams = { ...draftParams, [def.key]: Number((e.currentTarget as HTMLInputElement).value) }; }} class="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}" />
+                    <input type="number" value={draftParams[def.key] as number} oninput={(e) => { draftParams = { ...draftParams, [def.key]: Number((e.currentTarget as HTMLInputElement).value) }; }} class="mt-1 w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}" />
                   </label>
                 {:else if def.type === 'select'}
                   <label class="block text-xs font-medium text-fg">{label}
-                    <select value={String(draftParams[def.key] ?? '')} onchange={(e) => { draftParams = { ...draftParams, [def.key]: (e.currentTarget as HTMLSelectElement).value }; }} class="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}">
+                    <select value={String(draftParams[def.key] ?? '')} onchange={(e) => { draftParams = { ...draftParams, [def.key]: (e.currentTarget as HTMLSelectElement).value }; }} class="mt-1 w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}">
                       {#each def.options ?? [] as opt (opt.value)}<option value={opt.value}>{opt.label}</option>{/each}
                     </select>
                   </label>
@@ -597,33 +608,33 @@
                   </label>
                 {:else}
                   <label class="block text-xs font-medium text-fg">{label}
-                    <input value={String(draftParams[def.key] ?? '')} placeholder={def.placeholder ?? ''} oninput={(e) => { draftParams = { ...draftParams, [def.key]: (e.currentTarget as HTMLInputElement).value }; }} class="mt-1 w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}" />
+                    <input value={String(draftParams[def.key] ?? '')} placeholder={def.placeholder ?? ''} oninput={(e) => { draftParams = { ...draftParams, [def.key]: (e.currentTarget as HTMLInputElement).value }; }} class="mt-1 w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-param-{def.key}" />
                   </label>
                 {/if}
               {/each}
             {:else if builderKind === 'filterRows'}
               <div class="grid grid-cols-2 gap-2">
                 <label class="block text-xs font-medium text-fg">{t('panel.column')}
-                  <select bind:value={filterColumn} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-filter-column">
+                  <select bind:value={filterColumn} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-filter-column">
                     {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                   </select>
                 </label>
                 <label class="block text-xs font-medium text-fg">{t('recipe.fieldFilterOp')}
-                  <select bind:value={filterOp} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-filter-op">
+                  <select bind:value={filterOp} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-filter-op">
                     {#each FILTER_OPS as op (op)}<option value={op}>{t(OP_KEYS[op])}</option>{/each}
                   </select>
                 </label>
               </div>
-              <input bind:value={filterValue} placeholder={t('recipe.fieldFilterValue')} aria-label={t('recipe.fieldFilterValue')} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-filter-value" />
+              <input bind:value={filterValue} placeholder={t('recipe.fieldFilterValue')} aria-label={t('recipe.fieldFilterValue')} class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-filter-value" />
             {:else if builderKind === 'sortRows'}
               <div class="grid grid-cols-2 gap-2">
                 <label class="block text-xs font-medium text-fg">{t('panel.column')}
-                  <select bind:value={sortColumn} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-sort-column">
+                  <select bind:value={sortColumn} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-sort-column">
                     {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                   </select>
                 </label>
                 <label class="block text-xs font-medium text-fg">{t('recipe.fieldSortDir')}
-                  <select bind:value={sortDir} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-sort-dir">
+                  <select bind:value={sortDir} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-sort-dir">
                     <option value="asc">{t('recipe.sortAsc')}</option>
                     <option value="desc">{t('recipe.sortDesc')}</option>
                   </select>
@@ -631,13 +642,13 @@
               </div>
             {:else if builderKind === 'findReplace'}
               <label class="block text-xs font-medium text-fg">{t('panel.column')}
-                <select bind:value={frColumn} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-fr-column">
+                <select bind:value={frColumn} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-fr-column">
                   <option value="__all">{t('recipe.allColumns')}</option>
                   {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                 </select>
               </label>
-              <input bind:value={frFind} placeholder={t('recipe.fieldFind')} aria-label={t('recipe.fieldFind')} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-fr-find" />
-              <input bind:value={frReplace} placeholder={t('recipe.fieldReplace')} aria-label={t('recipe.fieldReplace')} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-fr-replace" />
+              <input bind:value={frFind} placeholder={t('recipe.fieldFind')} aria-label={t('recipe.fieldFind')} class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-fr-find" />
+              <input bind:value={frReplace} placeholder={t('recipe.fieldReplace')} aria-label={t('recipe.fieldReplace')} class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="recipe-fr-replace" />
               <label class="inline-flex items-center gap-1.5 text-sm text-fg">
                 <input type="checkbox" bind:checked={frCase} data-testid="recipe-fr-case" /> {t('recipe.fieldCaseSensitive')}
               </label>
@@ -654,7 +665,7 @@
                 </div>
               </div>
               <label class="block text-xs font-medium text-fg">{t('recipe.fieldKeep')}
-                <select bind:value={dupKeep} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-dup-keep">
+                <select bind:value={dupKeep} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-dup-keep">
                   <option value="first">{t('recipe.keepFirst')}</option>
                   <option value="last">{t('recipe.keepLast')}</option>
                 </select>
@@ -664,7 +675,7 @@
               </label>
             {:else if builderKind === 'apiFetch'}
               <label class="block text-xs font-medium text-fg">{t('recipe.apiFetchConnection')}
-                <select bind:value={apiFetchConnId} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-apifetch-conn">
+                <select bind:value={apiFetchConnId} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-apifetch-conn">
                   {#each savedConnections as conn (conn.id)}<option value={conn.id}>{conn.name}</option>{/each}
                 </select>
               </label>
@@ -672,17 +683,17 @@
                 <p class="text-xs text-danger" role="status">{t('recipe.apiFetchNoConnections')}</p>
               {/if}
               <label class="block text-xs font-medium text-fg">{t('recipe.apiFetchSheetName')}
-                <input bind:value={apiFetchSheetName} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-apifetch-sheet" />
+                <input bind:value={apiFetchSheetName} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-apifetch-sheet" />
               </label>
             {:else if builderKind === 'groupAggregate'}
               <div class="grid grid-cols-2 gap-2">
                 <label class="block text-xs font-medium text-fg">{t('recipe.fieldGroupBy')}
-                  <select bind:value={grpCol} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-col">
+                  <select bind:value={grpCol} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-col">
                     {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                   </select>
                 </label>
                 <label class="block text-xs font-medium text-fg">{t('recipe.fieldGroupBy')} 2
-                  <select bind:value={grpCol2} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-col2">
+                  <select bind:value={grpCol2} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-col2">
                     <option value="__none">—</option>
                     {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                   </select>
@@ -691,37 +702,37 @@
               <span class="text-xs font-medium text-fg">{t('recipe.fieldAggregates')}</span>
               {#each grpAggs as agg, i (i)}
                 <div class="flex items-center gap-1.5">
-                  <select bind:value={agg.fn} class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-agg-fn-{i}">
+                  <select bind:value={agg.fn} class="rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-agg-fn-{i}">
                     {#each AGGREGATE_FNS as fn (fn)}<option value={fn}>{t(FN_KEYS[fn])}</option>{/each}
                   </select>
                   {#if agg.fn !== 'count'}
-                    <select bind:value={agg.columnId} class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-agg-col-{i}" aria-label={t('panel.column')}>
+                    <select bind:value={agg.columnId} class="rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-agg-col-{i}" aria-label={t('panel.column')}>
                       {#each dataset.columns as col (col.id)}<option value={col.id}>{col.label}</option>{/each}
                     </select>
                   {/if}
-                  <input bind:value={agg.label} placeholder={t('recipe.fieldAggLabel')} aria-label={t('recipe.fieldAggLabel')} class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-agg-label-{i}" />
-                  <button type="button" class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40" disabled={grpAggs.length === 1} onclick={() => { grpAggs = grpAggs.filter((_, j) => j !== i); }} aria-label={t('recipe.removeAggregate')} data-testid="recipe-grp-agg-remove-{i}"><Trash2 size={13} /></button>
+                  <input bind:value={agg.label} placeholder={t('recipe.fieldAggLabel')} aria-label={t('recipe.fieldAggLabel')} class="min-w-0 flex-1 rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="recipe-grp-agg-label-{i}" />
+                  <button type="button" class="rounded-control p-1 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40" disabled={grpAggs.length === 1} onclick={() => { grpAggs = grpAggs.filter((_, j) => j !== i); }} aria-label={t('recipe.removeAggregate')} data-testid="recipe-grp-agg-remove-{i}"><Trash2 size={13} /></button>
                 </div>
               {/each}
-              <button type="button" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => { grpAggs = [...grpAggs, { fn: 'sum', columnId: firstColId, label: '' }]; }} data-testid="recipe-grp-agg-add">
+              <button type="button" class="inline-flex items-center gap-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => { grpAggs = [...grpAggs, { fn: 'sum', columnId: firstColId, label: '' }]; }} data-testid="recipe-grp-agg-add">
                 <Plus size={13} /> {t('recipe.addAggregate')}
               </button>
             {/if}
 
             <div class="flex gap-1.5 pt-1">
-              <button type="button" class="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:opacity-90" onclick={saveStep} data-testid="recipe-save-step">{t('recipe.saveStep')}</button>
-              <button type="button" class="rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => { builderOpen = false; editingStepId = null; }}>{t('common.cancel')}</button>
+              <button type="button" class="rounded-control bg-accent px-3 py-1.5 text-sm font-medium text-accentfg hover:opacity-90" onclick={saveStep} data-testid="recipe-save-step">{t('recipe.saveStep')}</button>
+              <button type="button" class="rounded-control border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => { builderOpen = false; editingStepId = null; }}>{t('common.cancel')}</button>
             </div>
           </div>
         {/if}
 
-        <div class="rounded-lg bg-surface2 p-3" data-testid="recipe-preview">
+        <div class="rounded-control bg-surface2 p-3" data-testid="recipe-preview">
           <h3 class="text-xs font-semibold tracking-wide text-faint uppercase">{t('recipe.preview')}</h3>
           {#if apiFetchStep}
             {#if apiBusy}
               <p class="mt-1 flex items-center gap-2 text-xs text-fg" role="status">
                 {t('api.fetching')}
-                <button type="button" class="rounded-md border border-line px-2 py-0.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => apiAbort?.abort()} data-testid="recipe-api-cancel">{t('api.cancelFetch')}</button>
+                <button type="button" class="rounded-control border border-line px-2 py-0.5 text-xs font-medium text-fg hover:bg-surface2" onclick={() => apiAbort?.abort()} data-testid="recipe-api-cancel">{t('api.cancelFetch')}</button>
               </p>
             {:else if apiErrorMsg}
               <p class="mt-1 text-xs font-medium text-danger" role="alert" data-testid="recipe-api-error">{apiErrorMsg}</p>
@@ -742,7 +753,7 @@
           {/if}
           <button
             type="button"
-            class="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            class="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-control bg-accent px-3 py-2 text-sm font-medium text-accentfg hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={(!run?.ok && !apiFetchStep) || apiBusy}
             onclick={() => { if (apiFetchStep) startApiRecipe(); else if (run?.ok) showPreview = true; }}
             data-testid="recipe-apply"
@@ -753,7 +764,7 @@
       </section>
     {/if}
   </div>
-</aside>
+</svelte:element>
 
 {#if deleteTarget}
   <Dialog

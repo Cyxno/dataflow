@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import { Loader2, RefreshCw, TriangleAlert, X } from 'lucide-svelte';
+  import { Loader2, RefreshCw, TriangleAlert } from 'lucide-svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
   import { getLocale, getLocaleTag, t } from '../lib/i18n.svelte';
   import { formatCount } from '../lib/format';
   import { toExecutorConfig, type ApiConnection } from '../lib/api/connections.js';
@@ -30,11 +32,7 @@
     currentHash !== undefined && !apiGridUnchanged(currentLabels, currentRows, currentHash),
   );
 
-  let panelEl = $state<HTMLDivElement | null>(null);
-  let headingEl = $state<HTMLHeadingElement | null>(null);
-  $effect(() => {
-    void tick().then(() => headingEl?.focus());
-  });
+  // Focus/trap: ModalShell (Fase 3); ESC handelt onEscape hieronder af.
 
   // Session-only secret fields (never persisted, ADR-0004).
   let token = $state('');
@@ -159,65 +157,38 @@
     }
   }
 
-  function handleKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') {
-      if (fetching) abortController?.abort();
-      else onClose();
-      return;
-    }
-    if (e.key === 'Tab' && panelEl) {
-      // Minimal focus trap within the panel.
-      const focusable = panelEl.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0]!;
-      const last = focusable[focusable.length - 1]!;
-      const active = document.activeElement;
-      if (e.shiftKey && (active === first || !panelEl.contains(active))) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    }
-  }
-
   const secretHeaders = $derived(connection.headers.filter((h) => h.kind === 'secret'));
+
+  // Review H2: focus naar annuleerknop zodra de fetch start (ESC-bereikbaarheid).
+  $effect(() => {
+    if (fetching) {
+      void tick().then(() => document.querySelector<HTMLElement>('[data-testid="refresh-cancel-fetch"]')?.focus());
+    }
+  });
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
-<div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4" role="presentation">
-  <div
-    bind:this={panelEl}
-    class="animate-pop-in w-full max-w-2xl rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5"
-    role="dialog"
-    aria-modal="true"
-    aria-label={t('refresh.title')}
-    data-testid="refresh-dialog"
-  >
-    <div class="flex items-start justify-between gap-3">
-      <h2 bind:this={headingEl} tabindex="-1" class="text-lg font-bold text-fg outline-none">{t('refresh.title')}</h2>
-      <button type="button" class="rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-        <X size={17} />
-      </button>
-    </div>
-    <p class="mt-1 font-mono text-xs text-faint">{connection.method} {connection.url}</p>
+<ModalShell
+  open={true}
+  title={t('refresh.title')}
+  {onClose}
+  onEscape={() => (fetching ? abortController?.abort() : onClose())}
+  size="lg"
+  testId="refresh-dialog"
+>
+  <p class="font-mono text-xs text-faint">{connection.method} {connection.url}</p>
 
     {#if isPost}
-      <div class="mt-4 rounded-lg bg-warningsoft px-4 py-3 text-sm text-warning" role="alert">
+      <div class="mt-4 rounded-control bg-warningsoft px-4 py-3 text-sm text-warning" role="alert">
         {t('refresh.postRefused')}
       </div>
       <div class="mt-5 flex justify-end">
-        <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onClose}>
+        <Button variant="secondary" onclick={onClose}>
           {t('api.back')}
-        </button>
+        </Button>
       </div>
     {:else}
       {#if editedSinceImport}
-        <div class="mt-4 flex gap-2 rounded-lg bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
+        <div class="mt-4 flex gap-2 rounded-control bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
           <TriangleAlert size={16} class="mt-0.5 shrink-0" />
           <span>{t('refresh.editedWarning')}</span>
         </div>
@@ -228,26 +199,26 @@
         {#if connection.auth.kind === 'bearer'}
           <label class="mt-4 block">
             <span class="mb-1 block text-sm font-medium text-fg">{t('api.tokenLabel')}</span>
-            <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={token} data-testid="refresh-token" />
+            <input type="password" autocomplete="off" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={token} data-testid="refresh-token" />
           </label>
         {:else if connection.auth.kind === 'api-key'}
           <label class="mt-4 block">
             <span class="mb-1 block text-sm font-medium text-fg">{t('api.apiKeyValueLabel')}</span>
-            <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyValue} data-testid="refresh-api-key" />
+            <input type="password" autocomplete="off" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyValue} data-testid="refresh-api-key" />
           </label>
         {:else if connection.auth.kind === 'basic'}
           <div class="mt-4 grid gap-3 sm:grid-cols-2">
             <p class="text-sm text-muted">{connection.auth.username}</p>
             <label class="block">
               <span class="mb-1 block text-sm font-medium text-fg">{t('api.passwordLabel')}</span>
-              <input type="password" autocomplete="current-password" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicPass} data-testid="refresh-password" />
+              <input type="password" autocomplete="current-password" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicPass} data-testid="refresh-password" />
             </label>
           </div>
         {/if}
         {#each secretHeaders as h (h.name)}
           <label class="mt-3 block">
             <span class="mb-1 block text-sm font-medium text-fg">{h.name}</span>
-            <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={headerSecretValues[h.name]} data-testid={`refresh-header-${h.name}`} />
+            <input type="password" autocomplete="off" class="w-full rounded-control border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={headerSecretValues[h.name]} data-testid={`refresh-header-${h.name}`} />
           </label>
         {/each}
         <p class="mt-3 text-sm text-muted" role="status">{t('api.authMemoryNote')}</p>
@@ -258,26 +229,26 @@
             <span class="text-sm text-fg">{t('api.fetching')} {progress.label}</span>
             <span class="text-sm text-muted">{formatCount(progress.done, getLocaleTag())}</span>
           </div>
-          <button type="button" class="mt-3 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={() => abortController?.abort()} data-testid="refresh-cancel-fetch">
+          <Button variant="secondary" class="mt-3" onclick={() => abortController?.abort()} data-testid="refresh-cancel-fetch">
             {t('api.cancelFetch')}
-          </button>
+          </Button>
         {:else}
           <div class="mt-5 flex justify-end gap-2">
-            <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onClose}>
+            <Button variant="secondary" onclick={onClose}>
               {t('api.back')}
-            </button>
-            <button type="button" class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop" onclick={() => void doFetch()} data-testid="refresh-fetch">
+            </Button>
+            <Button variant="primary" onclick={() => void doFetch()} data-testid="refresh-fetch">
               <RefreshCw size={15} /> {t('refresh.button')}
-            </button>
+            </Button>
           </div>
         {/if}
         {#if errorText}
-          <div class="mt-4 rounded-lg bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{errorText}</div>
+          <div class="mt-4 rounded-control bg-dangersoft px-4 py-3 text-sm text-danger" role="alert">{errorText}</div>
         {/if}
       {:else}
         <!-- Diff preview -->
         {#if diff}
-          <div class="mt-4 rounded-lg border border-line bg-bg px-4 py-3 text-sm text-fg" role="status">
+          <div class="mt-4 rounded-control border border-line bg-bg px-4 py-3 text-sm text-fg" role="status">
             {#if diff.addedRows === 0 && diff.removedRows === 0 && diff.changedRows === 0 && diff.addedColumns.length === 0 && diff.removedColumns.length === 0}
               <p>{t('refresh.noChanges')}</p>
             {:else}
@@ -302,24 +273,23 @@
 
         <fieldset class="mt-4">
           <div class="flex flex-col gap-2" role="radiogroup" aria-label={t('refresh.title')}>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm {mode === 'replace' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm {mode === 'replace' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
               <input type="radio" class="sr-only" bind:group={mode} value="replace" /> {t('refresh.replace')}
             </label>
-            <label class="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm {mode === 'new' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
+            <label class="flex cursor-pointer items-center gap-2 rounded-control border px-3 py-2 text-sm {mode === 'new' ? 'border-accent bg-accentsoft text-fg' : 'border-line text-muted'}">
               <input type="radio" class="sr-only" bind:group={mode} value="new" /> {t('refresh.addAsNew')}
             </label>
           </div>
         </fieldset>
 
         <div class="mt-5 flex justify-between gap-2">
-          <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onClose}>
+          <Button variant="secondary" onclick={onClose}>
             {t('api.back')}
-          </button>
-          <button type="button" class="inline-flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop" onclick={() => { if (stamped) onApply(mode, stamped); }} data-testid="refresh-apply">
+          </Button>
+          <Button variant="primary" onclick={() => { if (stamped) onApply(mode, stamped); }} data-testid="refresh-apply">
             <RefreshCw size={15} /> {t('refresh.apply')}
-          </button>
+          </Button>
         </div>
       {/if}
     {/if}
-  </div>
-</div>
+</ModalShell>

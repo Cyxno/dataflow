@@ -13,6 +13,7 @@
   } from 'lucide-svelte';
   import type { RecentWorkbook } from '../lib/storage';
   import DataFlowMark from './DataFlowMark.svelte';
+  import Button from './ui/Button.svelte';
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
 
@@ -68,7 +69,7 @@
   <!-- Hero -->
   <section class="pt-10 pb-8 text-center sm:pt-16">
     <div class="animate-fade-up">
-      <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent text-accentfg shadow-card">
+      <div class="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-modal bg-accent text-accentfg">
         <DataFlowMark size={32} />
       </div>
       <h1 class="text-3xl font-bold tracking-tight text-fg sm:text-4xl">{t('home.heroTitle')}</h1>
@@ -82,11 +83,16 @@
       role="button"
       tabindex="0"
       aria-label={t('home.dropAria')}
-      class="animate-fade-up mx-auto mt-8 max-w-2xl cursor-pointer rounded-2xl border-2 border-dashed px-6 py-12 transition-colors {dragging
+      class="animate-fade-up mx-auto mt-8 max-w-2xl cursor-pointer rounded-modal border-2 border-dashed px-6 py-10 transition-colors {dragging
         ? 'border-accent bg-accentsoft'
         : 'border-line-strong bg-surface hover:border-accent hover:bg-surface2'}"
       onclick={() => fileInput?.click()}
-      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && fileInput?.click()}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput?.click();
+        }
+      }}
       ondragover={(e) => { e.preventDefault(); dragging = true; }}
       ondragleave={() => (dragging = false)}
       ondrop={drop}
@@ -96,7 +102,7 @@
         {dragging ? t('home.dropActive') : t('home.dropTitle')}
       </p>
       <p class="mt-1 text-sm text-muted">{t('home.or')}</p>
-      <span class="mt-3 inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop">
+      <span class="mt-3 inline-flex items-center gap-2 rounded-control bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg hover:bg-accenthover">
         <FileSpreadsheet size={17} /> {t('home.chooseFile')}
       </span>
       <p class="mt-4 text-xs text-faint">{t('home.supportedFormats')}</p>
@@ -104,19 +110,12 @@
     </div>
 
     <div class="mt-5 flex flex-wrap items-center justify-center gap-3">
-      <button
-        class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
-        onclick={onSample}
-      >
+      <Button variant="secondary" onclick={onSample}>
         <Sparkles size={16} class="text-accent" /> {t('home.trySample')}
-      </button>
-      <button
-        class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
-        onclick={() => combineInput?.click()}
-        data-testid="combine-files-button"
-      >
+      </Button>
+      <Button variant="secondary" onclick={() => combineInput?.click()} data-testid="combine-files-button">
         <FileSpreadsheet size={16} class="text-accent" /> {t('home.combineFiles')}
-      </button>
+      </Button>
       <input
         bind:this={combineInput}
         type="file"
@@ -126,13 +125,9 @@
         onchange={pickCombine}
         data-testid="combine-input"
       />
-      <button
-        class="inline-flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2"
-        onclick={onApiSource}
-        data-testid="home-api-source"
-      >
+      <Button variant="secondary" onclick={onApiSource} data-testid="home-api-source">
         <Link2 size={16} class="text-accent" /> {t('api.title')}
-      </button>
+      </Button>
       <span class="inline-flex items-center gap-1.5 text-sm text-muted">
         <ShieldCheck size={16} class="text-success" /> {t('home.privacy')}
       </span>
@@ -146,7 +141,7 @@
       { icon: Wand2, title: t('home.step2Title'), text: t('home.step2Text') },
       { icon: FileDown, title: t('home.step3Title'), text: t('home.step3Text') },
     ] as step}
-      <div class="rounded-xl border border-line bg-surface p-5 shadow-pop">
+      <div class="rounded-panel border border-line bg-surface p-5">
         <step.icon size={22} class="text-accent" strokeWidth={1.7} />
         <h3 class="mt-3 text-sm font-semibold text-fg">{step.title}</h3>
         <p class="mt-1 text-sm leading-relaxed text-muted">{step.text}</p>
@@ -158,7 +153,7 @@
   {#if recents.length > 0}
     <section class="mt-10">
       <h2 class="text-sm font-semibold tracking-wide text-fg uppercase">{t('home.recent')}</h2>
-      <div class="mt-3 overflow-hidden rounded-xl border border-line bg-surface shadow-pop">
+      <div class="mt-3 overflow-hidden rounded-panel border border-line bg-surface">
         {#each recents as r (r.id)}
           <div class="group flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-surface2">
             <button class="flex min-w-0 flex-1 items-center gap-3 text-left" onclick={() => onOpenRecent(r.id)}>
@@ -173,7 +168,7 @@
             <FolderOpen size={16} class="text-faint opacity-0 transition-opacity group-hover:opacity-100" />
             <ArrowRight size={16} class="text-faint" />
             <button
-              class="rounded-md p-1.5 text-faint hover:bg-dangersoft hover:text-danger"
+              class="rounded-control p-1.5 text-faint hover:bg-dangersoft hover:text-danger"
               onclick={() => onDeleteRecent(r.id)}
               aria-label={t('home.removeAria', { name: r.name })}
               title={t('home.removeRecent')}

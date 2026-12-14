@@ -1,6 +1,8 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
-  import { Plus, Trash2, X } from 'lucide-svelte';
+  import { untrack } from 'svelte';
+  import { Plus, Trash2 } from 'lucide-svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
   import {
     AGGREGATE_FNS,
     groupAggregate,
@@ -40,13 +42,7 @@
   let { dataset, onClose, onApplyNewSheet, onApplyReplace }: Props = $props();
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
-  // Focus management (Fase 7): focus into the dialog on open, restore on close.
-  let panelEl = <HTMLDivElement | null>(null);
-  onMount(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    panelEl?.focus({ preventScroll: true });
-    return () => prev?.focus?.({ preventScroll: true });
-  });
+  // Focus management: ModalShell (trap + restore, paneelfocus zoals voorheen).
 
   const labelOf = (id: string) => dataset.columns.find((c) => c.id === id)?.label ?? id;
   const firstNumericCol =
@@ -152,30 +148,8 @@
   }
 </script>
 
-<div
-  class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-  role="presentation"
-  onclick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-  onkeydown={(e) => e.key === 'Escape' && onClose()}
-  data-testid="grp-dialog"
->
-  <div
-    bind:this={panelEl}
-    tabindex="-1"
-    class="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in outline-none"
-    role="dialog"
-    aria-modal="true"
-    aria-label={t('grp.title')}
-  >
-    <div class="flex items-center justify-between px-5 pt-4 pb-1">
-      <h2 class="text-base font-semibold text-fg">{t('grp.title')}</h2>
-      <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onClose} aria-label={t('common.close')}>
-        <X size={17} />
-      </button>
-    </div>
-    <p class="px-5 text-sm leading-relaxed text-muted">{t('grp.intro')}</p>
-
-    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3">
+<ModalShell open={true} title={t('grp.title')} {onClose} size="lg" initialFocus="panel" testId="grp-dialog">
+  <p class="text-sm leading-relaxed text-muted">{t('grp.intro')}</p>
       <fieldset>
         <legend class="text-sm font-medium text-fg">{t('grp.groupBy')}</legend>
         <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1.5">
@@ -196,14 +170,14 @@
       <div class="mt-4 flex flex-wrap items-end gap-x-6 gap-y-3">
         <label class="inline-flex items-center gap-1.5 text-sm text-fg">
           {t('grp.emptyKeys')}:
-          <select bind:value={emptyKey} class="rounded-lg border border-line bg-surface px-2 py-1 text-sm" data-testid="grp-empty-key">
+          <select bind:value={emptyKey} class="rounded-control border border-line bg-surface px-2 py-1 text-sm" data-testid="grp-empty-key">
             <option value="group">{t('grp.emptyGroup')}</option>
             <option value="exclude">{t('grp.emptyExclude')}</option>
           </select>
         </label>
         <label class="inline-flex items-center gap-1.5 text-sm text-fg">
           {t('grp.sort')}:
-          <select bind:value={sortMode} class="rounded-lg border border-line bg-surface px-2 py-1 text-sm" data-testid="grp-sort-mode">
+          <select bind:value={sortMode} class="rounded-control border border-line bg-surface px-2 py-1 text-sm" data-testid="grp-sort-mode">
             <option value="none">{t('grp.sortNone')}</option>
             <option value="keyAsc">{t('grp.sortKeyAsc')}</option>
             <option value="keyDesc">{t('grp.sortKeyDesc')}</option>
@@ -214,7 +188,7 @@
         {#if sortMode === 'valueAsc' || sortMode === 'valueDesc'}
           <label class="inline-flex items-center gap-1.5 text-sm text-fg">
             {t('grp.sortAggregate')}:
-            <select bind:value={sortAggIndex} class="rounded-lg border border-line bg-surface px-2 py-1 text-sm" data-testid="grp-sort-aggregate">
+            <select bind:value={sortAggIndex} class="rounded-control border border-line bg-surface px-2 py-1 text-sm" data-testid="grp-sort-aggregate">
               {#each specs as spec, i (spec.uid)}
                 <option value={i}>{spec.label || t(FN_KEYS[spec.fn])}</option>
               {/each}
@@ -230,7 +204,7 @@
             <select
               value={spec.fn}
               onchange={(e) => setSpecFn(spec, (e.currentTarget as HTMLSelectElement).value as AggregateFn)}
-              class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
+              class="rounded-control border border-line bg-surface px-2 py-1.5 text-sm"
               data-testid="grp-spec-fn-{spec.uid}"
             >
               {#each AGGREGATE_FNS as fn (fn)}
@@ -241,7 +215,7 @@
               <select
                 value={spec.columnId}
                 onchange={(e) => setSpecColumn(spec, (e.currentTarget as HTMLSelectElement).value)}
-                class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
+                class="rounded-control border border-line bg-surface px-2 py-1.5 text-sm"
                 data-testid="grp-spec-col-{spec.uid}"
                 aria-label={t('grp.column')}
               >
@@ -253,13 +227,13 @@
             <input
               value={spec.label}
               oninput={(e) => setSpecLabel(spec, (e.currentTarget as HTMLInputElement).value)}
-              class="min-w-36 flex-1 rounded-lg border border-line bg-surface px-2 py-1.5 text-sm"
+              class="min-w-36 flex-1 rounded-control border border-line bg-surface px-2 py-1.5 text-sm"
               aria-label={t('grp.outputLabel')}
               data-testid="grp-spec-label-{spec.uid}"
             />
             <button
               type="button"
-              class="rounded-md border border-line p-1.5 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40"
+              class="rounded-control border border-line p-1.5 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40"
               disabled={specs.length === 1}
               onclick={() => { specs = specs.filter((s) => s.uid !== spec.uid); }}
               aria-label={t('grp.removeAggregate')}
@@ -272,14 +246,14 @@
       </div>
       <button
         type="button"
-        class="mt-2 inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2"
+        class="mt-2 inline-flex items-center gap-1 rounded-control border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2"
         onclick={() => { specs = [...specs, newSpec()]; }}
         data-testid="grp-add-spec"
       >
         <Plus size={14} /> {t('grp.addAggregate')}
       </button>
 
-      <div class="mt-4 rounded-lg bg-surface2 p-3" data-testid="grp-preview">
+      <div class="mt-4 rounded-control bg-surface2 p-3" data-testid="grp-preview">
         <div class="flex items-baseline justify-between gap-2">
           <h3 class="text-sm font-medium text-fg">{t('grp.preview')}</h3>
           {#if result}
@@ -331,7 +305,7 @@
       <div class="mt-4 grid gap-3 sm:grid-cols-2">
         <label class="block text-sm text-fg">
           <span class="font-medium">{t('grp.outputName')}</span>
-          <input bind:value={outputName} placeholder={t('grp.outputNamePh')} class="mt-1 w-full rounded-lg border border-line bg-surface px-2 py-1.5 text-sm" data-testid="grp-output-name" />
+          <input bind:value={outputName} placeholder={t('grp.outputNamePh')} class="mt-1 w-full rounded-control border border-line bg-surface px-2 py-1.5 text-sm" data-testid="grp-output-name" />
         </label>
         <div>
           <label class="inline-flex items-center gap-1.5 text-sm text-fg">
@@ -343,27 +317,15 @@
           {/if}
         </div>
       </div>
-    </div>
-
-    <div class="flex justify-end gap-2 px-5 py-4">
-      <button
-        class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2"
-        onclick={onClose}
-        data-testid="grp-cancel"
-      >
-        {t('common.cancel')}
-      </button>
-      <button
-        class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        disabled={!canApply}
-        onclick={apply}
-        data-testid="grp-apply"
-      >
-        {t('grp.apply')}
-      </button>
-    </div>
-  </div>
-</div>
+  {#snippet footer()}
+    <Button variant="secondary" onclick={onClose} data-testid="grp-cancel">
+      {t('common.cancel')}
+    </Button>
+    <Button variant="primary" disabled={!canApply} onclick={apply} data-testid="grp-apply">
+      {t('grp.apply')}
+    </Button>
+  {/snippet}
+</ModalShell>
 
 {#if showPreview && result}
   <PreviewDialog

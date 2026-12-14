@@ -1,6 +1,10 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
+  import { onDestroy } from 'svelte';
   import { t } from '../lib/i18n.svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
+  import TextInput from './ui/TextInput.svelte';
+  import Field from './ui/Field.svelte';
   import type { ApiConnection } from '../lib/api/connections.js';
   import type { ApiRecipeSecrets } from '../lib/api/recipe-fetch.js';
 
@@ -11,10 +15,7 @@
   }
   let { connection, onSubmit, onCancel }: Props = $props();
 
-  let headingEl = $state<HTMLHeadingElement | null>(null);
-  $effect(() => {
-    void tick().then(() => headingEl?.focus());
-  });
+  // Focus/trap/ESC: ModalShell (Fase 3); eerste secret-veld krijgt focus.
 
   // Session-only secret fields (ADR-0004): cleared on submit/cancel/unmount.
   let token = $state('');
@@ -47,59 +48,35 @@
     onSubmit(secrets);
   }
 
-  function handleKeydown(e: KeyboardEvent): void {
-    if (e.key === 'Escape') onCancel();
-  }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<ModalShell open={true} title={t('api.secretPromptTitle')} onClose={onCancel} size="sm" testId="api-secret-prompt">
+  <p class="font-mono text-xs text-faint">{connection.method} {connection.url}</p>
 
-<div class="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4" role="presentation">
-  <div
-    class="animate-pop-in w-full max-w-md rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5"
-    role="dialog"
-    aria-modal="true"
-    aria-labelledby="api-secret-prompt-title"
-    data-testid="api-secret-prompt"
-  >
-    <h2 id="api-secret-prompt-title" bind:this={headingEl} tabindex="-1" class="text-lg font-bold text-fg outline-none">
-      {t('api.secretPromptTitle')}
-    </h2>
-    <p class="mt-1 font-mono text-xs text-faint">{connection.method} {connection.url}</p>
+  {#if connection.auth.kind === 'bearer'}
+    <Field label={t('api.tokenLabel')} forId="secret-token" class="mt-4">
+      <TextInput id="secret-token" type="password" autocomplete="off" bind:value={token} data-testid="secret-token" />
+    </Field>
+  {:else if connection.auth.kind === 'api-key'}
+    <Field label={t('api.apiKeyValueLabel')} forId="secret-apikey" class="mt-4">
+      <TextInput id="secret-apikey" type="password" autocomplete="off" bind:value={apiKeyValue} data-testid="secret-apikey" />
+    </Field>
+  {:else if connection.auth.kind === 'basic'}
+    <p class="mt-4 text-sm text-muted">{connection.auth.username}</p>
+    <Field label={t('api.passwordLabel')} forId="secret-password" class="mt-2">
+      <TextInput id="secret-password" type="password" autocomplete="current-password" bind:value={basicPass} data-testid="secret-password" />
+    </Field>
+  {/if}
+  {#each secretHeaders as h (h.name)}
+    <Field label={h.name} forId={`secret-header-${h.name}`} class="mt-3">
+      <TextInput id={`secret-header-${h.name}`} type="password" autocomplete="off" bind:value={headerSecretValues[h.name]} data-testid={`secret-header-${h.name}`} />
+    </Field>
+  {/each}
 
-    {#if connection.auth.kind === 'bearer'}
-      <label class="mt-4 block">
-        <span class="mb-1 block text-sm font-medium text-fg">{t('api.tokenLabel')}</span>
-        <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={token} data-testid="secret-token" />
-      </label>
-    {:else if connection.auth.kind === 'api-key'}
-      <label class="mt-4 block">
-        <span class="mb-1 block text-sm font-medium text-fg">{t('api.apiKeyValueLabel')}</span>
-        <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={apiKeyValue} data-testid="secret-apikey" />
-      </label>
-    {:else if connection.auth.kind === 'basic'}
-      <p class="mt-4 text-sm text-muted">{connection.auth.username}</p>
-      <label class="mt-2 block">
-        <span class="mb-1 block text-sm font-medium text-fg">{t('api.passwordLabel')}</span>
-        <input type="password" autocomplete="current-password" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={basicPass} data-testid="secret-password" />
-      </label>
-    {/if}
-    {#each secretHeaders as h (h.name)}
-      <label class="mt-3 block">
-        <span class="mb-1 block text-sm font-medium text-fg">{h.name}</span>
-        <input type="password" autocomplete="off" class="w-full rounded-lg border border-line bg-bg px-3 py-2 text-sm text-fg" bind:value={headerSecretValues[h.name]} data-testid={`secret-header-${h.name}`} />
-      </label>
-    {/each}
+  <p class="mt-3 text-sm text-muted" role="status">{t('api.authMemoryNote')}</p>
 
-    <p class="mt-3 text-sm text-muted" role="status">{t('api.authMemoryNote')}</p>
-
-    <div class="mt-5 flex justify-end gap-2">
-      <button type="button" class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg shadow-pop hover:bg-surface2" onclick={onCancel}>
-        {t('api.back')}
-      </button>
-      <button type="button" class="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-accentfg shadow-pop" onclick={submit} data-testid="secret-submit">
-        {t('api.fetchButton')}
-      </button>
-    </div>
-  </div>
-</div>
+  {#snippet footer()}
+    <Button variant="secondary" onclick={onCancel}>{t('api.back')}</Button>
+    <Button variant="primary" onclick={submit} data-testid="secret-submit">{t('api.fetchButton')}</Button>
+  {/snippet}
+</ModalShell>

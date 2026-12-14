@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { AlertTriangle, Loader2, X } from 'lucide-svelte';
+  import { AlertTriangle, Loader2 } from 'lucide-svelte';
+  import ModalShell from './ui/ModalShell.svelte';
+  import Button from './ui/Button.svelte';
   import { formatCount } from '../lib/format';
   import { getLocaleTag, t } from '../lib/i18n.svelte';
   import type { PreviewModel } from '../lib/preview';
+  import Badge from './ui/Badge.svelte';
 
   interface Props {
     /** Presentation-only model from buildPreviewModel; this dialog never mutates data. */
@@ -18,14 +20,7 @@
 
   const fc = (n: number) => formatCount(n, getLocaleTag());
 
-  // Focus management (Fase 7): move focus into the dialog on open and
-  // restore it to the previously focused element on close.
-  let panelEl = $state<HTMLDivElement | null>(null);
-  onMount(() => {
-    const prev = document.activeElement as HTMLElement | null;
-    panelEl?.focus({ preventScroll: true });
-    return () => prev?.focus?.({ preventScroll: true });
-  });
+  // Focus management: ModalShell (paneelfocus + restore zoals voorheen; Fase 3).
   const hasError = $derived(model?.warnings.some((w) => w.level === 'error') ?? false);
   const canApply = $derived(!loading && model !== null && !hasError);
   const summaryParts = $derived.by(() => {
@@ -43,29 +38,15 @@
   });
 </script>
 
-<div
-  class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-  role="presentation"
-  onclick={(e) => { if (e.target === e.currentTarget) onCancel(); }}
-  onkeydown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onCancel(); } }}
-  data-testid="preview-dialog"
+<ModalShell
+  open={true}
+  title={model?.title ?? t('preview.loading')}
+  onClose={onCancel}
+  size="lg"
+  initialFocus="panel"
+  stopEscape
+  testId="preview-dialog"
 >
-  <div
-    bind:this={panelEl}
-    tabindex="-1"
-    class="flex max-h-[92vh] w-full max-w-3xl flex-col rounded-xl border border-line bg-surface shadow-card animate-pop-in outline-none"
-    role="dialog"
-    aria-modal="true"
-    aria-label={model?.title ?? t('preview.before')}
-  >
-    <div class="flex items-center justify-between px-5 pt-4 pb-1">
-      <h2 class="text-base font-semibold text-fg">{model?.title ?? t('preview.loading')}</h2>
-      <button class="rounded-md p-1 text-muted hover:bg-surface2 hover:text-fg" onclick={onCancel} aria-label={t('common.close')}>
-        <X size={17} />
-      </button>
-    </div>
-
-    <div class="min-h-0 flex-1 overflow-y-auto px-5 py-3">
       {#if loading}
         <p class="flex items-center gap-2 py-8 text-sm text-muted" data-testid="preview-loading">
           <Loader2 size={16} class="animate-spin" /> {t('preview.loading')}
@@ -91,13 +72,13 @@
         {#if model.addedColumns.length > 0 || model.removedColumns.length > 0 || model.changedColumns.length > 0}
           <div class="mt-2 flex flex-wrap gap-1.5" data-testid="preview-column-changes">
             {#each model.addedColumns as label (label)}
-              <span class="rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success">+ {t('preview.addedColumn')}: {label}</span>
+              <Badge tone="success">+ {t('preview.addedColumn')}: {label}</Badge>
             {/each}
             {#each model.removedColumns as label (label)}
-              <span class="rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger">− {t('preview.removedColumn')}: {label}</span>
+              <Badge tone="danger">− {t('preview.removedColumn')}: {label}</Badge>
             {/each}
             {#each model.changedColumns as label (label)}
-              <span class="rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning">~ {t('preview.changedColumn')}: {label}</span>
+              <Badge tone="warning">~ {t('preview.changedColumn')}: {label}</Badge>
             {/each}
           </div>
         {/if}
@@ -117,7 +98,7 @@
         {/if}
 
         {#if model.sample.length > 0}
-          <div class="mt-3 overflow-x-auto rounded-lg border border-line" data-testid="preview-table">
+          <div class="mt-3 overflow-x-auto rounded-control border border-line" data-testid="preview-table">
             <table class="min-w-full border-collapse text-sm">
               <thead>
                 <tr class="bg-surface2">
@@ -152,24 +133,12 @@
           <p class="mt-2 text-xs text-faint" data-testid="preview-sample-note">{t('preview.sampleNote')}</p>
         {/if}
       {/if}
-    </div>
-
-    <div class="flex justify-end gap-2 px-5 py-4">
-      <button
-        class="rounded-lg border border-line bg-surface px-4 py-2 text-sm font-medium text-fg hover:bg-surface2"
-        onclick={onCancel}
-        data-testid="preview-cancel"
-      >
-        {t('common.cancel')}
-      </button>
-      <button
-        class="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-        disabled={!canApply}
-        onclick={onApply}
-        data-testid="preview-apply"
-      >
-        {applyLabel ?? t('preview.applyDefault')}
-      </button>
-    </div>
-  </div>
-</div>
+  {#snippet footer()}
+    <Button variant="secondary" onclick={onCancel} data-testid="preview-cancel">
+      {t('common.cancel')}
+    </Button>
+    <Button variant="primary" disabled={!canApply} onclick={onApply} data-testid="preview-apply">
+      {applyLabel ?? t('preview.applyDefault')}
+    </Button>
+  {/snippet}
+</ModalShell>

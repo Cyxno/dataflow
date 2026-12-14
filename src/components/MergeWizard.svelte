@@ -1,4 +1,5 @@
 <script lang="ts">
+    import Button from './ui/Button.svelte';
   import {
     AlertTriangle,
     ArrowLeft,
@@ -267,7 +268,7 @@
     <h1 class="mt-3 text-2xl font-bold tracking-tight text-fg">{t('home.combineFiles')}</h1>
     <div class="mt-3 flex flex-wrap gap-2" role="radiogroup" aria-label={t('merge.modeLabel')}>
       <button
-        class="rounded-lg border px-4 py-2 text-sm font-medium {wizardMode === 'append' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}"
+        class="rounded-control border px-4 py-2 text-sm font-medium {wizardMode === 'append' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}"
         onclick={() => (wizardMode = 'append')}
         role="radio"
         aria-checked={wizardMode === 'append'}
@@ -276,7 +277,7 @@
         {t('merge.modeAppend')}
       </button>
       <button
-        class="rounded-lg border px-4 py-2 text-sm font-medium {wizardMode === 'join' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}"
+        class="rounded-control border px-4 py-2 text-sm font-medium {wizardMode === 'join' ? 'border-accent bg-accentsoft text-fg' : 'border-line bg-surface text-muted hover:text-fg'}"
         onclick={() => (wizardMode = 'join')}
         role="radio"
         aria-checked={wizardMode === 'join'}
@@ -317,7 +318,7 @@
   {/if}
 
   {#if step === 1}
-    <div class="mt-6 rounded-xl border border-line bg-surface shadow-pop">
+    <div class="mt-6 rounded-panel border border-line bg-surface">
       <div class="divide-y divide-line">
         {#each sources as s (s.id)}
           <div class="flex flex-wrap items-center gap-3 px-4 py-3 {s.included ? '' : 'opacity-55'}">
@@ -339,7 +340,7 @@
               <select
                 value={s.delimiter}
                 onchange={(e) => onReparse(s.id, { delimiter: (e.currentTarget as HTMLSelectElement).value, hasHeader: s.hasHeader })}
-                class="ml-1 rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg"
+                class="ml-1 rounded-control border border-line bg-surface px-1.5 py-1 text-xs text-fg"
                 aria-label={t('merge.separatorAria', { name: s.name })}
               >
                 <option value=",">{t('delim.comma')}</option>
@@ -357,7 +358,7 @@
               />
               {t('merge.headerRow')}
             </label>
-            <button class="rounded-md p-1.5 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => onRemove(s.id)} aria-label={t('merge.removeAria', { name: s.name })}>
+            <button class="rounded-control p-1.5 text-faint hover:bg-dangersoft hover:text-danger" onclick={() => onRemove(s.id)} aria-label={t('merge.removeAria', { name: s.name })}>
               <Trash2 size={15} />
             </button>
           </div>
@@ -368,7 +369,7 @@
       </div>
       <div class="border-t border-line px-4 py-3">
         <button
-          class="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
+          class="inline-flex items-center gap-1.5 rounded-control border border-line bg-surface px-3 py-2 text-sm font-medium text-fg hover:bg-surface2"
           onclick={() => moreInput?.click()}
         >
           <Plus size={15} /> {t('merge.addFiles')}
@@ -389,14 +390,9 @@
     </div>
     <div class="mt-6 flex items-center justify-between">
       <span class="text-sm text-muted">{t('merge.selectedCount', { count: included.length })}</span>
-      <button
-        class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:opacity-40"
-        disabled={included.length < 2}
-        onclick={() => (step = 2)}
-        data-testid="merge-to-mapping"
-      >
+      <Button variant="primary" disabled={included.length < 2} onclick={() => (step = 2)} data-testid="merge-to-mapping">
         {t('merge.stepMapping')} <ArrowRight size={16} />
-      </button>
+      </Button>
     </div>
     {#if included.length < 2}
       <p class="mt-2 text-right text-xs text-faint">{t('merge.needTwo')}</p>
@@ -405,7 +401,7 @@
 
   {#if step === 2}
     {#if wizardMode === 'join'}
-      <div class="mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop">
+      <div class="mt-6 rounded-panel border border-line bg-surface p-4">
         <h3 class="text-sm font-semibold text-fg">{t('merge.joinTitle')}</h3>
         <p class="mt-1 text-xs text-muted">
           {t('merge.joinIntro')}
@@ -416,7 +412,7 @@
             <select
               value={joinLeft?.id ?? ''}
               onchange={(e) => (joinLeftId = (e.currentTarget as HTMLSelectElement).value)}
-              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+              class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
               aria-label={t('merge.joinLeftAria')}
               data-testid="join-left-file"
             >
@@ -430,7 +426,7 @@
             <select
               value={joinRight?.id ?? ''}
               onchange={(e) => (joinRightId = (e.currentTarget as HTMLSelectElement).value)}
-              class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+              class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
               aria-label={t('merge.joinRightAria')}
               data-testid="join-right-file"
             >
@@ -448,7 +444,7 @@
                 <select
                   value={String(pair.left)}
                   onchange={(e) => { const v = Number((e.currentTarget as HTMLSelectElement).value); joinPairs = joinPairs.map((p) => (p.uid === pair.uid ? { ...p, left: v } : p)); }}
-                  class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                  class="min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                   aria-label={t('merge.joinLeftKeyAria')}
                   data-testid={pair.uid === joinPairs[0]?.uid ? 'join-left-key' : `join-left-key-${pair.uid}`}
                 >
@@ -460,7 +456,7 @@
                 <select
                   value={String(pair.right)}
                   onchange={(e) => { const v = Number((e.currentTarget as HTMLSelectElement).value); joinPairs = joinPairs.map((p) => (p.uid === pair.uid ? { ...p, right: v } : p)); }}
-                  class="min-w-0 flex-1 rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg"
+                  class="min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg"
                   aria-label={t('merge.joinRightKeyAria')}
                   data-testid={pair.uid === joinPairs[0]?.uid ? 'join-right-key' : `join-right-key-${pair.uid}`}
                 >
@@ -470,7 +466,7 @@
                 </select>
                 <button
                   type="button"
-                  class="rounded-md border border-line p-1.5 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40"
+                  class="rounded-control border border-line p-1.5 text-muted hover:bg-surface2 hover:text-danger disabled:opacity-40"
                   disabled={joinPairs.length === 1}
                   onclick={() => { joinPairs = joinPairs.filter((p) => p.uid !== pair.uid); }}
                   aria-label={t('merge.joinRemovePair')}
@@ -483,7 +479,7 @@
           </div>
           <button
             type="button"
-            class="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2 disabled:opacity-40"
+            class="mt-1.5 inline-flex items-center gap-1 rounded-control border border-line bg-surface px-3 py-1.5 text-sm font-medium text-fg hover:bg-surface2 disabled:opacity-40"
             disabled={joinPairs.length >= Math.min(joinLeft?.labels.length ?? 0, joinRight?.labels.length ?? 0)}
             onclick={() => addJoinPair(joinLeft?.labels.length ?? 0, joinRight?.labels.length ?? 0)}
             data-testid="join-add-pair"
@@ -552,11 +548,11 @@
           </div>
           <label class="mt-2 block max-w-xs text-sm">
             <span class="mb-1 block font-medium text-fg">{t('merge.joinRightPrefix')}</span>
-            <input bind:value={joinRightPrefix} class="w-full rounded-lg border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="join-right-prefix" />
+            <input bind:value={joinRightPrefix} class="w-full rounded-control border border-line bg-surface px-2.5 py-2 text-sm text-fg" data-testid="join-right-prefix" />
           </label>
         </div>
         {#if joinPreCount}
-          <div class="mt-3 rounded-lg bg-surface2 p-3 text-xs" data-testid="join-stats">
+          <div class="mt-3 rounded-control bg-surface2 p-3 text-xs" data-testid="join-stats">
             {#if joinResult && (joinMode === 'inner' || joinMode === 'left')}
               <p class="font-medium text-fg">
                 {t(joinMode === 'inner' ? 'merge.joinStatsInner' : 'merge.joinStatsLeft', {
@@ -616,13 +612,13 @@
         {/if}
       </div>
     {:else if base}
-      <div class="mt-6 rounded-xl border border-line bg-surface p-4 shadow-pop">
+      <div class="mt-6 rounded-panel border border-line bg-surface p-4">
       <label class="text-sm">
         <span class="mb-1 block font-medium text-fg">{t('merge.columnsFrom')}</span>
         <select
           value={base.id}
           onchange={(e) => setBase((e.currentTarget as HTMLSelectElement).value)}
-          class="rounded-lg border border-line bg-surface px-3 py-2 text-sm text-fg"
+          class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
           aria-label={t('merge.baseAria')}
         >
           {#each included as s (s.id)}
@@ -637,7 +633,7 @@
 
     {#each included.filter((s) => s.id !== base.id) as s (s.id)}
       {@const suggestions = suggestMapping(s.labels, outputColumns)}
-      <div class="mt-4 rounded-xl border border-line bg-surface shadow-pop">
+      <div class="mt-4 rounded-panel border border-line bg-surface">
         <h3 class="border-b border-line px-4 py-2.5 text-sm font-semibold text-fg">
           {s.name}.csv <span class="font-normal text-muted">{t('merge.matchedTo', { name: base.name })}</span>
         </h3>
@@ -654,7 +650,7 @@
               <select
                 value={String(mappings[s.id]?.[ci] ?? -1)}
                 onchange={(e) => setMapping(s.id, ci, (e.currentTarget as HTMLSelectElement).value)}
-                class="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm text-fg"
+                class="rounded-control border border-line bg-surface px-2 py-1.5 text-sm text-fg"
                 aria-label={t('merge.mapAria', { label, name: s.name })}
                 data-testid="merge-mapping"
               >
@@ -670,11 +666,11 @@
       </div>
     {/each}
 
-    <div class="mt-4 rounded-xl border border-line bg-surface2 p-4">
+    <div class="mt-4 rounded-panel border border-line bg-surface2 p-4">
       <h3 class="text-sm font-semibold text-fg">{t('merge.resultingColumns')}</h3>
       <div class="mt-2 flex flex-wrap gap-1.5">
         {#each outputColumns as label, i (i)}
-          <span class="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-fg shadow-pop">{i + 1}. {label}</span>
+          <span class="rounded-full bg-surface px-2.5 py-1 text-xs font-medium text-fg">{i + 1}. {label}</span>
         {/each}
       </div>
       <p class="mt-2 text-xs text-muted">{t('merge.missingEmpty')}</p>
@@ -683,10 +679,10 @@
     {/if}
 
     <div class="mt-6 flex items-center justify-between">
-      <button class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => (step = 1)}>{t('common.back')}</button>
-      <button class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90" onclick={() => (step = 3)} data-testid="merge-to-options">
+      <Button variant="secondary" onclick={() => (step = 1)}>{t('common.back')}</Button>
+      <Button variant="primary" onclick={() => (step = 3)} data-testid="merge-to-options">
         {t('merge.stepOptions')} <ArrowRight size={16} />
-      </button>
+      </Button>
     </div>
   {/if}
 
@@ -694,7 +690,7 @@
     <div class="mt-6 grid gap-4 lg:grid-cols-2">
       <div class="space-y-4">
         {#if wizardMode === 'append' && plan}
-        <div class="rounded-xl border border-line bg-surface p-4 shadow-pop">
+        <div class="rounded-panel border border-line bg-surface p-4">
           <h3 class="text-sm font-semibold text-fg">{t('merge.dupTitle')}</h3>
           <div class="mt-2 space-y-1.5 text-sm">
             <label class="flex cursor-pointer items-center gap-2 text-fg">
@@ -736,7 +732,7 @@
           </p>
         </div>
 
-        <div class="rounded-xl border border-line bg-surface p-4 shadow-pop">
+        <div class="rounded-panel border border-line bg-surface p-4">
           <label class="flex cursor-pointer items-center gap-2 text-sm text-fg">
             <input type="checkbox" bind:checked={includeSource} class="h-4 w-4 accent-accent" />
             {t('merge.sourceColumn')}
@@ -744,7 +740,7 @@
         </div>
 
         {#if plan && plan.typeWarnings.length > 0}
-          <div class="rounded-xl border border-warning/40 bg-warningsoft p-4 text-sm text-warning" data-testid="merge-type-warnings">
+          <div class="rounded-panel border border-warning/40 bg-warningsoft p-4 text-sm text-warning" data-testid="merge-type-warnings">
             <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={15} /> {t('merge.typeWarningsTitle')}</p>
             <ul class="mt-1.5 list-inside list-disc space-y-0.5 text-xs">
               {#each plan.typeWarnings as w (w.outputIndex)}
@@ -754,7 +750,7 @@
           </div>
         {/if}
         {:else if joinResult && joinLeft && joinRight}
-        <div class="rounded-xl border border-line bg-surface p-4 shadow-pop" data-testid="join-summary">
+        <div class="rounded-panel border border-line bg-surface p-4" data-testid="join-summary">
           <h3 class="text-sm font-semibold text-fg">{t('merge.joinSummaryTitle')}</h3>
           <p class="mt-1.5 text-sm text-muted">
             {#if joinMode === 'inner'}
@@ -803,11 +799,11 @@
         </div>
         {/if}
 
-        <div class="rounded-xl border border-line bg-surface p-4 shadow-pop">
+        <div class="rounded-panel border border-line bg-surface p-4">
           <h3 class="text-sm font-semibold text-fg">{t('merge.resultTitle')}</h3>
           <label class="mt-2 block text-sm">
             <span class="mb-1 block text-xs font-medium text-muted">{t('merge.worksheetName')}</span>
-            <input bind:value={resultName} class="w-full rounded-lg border border-line bg-surface px-3 py-2 text-fg" data-testid="merge-result-name" />
+            <input bind:value={resultName} class="w-full rounded-control border border-line bg-surface px-3 py-2 text-fg" data-testid="merge-result-name" />
           </label>
           {#if canAppendToWorkbook}
             <div class="mt-3 space-y-1.5 text-sm">
@@ -837,7 +833,7 @@
         </div>
       </div>
 
-      <div class="overflow-auto rounded-xl border border-line bg-surface shadow-pop">
+      <div class="overflow-auto rounded-panel border border-line bg-surface">
         <table class="min-w-full border-collapse text-sm">
           <thead>
             <tr class="bg-surface2">
@@ -867,15 +863,15 @@
     </div>
 
     <div class="mt-6 flex items-center justify-between">
-      <button class="rounded-lg border border-line bg-surface px-4 py-2.5 text-sm font-medium text-fg hover:bg-surface2" onclick={() => (step = 2)}>{t('common.back')}</button>
-      <button
-        class="inline-flex items-center gap-2 rounded-lg bg-accent px-5 py-2.5 text-sm font-semibold text-accentfg shadow-pop hover:opacity-90 disabled:opacity-40"
+      <Button variant="secondary" onclick={() => (step = 2)}>{t('common.back')}</Button>
+      <Button
+        variant="primary"
         disabled={previewRows.length === 0 || (wizardMode === 'join' && !joinResult) || (wizardMode === 'append' && plan !== null && (plan.outputRows === 0 || (duplicateMode === 'keys' && keyIndexes.size === 0)))}
         onclick={commit}
         data-testid="merge-commit"
       >
         <Check size={16} /> {t('merge.createSheet')}
-      </button>
+      </Button>
     </div>
   {/if}
 

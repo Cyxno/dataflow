@@ -807,6 +807,7 @@ export const en = {
   'shortcuts.undo': 'Undo',
   'shortcuts.redo': 'Redo',
   'shortcuts.find': 'Search data',
+  'shortcuts.palette': 'Command palette',
   'shortcuts.export': 'Open export dialog',
   'shortcuts.close': 'Close dialog or panel',
   'shortcuts.help': 'This overview',
