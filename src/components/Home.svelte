@@ -87,7 +87,12 @@
         ? 'border-accent bg-accentsoft'
         : 'border-line-strong bg-surface hover:border-accent hover:bg-surface2'}"
       onclick={() => fileInput?.click()}
-      onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && fileInput?.click()}
+      onkeydown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          fileInput?.click();
+        }
+      }}
       ondragover={(e) => { e.preventDefault(); dragging = true; }}
       ondragleave={() => (dragging = false)}
       ondrop={drop}

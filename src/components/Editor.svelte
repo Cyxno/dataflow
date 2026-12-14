@@ -1,6 +1,6 @@
 <script lang="ts">
   import { get } from 'svelte/store';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { createVirtualizer } from '@tanstack/svelte-virtual';
   import {
     ArrowDown,
@@ -240,16 +240,32 @@
   /* Fase 2: één tabbed inspector i.p.v. vier stapelbare asides (Quality/Columns/Transform/Recipes). */
   type InspectorTab = 'quality' | 'columns' | 'transform' | 'recipes';
   let inspectorTab = $state<InspectorTab | null>(null);
+  let inspectorReturnFocus: HTMLElement | null = null;
   function openInspector(tab: InspectorTab) {
+    if (inspectorTab === null) {
+      inspectorReturnFocus = document.activeElement as HTMLElement | null;
+    }
     inspectorTab = tab;
   }
   function toggleInspector(tab: InspectorTab) {
-    inspectorTab = inspectorTab === tab ? null : tab;
+    if (inspectorTab === tab) closeInspector();
+    else openInspector(tab);
   }
   function closeInspector() {
     inspectorTab = null;
     transformPreset = null;
+    const back = inspectorReturnFocus;
+    inspectorReturnFocus = null;
+    if (back?.isConnected) back.focus();
   }
+  // Bij openen: focus naar de sluitknop van de inspector (Fase 4); sluiten herstelt
+  // via closeInspector naar het element dat de inspector opende.
+  $effect(() => {
+    if (!inspectorTab) return;
+    void tick().then(() => {
+      if (inspectorTab) document.querySelector<HTMLElement>('[data-testid="inspector-close"]')?.focus();
+    });
+  });
   const inspectorTabs = $derived([
     { id: 'quality' as InspectorTab, label: t('quality.title') },
     { id: 'columns' as InspectorTab, label: t('editor.columns') },
@@ -1990,7 +2006,7 @@
                 </button>
               {/each}
             </div>
-            <IconButton label={inspectorTab === "transform" ? t("panel.closeAria") : t("common.close")} onclick={closeInspector}><X size={16} /></IconButton>
+            <IconButton label={inspectorTab === "transform" ? t("panel.closeAria") : t("common.close")} onclick={closeInspector} data-testid="inspector-close"><X size={16} /></IconButton>
           </div>
         {/snippet}
         {#if inspectorTab === "quality"}
