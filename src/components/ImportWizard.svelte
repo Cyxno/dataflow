@@ -12,7 +12,13 @@
     Trash2,
     X,
   } from 'lucide-svelte';
-  import { guessHasHeader, parseCsvText, splitHeader } from '../lib/csv';
+  import { parseCsvText } from '../lib/csv';
+  import {
+    analyzeGrid,
+    applySmartDetection,
+    summarizeDetection,
+    type SmartDetectionSummary,
+  } from '../lib/formats/smart-import';
   import { formatCount } from '../lib/format';
   import {
     detectFormat,
@@ -66,7 +72,9 @@
     delimiterChoice: string;
     customChar: string;
     initialDelimiter: string;
-    hasHeader: boolean;
+    /** 'auto' | 'none' | 1-based row number as string (Smart Import). */
+    headerChoice: string;
+    blockIndex: number;
     encoding: string;
     decimalSep: DecimalSeparator;
     thousandsSep: ThousandsSeparator;
@@ -81,7 +89,9 @@
     mode: 'all' | 'single';
     probeSheets: { name: string; target?: string }[];
     target: string;
-    hasHeader: boolean | null;
+    /** 'auto' | 'none' | 1-based row number as string (Smart Import). */
+    headerChoice: string;
+    blockIndex: number;
     probeDone: boolean;
     singleResult: ImportResult | null;
     singleError: string | null;
@@ -169,7 +179,8 @@
       delimiterChoice: format === 'tsv' ? '\t' : initial.delimiter,
       customChar: '',
       initialDelimiter: initial.delimiter,
-      hasHeader: guessHasHeader(initial.rows),
+      headerChoice: 'auto',
+      blockIndex: 0,
       encoding: 'utf-8',
       decimalSep: 'auto',
       thousandsSep: 'auto',
@@ -191,7 +202,8 @@
         mode: 'single',
         probeSheets: [],
         target: '',
-        hasHeader: null,
+        headerChoice: 'auto',
+        blockIndex: 0,
         probeDone: false,
         singleResult: null,
         singleError: null,
@@ -331,16 +343,29 @@
     return cfg.delimiterChoice;
   }
 
+  /** Smart Import choice → adapter-style selection (0-based header row). */
+  function headerChoiceSelection(choice: string): { headerRow?: number | null } {
+    if (choice === 'none') return { headerRow: null };
+    if (choice === 'auto') return {};
+    const n = Number(choice);
+    return Number.isFinite(n) && n >= 1 ? { headerRow: n - 1 } : {};
+  }
+
   function delimitedPreview(entry: FileEntry) {
     const cfg = entry.delimited!;
     const text = decodeCsvBytes(entry.bytes, cfg.encoding);
     const delim = effectiveDelimiter(cfg);
     const parsed = parseCsvText(text, { delimiter: delim, locale: getLocale() });
-    const split = splitHeader(parsed.rows, cfg.hasHeader);
+    const detection = analyzeGrid(parsed.rows);
+    const blockIndex = Math.min(cfg.blockIndex, Math.max(0, detection.blocks.length - 1));
+    const applied = applySmartDetection(parsed.rows, detection, {
+      ...headerChoiceSelection(cfg.headerChoice),
+      blockIndex,
+    });
     const settings: ImportProfileSettings = {
       format: entry.format === 'tsv' ? 'tsv' : 'csv',
       delimiter: delim,
-      hasHeader: cfg.hasHeader,
+      hasHeader: applied.usedHeaderRow !== null,
       encoding: cfg.encoding,
       decimalSeparator: cfg.decimalSep,
       thousandsSeparator: cfg.thousandsSep,
@@ -348,8 +373,11 @@
     };
     return {
       parsed,
-      labels: split.labels,
-      dataRows: applyImportProfileRows(split.dataRows, settings),
+      detection,
+      summary: summarizeDetection(detection, blockIndex, applied.usedHeaderRow),
+      usedHeaderRow: applied.usedHeaderRow,
+      labels: applied.labels,
+      dataRows: applyImportProfileRows(applied.dataRows, settings),
       settings,
     };
   }
@@ -371,7 +399,7 @@
     return (
       (p.format !== undefined && p.format !== entry.format) ||
       (p.delimiter !== 'auto' && p.delimiter !== effectiveDelimiter(cfg)) ||
-      (p.hasHeader !== null && p.hasHeader !== cfg.hasHeader) ||
+      (p.hasHeader !== null && p.hasHeader !== delimitedPreview(entry).settings.hasHeader) ||
       p.encoding !== cfg.encoding ||
       p.decimalSeparator !== cfg.decimalSep ||
       p.thousandsSeparator !== cfg.thousandsSep ||
@@ -386,8 +414,8 @@
     if (!id) {
       cfg.delimiterChoice = entry.format === 'tsv' ? '\t' : cfg.initialDelimiter;
       cfg.customChar = '';
-      const text = decodeCsvBytes(entry.bytes, 'utf-8');
-      cfg.hasHeader = guessHasHeader(parseCsvText(text, { locale: getLocale() }).rows);
+      cfg.headerChoice = 'auto';
+      cfg.blockIndex = 0;
       cfg.decimalSep = 'auto';
       cfg.thousandsSep = 'auto';
       cfg.dateFormat = '';
@@ -407,7 +435,10 @@
       cfg.delimiterChoice = '__custom__';
       cfg.customChar = p.delimiter;
     }
-    cfg.hasHeader = p.hasHeader ?? cfg.hasHeader;
+    // Legacy profiles store a boolean: false pins "no header", true
+    // defers to Smart Import Detection on this file ('auto').
+    if (p.hasHeader === false) cfg.headerChoice = 'none';
+    else if (p.hasHeader === true) cfg.headerChoice = 'auto';
     cfg.decimalSep = p.decimalSeparator;
     cfg.thousandsSep = p.thousandsSeparator;
     cfg.dateFormat = p.dateFormat;
@@ -426,7 +457,7 @@
     const profile = createImportProfile(name, {
       format: entry.format === 'tsv' ? 'tsv' : 'csv',
       delimiter: settings?.delimiter ?? effectiveDelimiter(cfg),
-      hasHeader: cfg.hasHeader,
+      hasHeader: settings?.hasHeader ?? false,
       encoding: cfg.encoding,
       decimalSeparator: cfg.decimalSep,
       thousandsSeparator: cfg.thousandsSep,
@@ -490,7 +521,8 @@
     // so they cannot retrigger this effect in a loop.
     const mode = cfg.mode;
     const target = cfg.target;
-    const hasHeader = cfg.hasHeader;
+    const headerChoice = cfg.headerChoice;
+    const blockIndex = cfg.blockIndex;
     if (mode !== 'single' || !target) return;
     untrack(() => {
       void (async () => {
@@ -500,16 +532,18 @@
             {
               fileName: entry.name,
               data: new Uint8Array(entry.bytes),
-              options: { locale: getLocale(), mode: 'single', target, ...(hasHeader !== null ? { hasHeader } : {}) },
+              options: {
+                locale: getLocale(),
+                mode: 'single',
+                target,
+                ...xlsxChoiceOptions(headerChoice),
+                ...(blockIndex > 0 ? { blockIndex } : {}),
+              },
             },
             {},
           );
           cfg.singleResult = result;
           cfg.singleError = null;
-          if (cfg.hasHeader === null && result.sheets[0]) {
-            const s = result.sheets[0];
-            cfg.hasHeader = guessHasHeader([s.labels, ...(s.dataRows[0] ? [s.dataRows[0]] : [])]);
-          }
         } catch (e) {
           cfg.singleError = e instanceof Error ? e.message : t('xlsx.worksheetUnreadable');
           cfg.singleResult = null;
@@ -517,6 +551,14 @@
       })();
     });
   });
+
+  /** Smart Import header choice → adapter option fragment. */
+  function xlsxChoiceOptions(choice: string): { headerRow?: number } {
+    if (choice === 'none') return { headerRow: 0 };
+    if (choice === 'auto') return {};
+    const n = Number(choice);
+    return Number.isFinite(n) && n >= 1 ? { headerRow: n } : {};
+  }
 
   async function readAllXlsx(entry: FileEntry): Promise<void> {
     const cfg = entry.xlsx!;
@@ -529,7 +571,7 @@
         {
           fileName: entry.name,
           data: new Uint8Array(entry.bytes),
-          options: { locale: getLocale(), mode: 'all', ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}) },
+          options: { locale: getLocale(), mode: 'all', ...xlsxChoiceOptions(cfg.headerChoice) },
         },
         {
           onProgress: (p) => {
@@ -808,12 +850,13 @@
         data: new Uint8Array(entry.bytes),
         options:
           cfg.mode === 'all'
-            ? { locale: getLocale(), mode: 'all', ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}) }
+            ? { locale: getLocale(), mode: 'all', ...xlsxChoiceOptions(cfg.headerChoice) }
             : {
                 locale: getLocale(),
                 mode: 'single',
                 target: cfg.target,
-                ...(cfg.hasHeader !== null ? { hasHeader: cfg.hasHeader } : {}),
+                ...xlsxChoiceOptions(cfg.headerChoice),
+                ...(cfg.blockIndex > 0 ? { blockIndex: cfg.blockIndex } : {}),
               },
       };
     } else if (format === 'json') {
@@ -861,6 +904,28 @@
     return result.sheets;
   }
 
+  /* Smart Import Detection helpers (preview panel + choices) */
+
+  function rangeLastRow(label: string): number | null {
+    const m = label.match(/(\d+)$/);
+    return m ? Number(m[1]) : null;
+  }
+
+  function smartRowOptions(d: SmartDetectionSummary): number[] {
+    const last = rangeLastRow(d.rangeLabel);
+    const start = d.contentFirstRow;
+    const end = Math.min(last ?? start + 11, start + 24);
+    const out: number[] = [];
+    for (let r = start; r <= end; r++) out.push(r);
+    return out;
+  }
+
+  function smartConfidenceClass(confidence: string): string {
+    if (confidence === 'high') return 'text-success';
+    if (confidence === 'medium') return 'text-warning';
+    return 'text-danger';
+  }
+
   async function confirmImport(): Promise<void> {
     importing = true;
     const sheetsAll: ImportSheetResult[] = [];
@@ -882,6 +947,76 @@
     onDone({ workbookName: entries[0]?.baseName ?? 'DataFlow data', sheets: sheetsAll });
   }
 </script>
+
+{#snippet smartPanel(d: SmartDetectionSummary, usedHeaderRow: number | null)}
+  <div class="mt-4 rounded-panel border border-line bg-surface p-4" data-testid="smart-detection-panel">
+    <h3 class="text-sm font-semibold text-fg">{t('smart.panelTitle')}</h3>
+    <dl class="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+      <div>
+        <dt class="text-xs text-muted">{t('smart.detectedRange')}</dt>
+        <dd class="font-mono font-medium text-fg">{d.rangeLabel}</dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">{t('smart.headerRowLabel')}</dt>
+        <dd class="font-medium text-fg">{usedHeaderRow ?? '—'}</dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">{t('smart.firstDataRowLabel')}</dt>
+        <dd class="font-medium text-fg">{d.firstDataRow}</dd>
+      </div>
+      <div>
+        <dt class="text-xs text-muted">{t('smart.confidenceLabel')}</dt>
+        <dd class="font-medium {smartConfidenceClass(d.confidence)}">
+          {d.confidence === 'high' ? t('smart.confidenceHigh') : d.confidence === 'medium' ? t('smart.confidenceMedium') : t('smart.confidenceLow')}
+        </dd>
+      </div>
+    </dl>
+    {#if d.skippedRowsAbove > 0}
+      <p class="mt-2 text-xs text-muted" role="status">{t('smart.preambleSkipped', { count: d.skippedRowsAbove })}</p>
+    {/if}
+    {#if d.blockCount > 1}
+      <p class="mt-1 text-xs text-warning" role="status">{t('smart.blocksFound', { count: d.blockCount })}</p>
+    {/if}
+  </div>
+{/snippet}
+
+{#snippet smartHeaderSelect(d: SmartDetectionSummary, value: string, onChange: (v: string) => void)}
+  <label class="text-sm">
+    <span class="mb-1 block font-medium text-fg">{t('smart.headerChoice')}</span>
+    <select
+      value={value}
+      onchange={(e) => onChange((e.currentTarget as HTMLSelectElement).value)}
+      class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
+      data-testid="smart-header-row-select"
+      aria-label={t('smart.headerChoice')}
+    >
+      <option value="auto">{d.detectedHeaderRow !== null ? t('smart.headerAuto', { row: d.detectedHeaderRow }) : t('smart.headerAutoNone')}</option>
+      <option value="none">{t('smart.noHeader')}</option>
+      {#each smartRowOptions(d) as r (r)}
+        <option value={String(r)}>{t('smart.rowOption', { row: r })}</option>
+      {/each}
+    </select>
+  </label>
+{/snippet}
+
+{#snippet smartBlockSelect(d: SmartDetectionSummary, value: number, onChange: (n: number) => void)}
+  {#if d.blockCount > 1}
+    <label class="text-sm">
+      <span class="mb-1 block font-medium text-fg">{t('smart.blockChoice')}</span>
+      <select
+        value={value}
+        onchange={(e) => onChange(Number((e.currentTarget as HTMLSelectElement).value))}
+        class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg"
+        data-testid="smart-block-select"
+        aria-label={t('smart.blockChoice')}
+      >
+        {#each d.blocks as b (b.index)}
+          <option value={b.index}>{t('smart.blockChoice')} {b.index + 1} · {b.rangeLabel}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
+{/snippet}
 
 <div class="mx-auto w-full max-w-5xl px-4 pb-16 sm:px-6">
   <div class="pt-8 animate-fade-up">
@@ -1000,11 +1135,12 @@
             <input bind:value={cfg.customChar} maxlength="1" class="w-14 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="custom-delimiter-input" aria-label={t('preview.separator')} />
           </label>
         {/if}
-        <label class="flex cursor-pointer items-center gap-2 pb-2 text-sm text-fg">
-          <input type="checkbox" bind:checked={cfg.hasHeader} class="h-4 w-4 accent-accent" />
-          {t('preview.hasHeader')}
-        </label>
+        {@render smartHeaderSelect(preview.summary, cfg.headerChoice, (v) => (cfg.headerChoice = v))}
+        {@render smartBlockSelect(preview.summary, cfg.blockIndex, (n) => (cfg.blockIndex = n))}
       </div>
+      {#if preview.summary.rangeLabel}
+        {@render smartPanel(preview.summary, preview.usedHeaderRow)}
+      {/if}
       {#if cfg.delimiterChoice === '__custom__' && cfg.customChar.length !== 1}
         <p class="mt-2 text-sm text-warning" role="status">{t('importprof.invalidDelimiter')}</p>
       {/if}
@@ -1114,7 +1250,7 @@
               <th class="border-b border-line px-3 py-2 text-right text-xs font-medium text-faint">#</th>
               {#each preview.labels as label, i (i)}
                 <th class="border-b border-line px-3 py-2 text-left font-semibold whitespace-nowrap text-fg">
-                  {cfg.hasHeader ? label : t('preview.columnN', { n: i + 1 })}
+                  {preview.usedHeaderRow !== null ? label : t('preview.columnN', { n: i + 1 })}
                 </th>
               {/each}
             </tr>
@@ -1166,22 +1302,25 @@
         <div class="mt-4 flex flex-wrap items-end gap-4 rounded-panel border border-line bg-surface p-4">
           <label class="text-sm">
             <span class="mb-1 block font-medium text-fg">{t('xlsx.worksheetLabel')}</span>
-            <select bind:value={cfg.target} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="sheet-select">
+            <select bind:value={cfg.target} onchange={() => { cfg.blockIndex = 0; }} class="rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg" data-testid="sheet-select">
               {#each probeSheets as s (s.target)}
                 <option value={s.target}>{s.name}</option>
               {/each}
             </select>
           </label>
-          <label class="flex cursor-pointer items-center gap-2 pb-2 text-sm text-fg">
-            <input
-              type="checkbox"
-              checked={cfg.hasHeader ?? true}
-              onchange={(e) => (cfg.hasHeader = (e.currentTarget as HTMLInputElement).checked)}
-              class="h-4 w-4 accent-accent"
-            />
-            {t('preview.hasHeader')}
-          </label>
+          {#if cfg.singleResult?.sheets[0]?.detection}
+            {@render smartHeaderSelect(cfg.singleResult.sheets[0].detection, cfg.headerChoice, (v) => (cfg.headerChoice = v))}
+            {@render smartBlockSelect(cfg.singleResult.sheets[0].detection, cfg.blockIndex, (n) => (cfg.blockIndex = n))}
+          {/if}
         </div>
+        {#if cfg.singleResult?.sheets[0]?.detection?.rangeLabel}
+          {@render smartPanel(cfg.singleResult.sheets[0].detection, cfg.singleResult.sheets[0].detection.headerRow)}
+        {/if}
+        {#if cfg.singleResult?.sheets[0] && cfg.singleResult.sheets[0].labels.length === 0}
+          <div class="mt-4 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="alert" data-testid="smart-empty-sheet">
+            <p class="flex items-center gap-2 font-semibold"><AlertTriangle size={16} /> {cfg.singleResult.sheets[0].detection?.styledOnly ? t('smart.styledOnly', { name: cfg.singleResult.sheets[0].name }) : t('smart.emptySheet', { name: cfg.singleResult.sheets[0].name })}</p>
+          </div>
+        {/if}
         {#if cfg.singleResult?.sheets[0] && ((cfg.singleResult.sheets[0].stats?.formulaCells ?? 0) > 0 || (cfg.singleResult.sheets[0].stats?.errorCells ?? 0) > 0)}
           <div class="mt-4 space-y-1 rounded-panel border border-warning/40 bg-warningsoft px-4 py-3 text-sm text-warning" role="status">
             {#if (cfg.singleResult.sheets[0].stats?.formulaCells ?? 0) > 0}
@@ -1279,10 +1418,11 @@
                     <span class="font-medium text-fg">{sh.name}</span>
                     <span class="text-xs text-muted">
                       {#if sh.labels.length === 0}
-                        {t('xlsx.empty')}
+                        {sh.detection?.styledOnly ? t('smart.styledOnly', { name: sh.name }) : sh.detection ? t('smart.emptySheet', { name: sh.name }) : t('xlsx.empty')}
                       {:else}
                         {t('home.rows', { count: formatCount(sh.dataRows.length, getLocaleTag()) })}
                         · {t('home.columns', { count: formatCount(sh.labels.length, getLocaleTag()) })}
+                        {#if sh.detection?.rangeLabel}· <span class="font-mono">{sh.detection.rangeLabel}</span>{/if}
                       {/if}
                     </span>
                   </li>
@@ -1471,10 +1611,11 @@
                   <span class="font-medium text-fg">{sh.name}</span>
                   <span class="text-xs text-muted">
                     {#if sh.labels.length === 0}
-                      {t('xlsx.empty')}
+                      {sh.detection?.styledOnly ? t('smart.styledOnly', { name: sh.name }) : sh.detection ? t('smart.emptySheet', { name: sh.name }) : t('xlsx.empty')}
                     {:else}
                       {t('home.rows', { count: formatCount(sh.dataRows.length, getLocaleTag()) })}
                       · {t('home.columns', { count: formatCount(sh.labels.length, getLocaleTag()) })}
+                      {#if sh.detection?.rangeLabel}· <span class="font-mono">{sh.detection.rangeLabel}</span>{/if}
                     {/if}
                   </span>
                 </li>

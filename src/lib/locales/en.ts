@@ -179,6 +179,42 @@ export const en = {
   'xlsx.formulasSuffix': '· {count} formulas',
   'xlsx.openWorkbook': 'Open workbook',
 
+  // Smart Import Detection (0.8.0)
+  'smart.panelTitle': 'How DataFlow reads this data',
+  'smart.detectedRange': 'Detected data range',
+  'smart.headerRowLabel': 'Header row',
+  'smart.firstDataRowLabel': 'First data row',
+  'smart.confidenceLabel': 'Detection confidence',
+  'smart.confidenceHigh': 'High — DataFlow is confident',
+  'smart.confidenceMedium': 'Medium — check the preview',
+  'smart.confidenceLow': 'Uncertain — please choose',
+  'smart.headerChoice': 'Header row',
+  'smart.headerAuto': 'Automatic (row {row})',
+  'smart.headerAutoNone': 'Automatic (no header)',
+  'smart.noHeader': 'No header — first row is data',
+  'smart.rowOption': 'Row {row}',
+  'smart.blockChoice': 'Table',
+  'smart.blocksFound': {
+    one: '{count} separate table detected on this sheet',
+    other: '{count} separate tables detected on this sheet',
+  },
+  'smart.preambleSkipped': {
+    one: '{count} row above the table was skipped (title or metadata).',
+    other: '{count} rows above the table were skipped (title or metadata).',
+  },
+  'smart.styledOnly': '“{name}” contains formatting but no cell values — there is no data to import from here. Choose a different worksheet or file.',
+  'smart.emptySheet': '“{name}” contains no data at all. Choose a different worksheet or file.',
+  'smart.multiBlocks': {
+    one: '“{name}”: {count} separate table was detected; each table is imported as its own sheet.',
+    other: '“{name}”: {count} separate tables were detected; each table is imported as its own sheet.',
+  },
+  'smart.headerRowDetected': '“{name}”: column names were detected on row {row}; title/metadata rows above it were skipped.',
+  'smart.lowConfidence': '“{name}”: DataFlow could not be sure which row holds the column names. Check the preview and choose the header row if needed.',
+  'smart.mergedKept': {
+    one: '“{name}”: {count} merged range was found. Merged cells keep only their top-left value, so nothing is duplicated.',
+    other: '“{name}”: {count} merged ranges were found. Merged cells keep only their top-left value, so nothing is duplicated.',
+  },
+
   // Merge wizard
   'merge.modeAppend': 'Stack rows together (append)',
   'merge.modeJoin': 'Match rows by a key (join)',
@@ -682,6 +718,10 @@ export const en = {
   'adapter.xlsxMode': 'XLSX mode must be "single" or "all".',
   'adapter.xlsxTarget': 'XLSX target must be a non-empty worksheet path.',
   'adapter.xlsxHasHeader': 'XLSX hasHeader option must be true or false.',
+  'adapter.smartHeaderRow': 'Header row must be a whole number of 0 or more (0 means no header row).',
+  'adapter.smartBlockIndex': 'Table index must be a whole number of 0 or more.',
+  'adapter.smartBlockMissing': 'That table was not found in this file. Re-open the preview to refresh the detected tables.',
+  'adapter.smartEncoding': 'Encoding must be one of: utf-8, windows-1252, iso-8859-1.',
   'adapter.xlsxNeedBytes': 'XLSX import needs file bytes.',
   'adapter.jsonTruncated': { one: '{count} nested value exceeded the maximum flattening depth and was kept as JSON text.', other: '{count} nested values exceeded the maximum flattening depth and were kept as JSON text.' },
   'adapter.jsonSeparateSheet': { one: 'Nested array "{path}" was imported as its own worksheet "{name}" ({count} item).', other: 'Nested array "{path}" was imported as its own worksheet "{name}" ({count} items).' },
