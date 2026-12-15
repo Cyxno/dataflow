@@ -10,8 +10,17 @@
  * explicit/guessed `hasHeader`; import-all guesses per sheet so a
  * 1-row sheet cannot lose its only row to a shared guess.
  */
-import { guessHasHeader, splitHeader } from '../csv.js';
 import { translate, type Locale } from '../i18n.js';
+import {
+  analyzeGrid,
+  applySmartDetection,
+  resolveSmartSelection,
+  smartImportWarnings,
+  summarizeDetection,
+  validateSmartSelection,
+  type SmartDetection,
+  type SmartParseSelection,
+} from './smart-import.js';
 
 type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
 function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
@@ -50,8 +59,15 @@ export interface XlsxParseOptions {
   mode?: 'single' | 'all';
   /** Worksheet target for single mode (from `probe`); absent = first sheet. */
   target?: string;
-  /** Absent = guess (per sheet in all mode, as before). */
+  /**
+   * Legacy: true = header at the first content row, false = no header.
+   * Absent = Smart Import Detection (0.8.0). `headerRow` wins over this.
+   */
   hasHeader?: boolean;
+  /** Smart detection override: 1-based sheet row, `0` = no header. */
+  headerRow?: number;
+  /** Smart detection: which detected block (table) to import. */
+  blockIndex?: number;
 }
 
 function validateXlsxOptions(raw: unknown): XlsxParseOptions {
@@ -82,19 +98,43 @@ function validateXlsxOptions(raw: unknown): XlsxParseOptions {
     }
     out.hasHeader = o.hasHeader;
   }
+  if (o.headerRow !== undefined) {
+    if (typeof o.headerRow !== 'number' || !Number.isInteger(o.headerRow) || o.headerRow < 0) {
+      throw new FormatImportError(tr('adapter.smartHeaderRow'));
+    }
+    out.headerRow = o.headerRow;
+  }
+  if (o.blockIndex !== undefined) {
+    if (typeof o.blockIndex !== 'number' || !Number.isInteger(o.blockIndex) || o.blockIndex < 0) {
+      throw new FormatImportError(tr('adapter.smartBlockIndex'));
+    }
+    out.blockIndex = o.blockIndex;
+  }
   return out;
 }
 
-function toSheetResult(
+/** Smart-selection options shared by the XLSX parse paths. */
+function smartOpts(opts: XlsxParseOptions): SmartParseSelection {
+  return {
+    ...(opts.hasHeader !== undefined ? { hasHeader: opts.hasHeader } : {}),
+    ...(opts.headerRow !== undefined ? { headerRow: opts.headerRow } : {}),
+    ...(opts.blockIndex !== undefined ? { blockIndex: opts.blockIndex } : {}),
+  };
+}
+
+function sheetBase(
   name: string,
   parsed: ParsedSheet,
-  hasHeader: boolean,
+  labels: string[],
+  dataRows: string[][],
+  blockIndex: number,
+  detection: ReturnType<typeof analyzeGrid>,
+  usedHeaderRow?: number | null,
 ): ImportSheetResult {
-  const split = splitHeader(parsed.rows, hasHeader);
   return {
     name,
-    labels: split.labels,
-    dataRows: split.dataRows,
+    labels,
+    dataRows,
     source: {
       format: 'xlsx',
       formulaCells: parsed.formulaCells,
@@ -104,8 +144,77 @@ function toSheetResult(
       formulaCells: parsed.formulaCells,
       formulaWithoutValue: parsed.formulaWithoutValue,
       errorCells: parsed.errorCells,
+      mergedCells: parsed.mergedRanges.length,
     },
+    detection: summarizeDetection(detection, blockIndex, usedHeaderRow),
   };
+}
+
+/**
+ * Single-sheet conversion: the chosen block (default: first) becomes
+ * the one result; its detection summary rides along for the preview.
+ */
+function assertValidSmartSelection(
+  opts: XlsxParseOptions,
+  detection: SmartDetection,
+  locale: Locale,
+): void {
+  const bad = validateSmartSelection(smartOpts(opts), detection);
+  if (bad === 'blockIndex') throw new FormatImportError(makeTr(locale)('adapter.smartBlockMissing'));
+  if (bad === 'headerRow') throw new FormatImportError(makeTr(locale)('adapter.smartHeaderRow'));
+}
+
+function toSheetResult(
+  name: string,
+  parsed: ParsedSheet,
+  opts: XlsxParseOptions,
+  locale: Locale = 'en',
+): ImportSheetResult {
+  const detection = analyzeGrid(parsed.rows, {
+    mergedRanges: parsed.mergedRanges,
+    styledCells: parsed.styledEmptyCells,
+  });
+  assertValidSmartSelection(opts, detection, locale);
+  const applied = applySmartDetection(parsed.rows, detection, resolveSmartSelection(smartOpts(opts)));
+  return sheetBase(name, parsed, applied.labels, applied.dataRows, opts.blockIndex ?? 0, detection, applied.usedHeaderRow);
+}
+
+/**
+ * Import-all conversion: every detected block becomes its own sheet
+ * result (first keeps the sheet name, later ones get a `(2)` suffix)
+ * so separate tables are never silently merged into one dataset.
+ * An explicit blockIndex collapses back to a single result.
+ */
+function toSheetResults(
+  name: string,
+  parsed: ParsedSheet,
+  opts: XlsxParseOptions,
+  locale: Locale = 'en',
+): ImportSheetResult[] {
+  const detection = analyzeGrid(parsed.rows, {
+    mergedRanges: parsed.mergedRanges,
+    styledCells: parsed.styledEmptyCells,
+  });
+  assertValidSmartSelection(opts, detection, locale);
+  if (opts.blockIndex !== undefined || detection.blocks.length <= 1) {
+    return [toSheetResult(name, parsed, opts, locale)];
+  }
+  return detection.blocks.map((block, i) => {
+    const applied = applySmartDetection(parsed.rows, detection, {
+      ...resolveSmartSelection(smartOpts(opts)),
+      blockIndex: i,
+    });
+    void block;
+    return sheetBase(
+      i === 0 ? name : `${name} (${i + 1})`,
+      parsed,
+      applied.labels,
+      applied.dataRows,
+      i,
+      detection,
+      applied.usedHeaderRow,
+    );
+  });
 }
 
 function toBytes(input: ParseInput, locale: Locale = 'en'): Uint8Array {
@@ -158,13 +267,12 @@ export class XlsxImportAdapter implements ImportAdapter {
         throwIfAborted(hooks?.signal);
         const parsed = parseXlsxSheet(data, target, locale);
         const name = listed.find((s) => s.target === target)?.name ?? 'Sheet';
-        const hasHeader = opts.hasHeader ?? guessHasHeader(parsed.rows);
-        const sheet = toSheetResult(name, parsed, hasHeader);
+        const sheet = toSheetResult(name, parsed, opts, locale);
         hooks?.onProgress?.({ done: 1, total: 1, label: name });
         return {
           format: 'xlsx',
           sheets: [sheet],
-          warnings: [],
+          warnings: smartImportWarnings([sheet], locale),
           failedSheets: [],
           totalCells: sheet.dataRows.length * Math.max(1, sheet.labels.length),
         };
@@ -177,12 +285,11 @@ export class XlsxImportAdapter implements ImportAdapter {
         },
       });
       throwIfAborted(hooks?.signal);
+      const sheets = workbook.sheets.flatMap((s) => toSheetResults(s.name, s.parsed, opts, locale));
       return {
         format: 'xlsx',
-        sheets: workbook.sheets.map((s) =>
-          toSheetResult(s.name, s.parsed, opts.hasHeader ?? guessHasHeader(s.parsed.rows)),
-        ),
-        warnings: [],
+        sheets,
+        warnings: smartImportWarnings(sheets, locale),
         failedSheets: workbook.errors.map((e) => ({ name: e.name, message: e.message })),
         totalCells: workbook.totalCells,
       };
