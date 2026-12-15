@@ -282,6 +282,8 @@ export interface OdsSheetRaw {
   formulaCells: number;
   formulaWithoutValue: number;
   mergedCells: number;
+  /** Merged ranges (0-based inclusive) for Smart Import Detection. */
+  mergedRanges: { top: number; left: number; bottom: number; right: number }[];
 }
 
 interface SheetScan {
@@ -435,6 +437,7 @@ export function parseOdsContentXml(
 
     const counters = { formula: 0, formulaNoValue: 0 };
     let mergedCells = 0;
+    const mergedRanges: OdsSheetRaw['mergedRanges'] = [];
     const sparse = new Map<number, Map<number, string>>();
     const kindByCol = new Map<number, Set<CellKind>>();
     const kindByColAfterFirst = new Map<number, Set<CellKind>>();
@@ -473,7 +476,15 @@ export function parseOdsContentXml(
           }
           const spannedCols = Number(attrOf(cellAttrs, 'table:number-columns-spanned') ?? '1');
           const spannedRows = Number(attrOf(cellAttrs, 'table:number-rows-spanned') ?? '1');
-          if (spannedCols > 1 || spannedRows > 1) mergedCells++;
+          if (spannedCols > 1 || spannedRows > 1) {
+            mergedCells++;
+            mergedRanges.push({
+              top: rowIndex,
+              left: col,
+              bottom: rowIndex + Math.max(1, spannedRows) - 1,
+              right: col + Math.max(1, spannedCols) - 1,
+            });
+          }
 
           if (cellKind === 'covered-table-cell') {
             col += repeatedCols;
@@ -579,6 +590,7 @@ export function parseOdsContentXml(
       formulaCells: counters.formula,
       formulaWithoutValue: counters.formulaNoValue,
       mergedCells,
+      mergedRanges,
     });
   }
   hooks?.onProgress?.({ done: tables.length, total: tables.length });

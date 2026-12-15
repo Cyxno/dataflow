@@ -31,6 +31,7 @@
  */
 import type { ExcelExportOptions, XlsxProgress } from '../excel.js';
 import type { Locale } from '../i18n.js';
+import type { SmartDetectionSummary } from './smart-import.js';
 import type { ColumnSourceKind, DataType, FormatId, SheetSourceMetadata } from '../types.js';
 import type { Column } from '../types.js';
 
@@ -157,6 +158,12 @@ export interface ImportSheetResult {
     errorCells?: number;
     mergedCells?: number;
   };
+  /**
+   * Smart Import Detection summary (0.8.0): how this sheet/block was
+   * interpreted (bounds, header row, confidence, sibling blocks).
+   * Additive — absent for formats without grid detection (JSON/XML).
+   */
+  detection?: SmartDetectionSummary;
 }
 
 export interface ImportResult {
