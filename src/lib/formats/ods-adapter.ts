@@ -11,8 +11,16 @@
  * generated chunk-wise with progress + abort support.
  */
 import type { SheetSourceMetadata } from '../types.js';
-import { guessHasHeader, splitHeader } from '../csv.js';
 import { translate, type Locale } from '../i18n.js';
+import {
+  analyzeGrid,
+  applySmartDetection,
+  resolveSmartSelection,
+  smartImportWarnings,
+  summarizeDetection,
+  validateSmartSelection,
+  type SmartParseSelection,
+} from './smart-import.js';
 
 type TrFn = (key: Parameters<typeof translate>[1], params?: Record<string, string | number>) => string;
 function makeTr(locale: Locale): TrFn { return (key, params) => translate(locale, key, params); }
@@ -42,8 +50,15 @@ import {
 export interface OdsParseOptions {
   /** Absent = all worksheets. Names match probe sheet names exactly. */
   includeSheets?: string[];
-  /** Absent = per-sheet header guess (XLSX preview semantics). */
+  /**
+   * Legacy: true = header at first content row, false = no header.
+   * Absent = Smart Import Detection (0.8.0). `headerRow` wins.
+   */
   hasHeader?: boolean;
+  /** Smart detection override: 1-based row, `0` = no header. */
+  headerRow?: number;
+  /** Smart detection: which detected block (table) to import per sheet. */
+  blockIndex?: number;
   locale?: Locale;
 }
 
@@ -72,6 +87,18 @@ function validateOdsOptions(raw: unknown): OdsParseOptions {
     }
     out.hasHeader = o.hasHeader;
   }
+  if (o.headerRow !== undefined) {
+    if (typeof o.headerRow !== 'number' || !Number.isInteger(o.headerRow) || o.headerRow < 0) {
+      throw new FormatImportError(tr('adapter.smartHeaderRow'));
+    }
+    out.headerRow = o.headerRow;
+  }
+  if (o.blockIndex !== undefined) {
+    if (typeof o.blockIndex !== 'number' || !Number.isInteger(o.blockIndex) || o.blockIndex < 0) {
+      throw new FormatImportError(tr('adapter.smartBlockIndex'));
+    }
+    out.blockIndex = o.blockIndex;
+  }
   return out;
 }
 
@@ -87,22 +114,30 @@ function toBytes(input: ParseInput, locale: Locale = 'en'): Uint8Array {
 
 function sheetResult(
   raw: OdsSheetRaw,
-  hasHeader: boolean,
+  selection: SmartParseSelection,
+  blockIndex = 0,
+  detection = analyzeGrid(raw.rows, { mergedRanges: raw.mergedRanges }),
 ): ImportSheetResult {
-  const split = splitHeader(raw.rows, hasHeader);
+  const applied = applySmartDetection(raw.rows, detection, {
+    ...resolveSmartSelection(selection),
+    blockIndex,
+  });
   const source: SheetSourceMetadata = {
     format: 'ods',
     formulaCells: raw.formulaCells,
     formulaWithoutValue: raw.formulaWithoutValue,
     mergedCells: raw.mergedCells,
   };
-  // columnHints align with the FULL raw grid; splitHeader consumes
-  // row 0 as labels when hasHeader — hints stay per label column.
-  const columnTypes = split.labels.map((_, ci) => raw.columnHints[ci]);
+  // columnHints align with the FULL raw grid; remap through the
+  // block's column window so hints stay per label column.
+  const block = applied.block;
+  const columnTypes = applied.labels.map((_, ci) =>
+    block ? raw.columnHints[block.firstCol + ci] : raw.columnHints[ci],
+  );
   return {
     name: raw.name,
-    labels: split.labels,
-    dataRows: split.dataRows,
+    labels: applied.labels,
+    dataRows: applied.dataRows,
     columnTypes,
     source,
     stats: {
@@ -110,6 +145,7 @@ function sheetResult(
       formulaWithoutValue: raw.formulaWithoutValue,
       mergedCells: raw.mergedCells,
     },
+    detection: summarizeDetection(detection, blockIndex, applied.usedHeaderRow),
   };
 }
 
@@ -173,12 +209,33 @@ export class OdsImportAdapter implements ImportAdapter {
       );
     }
 
+    const selection: SmartParseSelection = {
+      ...(opts.hasHeader !== undefined ? { hasHeader: opts.hasHeader } : {}),
+      ...(opts.headerRow !== undefined ? { headerRow: opts.headerRow } : {}),
+      ...(opts.blockIndex !== undefined ? { blockIndex: opts.blockIndex } : {}),
+    };
+    const sheets: ImportSheetResult[] = [];
+    for (const raw of selected) {
+      const detection = analyzeGrid(raw.rows, { mergedRanges: raw.mergedRanges });
+      const bad = validateSmartSelection(selection, detection);
+      if (bad === 'blockIndex') throw new FormatImportError(tr('adapter.smartBlockMissing'));
+      if (bad === 'headerRow') throw new FormatImportError(tr('adapter.smartHeaderRow'));
+      if (selection.blockIndex === undefined && detection.blocks.length > 1) {
+        // Separate tables never merge silently: one result per block.
+        detection.blocks.forEach((block, bi) => {
+          const result = sheetResult(raw, selection, bi, detection);
+          result.name = bi === 0 ? raw.name : `${raw.name} (${bi + 1})`;
+          sheets.push(result);
+        });
+      } else {
+        sheets.push(sheetResult(raw, selection, selection.blockIndex ?? 0, detection));
+      }
+    }
     return {
       format: 'ods',
-      sheets: selected.map((raw) =>
-        sheetResult(raw, opts.hasHeader ?? guessHasHeader(raw.rows)),
-      ),
-      warnings,
+      sheets,
+      // ODS already warns about merges itself (adapter.odsMerged).
+      warnings: [...warnings, ...smartImportWarnings(sheets, locale, { merged: false })],
       failedSheets: [],
       totalCells: selected.reduce(
         (sum, r) => sum + r.rows.length * Math.max(1, r.rows[0]?.length ?? 0),

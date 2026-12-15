@@ -3,6 +3,51 @@
 All notable changes to DataFlow (formerly SheetSlicer) are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.8.0] — 2026-12-15
+
+Smart Import Detection: report-style spreadsheets are understood
+structurally instead of assuming a clean table at A1. Titles and
+metadata above the table, headers on any row, blank rows/columns,
+formatting-only cells and merged titles no longer end up as data;
+several tables on one sheet are detected and imported separately.
+See `docs/SMART-IMPORT.md` (audit: `docs/SMART-IMPORT-AUDIT.md`).
+
+### Added
+- **Smart Import Detection engine** (`src/lib/formats/smart-import.ts`)
+  for XLSX, ODS, CSV and TSV: content bounds (values only, never
+  formatting), scored header detection with confidence
+  (high/medium/low), preamble skipping, and multiple-table (block)
+  detection. JSON/XML record selection is unchanged.
+- **Detection panel in the import preview:** detected range, header
+  row, first data row, confidence, skipped preamble rows and table
+  count — plus manual **header-row** (automatic / none / specific row)
+  and **table** selectors that override the automatic choice before
+  import. Adapter options `headerRow` and `blockIndex` expose the same
+  control programmatically; invalid values throw a plain-language
+  error.
+- **Precise empty-sheet messages:** formatting-only sheets, truly
+  empty sheets, detected headers below preamble, low-confidence
+  headers, multiple tables and merged ranges each get a specific
+  explanation with a next step (all four locales).
+- CSV adapter `encoding` option (utf-8/windows-1252/iso-8859-1) for
+  byte inputs, matching the wizard's encoding choice.
+
+### Fixed
+- XLSX: a formatting-only row beyond 1,000,000 rows (Excel allows
+  1,048,576) no longer rejects the whole worksheet; value-free rows
+  are skipped during parsing instead of building huge sparse ranges.
+- XLSX/ODS headers on rows 2+ (B1–B8 in the audit) are now detected
+  instead of the title/metadata row being imported as the header or
+  the real header becoming a data row; duplicate headers are
+  recognised as headers (deduplicated to `Name`, `Name (2)`, …).
+
+### Compatibility
+- Existing import flows, profiles, storage keys and IndexedDB schema
+  are unchanged. Legacy `hasHeader` adapter option keeps its meaning
+  (`true` = header at the first content row). Detection metadata is
+  additive (`ImportSheetResult.detection`). No new dependencies; all
+  detection runs locally in the browser.
+
 ## [0.7.0] — 2026-12-14
 
 Complete UI/UX overhaul ("Werkbladprecisie"): a recognisable, desktop-grade

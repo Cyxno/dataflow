@@ -877,7 +877,9 @@ test('import-all handles an empty worksheet', async ({ page }) => {
   await page.goto('/');
   await page.getByTestId('file-input').setInputFiles(fixture);
   await page.getByTestId('xlsx-read-all').click();
-  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('empty');
+  // Smart Import Detection (0.8.0) replaces the generic "empty" label
+  // with a sheet-specific explanation.
+  await expect(page.getByTestId('xlsx-sheet-list')).toContainText('contains no data at all');
   await page.getByTestId('open-workbook-all').click();
   await expect(page.getByTestId('sheet-tab')).toHaveCount(2);
   await page.getByTestId('sheet-tab').filter({ hasText: 'Leeg' }).click();

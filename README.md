@@ -30,6 +30,13 @@ formats. All of it happens in your browser — that's it.
   language instead of error codes; several delimited files still combine
   column-by-column in the Merge Wizard, everything else imports as
   separate worksheets (append supported)
+- **Smart Import Detection (0.8.0):** report-style spreadsheets are
+  understood structurally — titles/metadata above the table, headers on
+  any row, leading/trailing empty rows and columns, formatting-only
+  cells and merged titles no longer pollute the import, and several
+  tables on one sheet are detected and offered separately. The preview
+  shows the detected range, header row and confidence, with a manual
+  header-row/table override. See `docs/SMART-IMPORT.md`
 
 **API data sources (0.6.0)**
 - Fetch JSON from REST endpoints with the API wizard: GET and JSON POST,

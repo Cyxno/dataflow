@@ -27,6 +27,12 @@ export interface ParsedSheet {
   formulaCells: number;
   formulaWithoutValue: number;
   errorCells: number;
+  /** Merged ranges (0-based inclusive) from `<mergeCells>`; Smart Import
+   *  Detection uses them to recognise merged report titles. */
+  mergedRanges: { top: number; left: number; bottom: number; right: number }[];
+  /** Cells that carried styling but no value (diagnostics for
+   *  "formatting only, no data" sheets). */
+  styledEmptyCells: number;
 }
 
 export class XlsxImportError extends Error {
@@ -359,9 +365,20 @@ function parseSheetFromFiles(files: Unzipped, target: string, locale: Locale = '
   const styles = parseStyles(files);
   const counters = { formula: 0, formulaNoValue: 0, errors: 0 };
 
+  // Merged ranges (0-based inclusive). Values live only in the
+  // top-left cell (Excel semantics) — ranges are metadata for Smart
+  // Import Detection, never a reason to duplicate values.
+  const mergedRanges: ParsedSheet['mergedRanges'] = [];
+  const mergeBlock = xml.match(/<mergeCells[^>]*>([\s\S]*?)<\/mergeCells>/)?.[1] ?? '';
+  for (const m of mergeBlock.matchAll(/<mergeCell\b[^>]*ref="([^"]+)"/g)) {
+    const range = parseMergeRef(m[1]!);
+    if (range) mergedRanges.push(range);
+  }
+
   const sheetData = xml.match(/<sheetData[^>]*>([\s\S]*?)<\/sheetData>/)?.[1] ?? xml;
   const sparseRows = new Map<number, Map<number, string>>();
   let maxRowSeen = -1;
+  let styledEmptyCells = 0;
 
   let sequentialRow = 0;
   for (const rowMatch of sheetData.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
@@ -369,11 +386,6 @@ function parseSheetFromFiles(files: Unzipped, target: string, locale: Locale = '
     const rowAttr = attr(rowMatch[0], 'r');
     const rowNum = rowAttr ? Number(rowAttr) : sequentialRow;
     if (!Number.isFinite(rowNum) || rowNum < 1) continue;
-    if (rowNum > MAX_ROWS) {
-      throw new XlsxImportError(
-        tr('adapter.xlsxTooLarge', { max: new Intl.NumberFormat(locale).format(MAX_ROWS) }),
-      );
-    }
     const inner = rowMatch[2] ?? '';
     if (!inner) continue;
     const cells = new Map<number, string>();
@@ -384,16 +396,45 @@ function parseSheetFromFiles(files: Unzipped, target: string, locale: Locale = '
       const t = attr(attrs, 't');
       const sAttr = attr(attrs, 's');
       const styleIdx = sAttr !== undefined ? Number(sAttr) : undefined;
-      cells.set(ci, convertCell(cellMatch[2] ?? '', t, styleIdx, shared, styles, counters));
+      const content = cellMatch[2] ?? '';
+      const value = convertCell(content, t, styleIdx, shared, styles, counters);
+      // A cell element with a style but no value/formula/string payload
+      // is formatting-only. Counted for "no data, only formatting"
+      // diagnostics; it never extends the imported grid.
+      if (value === '' && sAttr !== undefined && !/<f(?:\s[^>]*)?(?:\/>|>)/.test(content) && t !== 'inlineStr') {
+        styledEmptyCells++;
+      }
+      cells.set(ci, value);
     }
-    if (cells.size > 0) {
-      sparseRows.set(rowNum - 1, cells);
-      if (rowNum - 1 > maxRowSeen) maxRowSeen = rowNum - 1;
+    const hasValue = [...cells.values()].some((v) => v !== '');
+    if (rowNum > MAX_ROWS) {
+      // Smart Import audit R1: formatting-only rows beyond the import
+      // cap (Excel allows row 1,048,576) must never sink a sheet whose
+      // real data lives far above. Only genuine content rows throw.
+      if (hasValue) {
+        throw new XlsxImportError(
+          tr('adapter.xlsxTooLarge', { max: new Intl.NumberFormat(locale).format(MAX_ROWS) }),
+        );
+      }
+      continue;
     }
+    // Audit R2: value-free rows (styled ranges over huge areas) are not
+    // stored — the dense builder materialises internal gaps as ''
+    // anyway, so output is identical without the sparse-map blow-up.
+    if (!hasValue) continue;
+    sparseRows.set(rowNum - 1, cells);
+    if (rowNum - 1 > maxRowSeen) maxRowSeen = rowNum - 1;
   }
 
   if (sparseRows.size === 0) {
-    return { rows: [], formulaCells: counters.formula, formulaWithoutValue: counters.formulaNoValue, errorCells: counters.errors };
+    return {
+      rows: [],
+      formulaCells: counters.formula,
+      formulaWithoutValue: counters.formulaNoValue,
+      errorCells: counters.errors,
+      mergedRanges,
+      styledEmptyCells,
+    };
   }
 
   // Trim trailing empty rows/columns; keep internal empty rows faithfully.
@@ -422,6 +463,28 @@ function parseSheetFromFiles(files: Unzipped, target: string, locale: Locale = '
     formulaCells: counters.formula,
     formulaWithoutValue: counters.formulaNoValue,
     errorCells: counters.errors,
+    mergedRanges,
+    styledEmptyCells,
+  };
+}
+
+/** Parses an A1-style merge reference ("B2:D5" or a single cell). */
+function parseMergeRef(ref: string): { top: number; left: number; bottom: number; right: number } | null {
+  const parts = ref.split(':');
+  const parseCell = (p: string): { row: number; col: number } | null => {
+    const m = p.trim().toUpperCase().match(/^([A-Z]+)(\d+)$/);
+    if (!m) return null;
+    return { col: colIndexFromRef(m[1]!), row: Number(m[2]) - 1 };
+  };
+  const a = parseCell(parts[0] ?? '');
+  if (!a) return null;
+  const b = parts.length > 1 ? parseCell(parts[1]!) : a;
+  if (!b) return null;
+  return {
+    top: Math.min(a.row, b.row),
+    left: Math.min(a.col, b.col),
+    bottom: Math.max(a.row, b.row),
+    right: Math.max(a.col, b.col),
   };
 }
 
