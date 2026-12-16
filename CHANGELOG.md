@@ -172,23 +172,24 @@ No product-feature changes; application behavior is identical to 0.5.1.
   SHAs and existing-tag overwrites are refused before any push;
   independent security review of the pipeline.
 
-## [Unreleased]
+## [0.5.1] — 2026-12-13
 
 ### Changed
 - **Rebrand: SheetSlicer becomes DataFlow** (branch `feat/dataflow-rebrand-foundation`,
-  planned for 0.5.1). New product name, tagline ("Your data. Your workflow."), logo and
-  app icons, PWA manifest, refreshed documentation, and DataFlow creator metadata in
-  newly exported XLSX/ODS/XML files. Existing browser data is fully compatible: the
-  IndexedDB database (`sheetslicer`) and all `sheetslicer-*` localStorage keys keep their
-  legacy identifiers on purpose, so workbooks, profiles and preferences from SheetSlicer
-  open unchanged in DataFlow (see `docs/rebrand/IMPLEMENTATION-PLAN.md`). The no-backend,
-  no-account, no-upload design is unchanged. Production (SheetSlicer 0.5.0) is untouched
-  by this work; no release has been published from this branch.
+  merged and image published as `ghcr.io/cyxno/dataflow:0.5.1`). New product name,
+  tagline ("Your data. Your workflow."), logo and app icons, PWA manifest, refreshed
+  documentation, and DataFlow creator metadata in newly exported XLSX/ODS/XML files.
+  Existing browser data is fully compatible: the IndexedDB database (`sheetslicer`)
+  and all `sheetslicer-*` localStorage keys keep their legacy identifiers on purpose,
+  so workbooks, profiles and preferences from SheetSlicer open unchanged in DataFlow
+  (see `docs/rebrand/IMPLEMENTATION-PLAN.md`). The no-backend, no-account, no-upload
+  design is unchanged. Superseded by 0.5.2 the same day; see
+  `docs/rebrand/DATAFLOW-REBRAND-COMPLETION.md`.
 
-## [0.5.0-rc.1] — UNRELEASED (release candidate)
+## [0.5.0] — 2026-12-13
 
-Universal data formats on the unified workbook model. Production remains
-0.4.0 until explicit release approval; see `docs/0.5.0-RC-VALIDATION.md`.
+Universal data formats on the unified workbook model. Validated as the
+0.5.0 release candidate; see `docs/0.5.0-RC-VALIDATION.md`.
 
 ### Added
 - **TSV** (Fase 2): `.tsv`/`.tab` import/export on the shared PapaParse
@@ -226,7 +227,7 @@ Universal data formats on the unified workbook model. Production remains
   known advisories; remaining `pnpm audit` findings are dev-tooling only
   (see the RC validation document).
 
-## [Unreleased]
+## [0.4.0] — 2026-12-12
 
 ### Added
 - **Advanced duplicate detection** (0.4.0 Fase 1): find duplicate rows

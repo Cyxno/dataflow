@@ -286,6 +286,9 @@ Key decisions:
 
 ## Roadmap
 
+Status: ✅ released · 🚧 in progress · 📋 planned · 💭 later. Full history
+and design notes: [product roadmap](docs/roadmap/PRODUCT-ROADMAP.md).
+
 - **0.2** — ✅ XLSX import, Export Engine 2.0 (worker-based), find &
   replace, saved filter presets and cleaning profiles.
 - **0.3 / 0.3.1** — ✅ Multi-sheet workbooks and export, transformation
@@ -299,13 +302,25 @@ Key decisions:
   alongside CSV/XLSX, through one Unified Import Wizard and one Unified
   Export Wizard; localized adapter messages, focus-trapped dialogs and a
   full cross-format/security audit ([release candidate](docs/0.5.0-RC-VALIDATION.md)).
-- **0.5.1** — 🚧 DataFlow rebrand: SheetSlicer becomes DataFlow
-  (new name, logo and PWA manifest; existing browser data carries over
-  unchanged — see `docs/rebrand/`).
-- **0.6** — 📋 API Data Sources: import data directly from HTTPS APIs
-  in the browser (planned; see `docs/roadmap/0.6.0-API-DATA-SOURCES.md`).
-- **Later** — Command palette (Ctrl+K, deferred from 0.4.0), optional
-  server-free "share link via compressed URL", PWA install/offline polish.
+- **0.5.1 / 0.5.2** — ✅ DataFlow rebrand (SheetSlicer becomes DataFlow:
+  new name, logo and PWA manifest; existing browser data carries over
+  unchanged) plus release-pipeline/distribution hardening
+  (see `docs/rebrand/`).
+- **0.6** — ✅ API Data Sources: import data directly from HTTPS APIs in
+  the browser, with in-memory auth, saved non-secret connections and
+  diff-preview refresh; also shipped the Ctrl/Cmd+K command palette
+  (design: `docs/roadmap/0.6.0-API-DATA-SOURCES.md`).
+- **0.7** — ✅ Complete UI/UX overhaul ("Werkbladprecisie"): token-based
+  design system, rebuilt workspace/inspector/dialogs and full
+  320–1920px responsiveness — presentation only, no data or storage
+  changes (audit: `docs/0.7.0-UI-AUDIT.md`).
+- **0.8** — ✅ Smart Import Detection: report-style spreadsheets parsed
+  structurally (preamble, headers on any row, merges, blank columns,
+  multiple tables), with a detection panel and manual overrides
+  (guide: `docs/SMART-IMPORT.md`). Current release.
+- **Later** — 💭 Server-free "share link via compressed URL" (payload in
+  the URL fragment) and PWA install/offline polish. The command palette
+  is no longer deferred — it shipped in 0.6.
 
 ## Contributing
 
